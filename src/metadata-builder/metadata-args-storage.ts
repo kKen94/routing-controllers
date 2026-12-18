@@ -1,14 +1,20 @@
-import { ControllerMetadataArgs } from '../interfaces/metadata-args/controller-metadata-args.interface';
-import { ActionMetadataArgs } from '../interfaces/metadata-args/action-metadata-args.interface';
-import { ParamMetadataArgs } from '../interfaces/metadata-args/param-metadata-args.interface';
-import { ResponseHandlerMetadataArgs } from '../interfaces/metadata-args/response-handler-metadata-args.interface';
-import { MiddlewareMetadataArgs } from '../interfaces/metadata-args/middleware-metadata-args.interface';
-import { UseMetadataArgs } from '../interfaces/metadata-args/use-metadata-args.interface';
-import { UseInterceptorMetadataArgs } from '../interfaces/metadata-args/use-interceptor-metadata-args.interface';
-import { InterceptorMetadataArgs } from '../interfaces/metadata-args/interceptor-metadata-args.interface';
+import type { ControllerMetadataArgs } from '../interfaces/metadata-args/controller-metadata-args.interface.js';
+import type { ActionMetadataArgs } from '../interfaces/metadata-args/action-metadata-args.interface.js';
+import type { ParamMetadataArgs } from '../interfaces/metadata-args/param-metadata-args.interface.js';
+import type { ResponseHandlerMetadataArgs } from '../interfaces/metadata-args/response-handler-metadata-args.interface.js';
+import type { MiddlewareMetadataArgs } from '../interfaces/metadata-args/middleware-metadata-args.interface.js';
+import type { UseMetadataArgs } from '../interfaces/metadata-args/use-metadata-args.interface.js';
+import type { UseInterceptorMetadataArgs } from '../interfaces/metadata-args/use-interceptor-metadata-args.interface.js';
+import type { InterceptorMetadataArgs } from '../interfaces/metadata-args/interceptor-metadata-args.interface.js';
+import type { OpenApiMetadataArgs } from '../interfaces/metadata-args/open-api-metadata-args.interface.js';
+import type { AnyClass } from '../interfaces/class-constructor.type.js';
+import { getSharedMetadataArgs } from './shared-metadata-args.js';
 
 /**
- * Storage all metadatas read from decorators.
+ * The metadata of the decorators. Every copy of this major version loaded in one process, such as its ESM and its
+ * CommonJS build, keeps it in the same plain data on the global object, and reads and changes it through a storage of
+ * its own, the one `getMetadataArgsStorage()` returns: each array below is the array of the shared data, read at each
+ * access, which the decorators push to. Any instance of the class is a view of the same data.
  */
 export class MetadataArgsStorage {
   // -------------------------------------------------------------------------
@@ -18,83 +24,103 @@ export class MetadataArgsStorage {
   /**
    * Registered controller metadata args.
    */
-  controllers: ControllerMetadataArgs[] = [];
+  get controllers(): ControllerMetadataArgs[] {
+    return getSharedMetadataArgs().controllers;
+  }
 
   /**
    * Registered middleware metadata args.
    */
-  middlewares: MiddlewareMetadataArgs[] = [];
+  get middlewares(): MiddlewareMetadataArgs[] {
+    return getSharedMetadataArgs().middlewares;
+  }
 
   /**
    * Registered interceptor metadata args.
    */
-  interceptors: InterceptorMetadataArgs[] = [];
+  get interceptors(): InterceptorMetadataArgs[] {
+    return getSharedMetadataArgs().interceptors;
+  }
 
   /**
    * Registered "use middleware" metadata args.
    */
-  uses: UseMetadataArgs[] = [];
+  get uses(): UseMetadataArgs[] {
+    return getSharedMetadataArgs().uses;
+  }
 
   /**
    * Registered "use interceptor" metadata args.
    */
-  useInterceptors: UseInterceptorMetadataArgs[] = [];
+  get useInterceptors(): UseInterceptorMetadataArgs[] {
+    return getSharedMetadataArgs().useInterceptors;
+  }
 
   /**
    * Registered action metadata args.
    */
-  actions: ActionMetadataArgs[] = [];
+  get actions(): ActionMetadataArgs[] {
+    return getSharedMetadataArgs().actions;
+  }
 
   /**
    * Registered param metadata args.
    */
-  params: ParamMetadataArgs[] = [];
+  get params(): ParamMetadataArgs[] {
+    return getSharedMetadataArgs().params;
+  }
 
   /**
    * Registered response handler metadata args.
    */
-  responseHandlers: ResponseHandlerMetadataArgs[] = [];
+  get responseHandlers(): ResponseHandlerMetadataArgs[] {
+    return getSharedMetadataArgs().responseHandlers;
+  }
+
+  /**
+   * Registered `@OpenAPI()` and `@ResponseSchema()` metadata args, in the order the decorators ran.
+   */
+  get openApis(): OpenApiMetadataArgs[] {
+    return getSharedMetadataArgs().openApis;
+  }
 
   // -------------------------------------------------------------------------
   // Public Methods
   // -------------------------------------------------------------------------
 
   /**
-   * Filters registered middlewares by a given classes.
+   * The global middlewares of the given classes, in the order of the list.
    */
-  filterMiddlewareMetadatasForClasses(classes: Function[]): MiddlewareMetadataArgs[] {
-    return classes.map(cls => this.middlewares.find(mid => mid.target === cls)).filter(midd => midd !== undefined); // this might be not needed if all classes where decorated with `@Middleware`
+  filterMiddlewareMetadatasForClasses(classes: readonly AnyClass[]): MiddlewareMetadataArgs[] {
+    return classes.flatMap(cls => this.middlewares.filter(middleware => middleware.target === cls));
   }
 
   /**
-   * Filters registered interceptors by a given classes.
+   * The global interceptors of the given classes, in the order of the list.
    */
-  filterInterceptorMetadatasForClasses(classes: Function[]): InterceptorMetadataArgs[] {
-    return this.interceptors.filter(ctrl => {
-      return classes.filter(cls => ctrl.target === cls).length > 0;
-    });
+  filterInterceptorMetadatasForClasses(classes: readonly AnyClass[]): InterceptorMetadataArgs[] {
+    return classes.flatMap(cls => this.interceptors.filter(interceptor => interceptor.target === cls));
   }
 
   /**
-   * Filters registered controllers by a given classes.
+   * The controllers of the given classes, in the order of the list, which is the order their routes are registered
+   * in.
    */
-  filterControllerMetadatasForClasses(classes: Function[]): ControllerMetadataArgs[] {
-    return this.controllers.filter(ctrl => {
-      return classes.filter(cls => ctrl.target === cls).length > 0;
-    });
+  filterControllerMetadatasForClasses(classes: readonly AnyClass[]): ControllerMetadataArgs[] {
+    return classes.flatMap(cls => this.controllers.filter(controller => controller.target === cls));
   }
 
   /**
    * Filters registered actions by a given classes.
    */
-  filterActionsWithTarget(target: Function): ActionMetadataArgs[] {
+  filterActionsWithTarget(target: AnyClass): ActionMetadataArgs[] {
     return this.actions.filter(action => action.target === target);
   }
 
   /**
    * Filters registered "use middlewares" by a given target class and method name.
    */
-  filterUsesWithTargetAndMethod(target: Function, methodName: string): UseMetadataArgs[] {
+  filterUsesWithTargetAndMethod(target: AnyClass, methodName: string | undefined): UseMetadataArgs[] {
     return this.uses.filter(use => {
       return use.target === target && use.method === methodName;
     });
@@ -103,7 +129,10 @@ export class MetadataArgsStorage {
   /**
    * Filters registered "use interceptors" by a given target class and method name.
    */
-  filterInterceptorUsesWithTargetAndMethod(target: Function, methodName: string): UseInterceptorMetadataArgs[] {
+  filterInterceptorUsesWithTargetAndMethod(
+    target: AnyClass,
+    methodName: string | undefined,
+  ): UseInterceptorMetadataArgs[] {
     return this.useInterceptors.filter(use => {
       return use.target === target && use.method === methodName;
     });
@@ -112,16 +141,16 @@ export class MetadataArgsStorage {
   /**
    * Filters parameters by a given classes.
    */
-  filterParamsWithTargetAndMethod(target: Function, methodName: string): ParamMetadataArgs[] {
+  filterParamsWithTargetAndMethod(target: AnyClass, methodName: string): ParamMetadataArgs[] {
     return this.params.filter(param => {
-      return param.object.constructor === target && param.method === methodName;
+      return param.object === target.prototype && param.method === methodName;
     });
   }
 
   /**
    * Filters response handlers by a given class.
    */
-  filterResponseHandlersWithTarget(target: Function): ResponseHandlerMetadataArgs[] {
+  filterResponseHandlersWithTarget(target: AnyClass): ResponseHandlerMetadataArgs[] {
     return this.responseHandlers.filter(property => {
       return property.target === target;
     });
@@ -130,23 +159,48 @@ export class MetadataArgsStorage {
   /**
    * Filters response handlers by a given classes.
    */
-  filterResponseHandlersWithTargetAndMethod(target: Function, methodName: string): ResponseHandlerMetadataArgs[] {
+  filterResponseHandlersWithTargetAndMethod(target: AnyClass, methodName: string): ResponseHandlerMetadataArgs[] {
     return this.responseHandlers.filter(property => {
       return property.target === target && property.method === methodName;
     });
   }
 
   /**
-   * Removes all saved metadata.
+   * The `@OpenAPI()` and `@ResponseSchema()` entries of a class, or of one of its methods, in the order the decorators
+   * ran: from the bottom up for the decorators of one member.
    */
-  reset() {
-    this.controllers = [];
-    this.middlewares = [];
-    this.interceptors = [];
-    this.uses = [];
-    this.useInterceptors = [];
-    this.actions = [];
-    this.params = [];
-    this.responseHandlers = [];
+  filterOpenApisWithTargetAndMethod(target: AnyClass, methodName: string | undefined): OpenApiMetadataArgs[] {
+    return this.openApis.filter(entry => entry.target === target && entry.method === methodName);
   }
+
+  /**
+   * Removes all saved metadata, that of every copy of this major version: the arrays are emptied in place, so that
+   * every copy sees them empty.
+   */
+  reset(): void {
+    const data = getSharedMetadataArgs();
+    const lists = [
+      data.controllers,
+      data.middlewares,
+      data.interceptors,
+      data.uses,
+      data.useInterceptors,
+      data.actions,
+      data.params,
+      data.responseHandlers,
+      data.openApis,
+    ];
+    for (const list of lists) list.length = 0;
+  }
+}
+
+/** The storage of this copy. */
+const storage = new MetadataArgsStorage();
+
+/**
+ * The storage of the metadata of the decorators, through which this copy reads and changes the metadata that every
+ * copy of this major version shares. Each copy has its own, over the same data.
+ */
+export function getMetadataArgsStorage(): MetadataArgsStorage {
+  return storage;
 }

@@ -1,4 +1,6 @@
-import { UseInterceptorMetadataArgs } from '../interfaces/metadata-args/use-interceptor-metadata-args.interface';
+import type { Action } from '../interfaces/action.interface.js';
+import type { AnyClass } from '../interfaces/class-constructor.type.js';
+import type { UseInterceptorMetadataArgs } from '../interfaces/metadata-args/use-interceptor-metadata-args.interface.js';
 
 /**
  * "Use interceptor" metadata.
@@ -11,27 +13,27 @@ export class InterceptorMetadata {
   /**
    * Object class of the interceptor class.
    */
-  target: Function;
+  target: AnyClass;
 
   /**
    * Method used by this "use".
    */
-  method: string;
+  method?: string;
 
   /**
    * Interceptor class or function to be executed by this "use".
    */
-  interceptor: Function;
+  interceptor: AnyClass | ((action: Action, result: unknown) => unknown);
 
   /**
    * Indicates if this interceptor is global or not.
    */
-  global: boolean;
+  global?: boolean;
 
   /**
    * Interceptor priority. Used for global interceptors.
    */
-  priority: number;
+  priority?: number;
 
   // -------------------------------------------------------------------------
   // Constructor

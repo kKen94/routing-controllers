@@ -1,0 +1,523 @@
+import { Type } from '@kken94/class-transformer';
+import { IsInt, IsOptional, IsString, ValidateNested } from '@kken94/class-validator';
+import { JSONSchema } from '@kken94/class-validator/json-schema';
+import {
+  Authorized,
+  Body,
+  BodyParam,
+  Controller,
+  CookieParam,
+  CookieParams,
+  Get,
+  getMetadataArgsStorage,
+  HeaderParam,
+  HeaderParams,
+  HttpCode,
+  JsonController,
+  Param,
+  Params,
+  Post,
+  QueryParam,
+  QueryParams,
+  UploadedFile,
+} from '../../src';
+import { OpenAPI, ResponseSchema, routingControllersToSpec, type OpenApiRoute } from '../../src/openapi';
+import { defined } from '../utilities/defined';
+import { documentOf, JSON_ERROR_RESPONSES, operationsById } from '../utilities/openapi';
+
+const SECURITY_SCHEMES = {
+  document: { components: { securitySchemes: { bearerAuth: { type: 'http' as const, scheme: 'bearer' } } } },
+};
+
+describe('operations', () => {
+  beforeEach(() => getMetadataArgsStorage().reset());
+
+  describe('parameters', () => {
+    it('describes the value of each parameter from what the server makes of it', async () => {
+      class Filter {
+        @IsString()
+        text: string;
+      }
+      @JsonController('/search')
+      class SearchController {
+        @Get('/')
+        search(
+          @QueryParam('q') q: string,
+          @QueryParam('since') since: Date,
+          @QueryParam('flag') flag: boolean,
+          @QueryParam('list') list: string[],
+          @QueryParam('filter') filter: Filter,
+          @QueryParam('filters', { type: Filter }) filters: Filter[],
+          @QueryParam('any') anything: unknown,
+          @CookieParam('locale', { required: false }) locale: string,
+          @HeaderParam('X-Trace') trace: string,
+        ) {
+          return [q, since, flag, list, filter, filters, anything, locale, trace];
+        }
+      }
+
+      const operations = operationsById(await documentOf({ controllers: [SearchController] }));
+      const filter = { $ref: '#/components/schemas/Filter' };
+
+      expect(operations['SearchController.search']?.parameters).toEqual([
+        { name: 'q', in: 'query', required: false, schema: { type: 'string' } },
+        { name: 'since', in: 'query', required: false, schema: { type: 'string', format: 'date-time' } },
+        { name: 'flag', in: 'query', required: false, schema: { type: 'boolean' } },
+        // An array without a class for its items.
+        { name: 'list', in: 'query', required: false, schema: { type: 'array' } },
+        // The server parses the value of a class, or of any, as JSON.
+        { name: 'filter', in: 'query', required: false, content: { 'application/json': { schema: filter } } },
+        {
+          name: 'filters',
+          in: 'query',
+          required: false,
+          content: { 'application/json': { schema: { type: 'array', items: filter } } },
+        },
+        { name: 'any', in: 'query', required: false, content: { 'application/json': { schema: {} } } },
+        { name: 'locale', in: 'cookie', required: false, schema: { type: 'string' } },
+        { name: 'X-Trace', in: 'header', required: false, schema: { type: 'string' } },
+      ]);
+    });
+
+    it('describes the properties of @CookieParams() and of several @QueryParams(), the first of a name winning', async () => {
+      class Range {
+        @IsInt()
+        from: number;
+      }
+      class PageQuery {
+        @IsInt()
+        page: number;
+
+        @ValidateNested()
+        @Type(() => Range)
+        range: Range;
+      }
+      class SortQuery {
+        @IsString()
+        page: string;
+
+        @IsOptional()
+        @IsString()
+        order: string;
+      }
+      class Cookies {
+        @IsString()
+        session: string;
+      }
+      @JsonController('/list')
+      class ListController {
+        @Get('/')
+        list(@QueryParams() page: PageQuery, @QueryParams() sort: SortQuery, @CookieParams() cookies: Cookies) {
+          return [page, sort, cookies];
+        }
+      }
+
+      const operations = operationsById(await documentOf({ controllers: [ListController] }));
+
+      expect(operations['ListController.list']?.parameters).toEqual([
+        { name: 'page', in: 'query', required: true, schema: { type: 'integer' } },
+        // The server parses a property of a class type as JSON.
+        {
+          name: 'range',
+          in: 'query',
+          required: false,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/Range' } } },
+        },
+        { name: 'order', in: 'query', required: false, schema: { type: ['string', 'null'] } },
+        { name: 'session', in: 'cookie', required: true, schema: { type: 'string' } },
+      ]);
+    });
+
+    it('describes path parameters from @Param() first, then from the properties of @Params()', async () => {
+      class PathParams {
+        @IsInt()
+        id: number;
+
+        @IsInt()
+        slug: number;
+
+        @IsString()
+        notInPath: string;
+      }
+      @JsonController('/posts')
+      class PostsController {
+        @Get('/:id/:slug/:other')
+        get(@Params() params: PathParams, @Param('slug') slug: string) {
+          return [params, slug];
+        }
+      }
+
+      const operations = operationsById(await documentOf({ controllers: [PostsController] }));
+
+      expect(operations['PostsController.get']?.parameters).toEqual([
+        { name: 'id', in: 'path', required: true, schema: { type: 'integer' } },
+        { name: 'slug', in: 'path', required: true, schema: { type: 'string' } },
+        { name: 'other', in: 'path', required: true, schema: { type: 'string' } },
+      ]);
+    });
+
+    it('describes a path parameter of no known type as a string, and a class without properties as none', async () => {
+      @JSONSchema(() => ({ type: 'object' }))
+      class Opaque {
+        @IsString()
+        hidden: string;
+      }
+      // Decorators applied by hand, as tsx and esbuild compile them: TypeScript writes no design:paramtypes.
+      class NoMetadataController {
+        get(id: unknown, opaque: unknown) {
+          return [id, opaque];
+        }
+      }
+      JsonController('/n')(NoMetadataController);
+      Get('/:id')(
+        NoMetadataController.prototype,
+        'get',
+        defined(Object.getOwnPropertyDescriptor(NoMetadataController.prototype, 'get'), 'The descriptor of get'),
+      );
+      Param('id')(NoMetadataController.prototype, 'get', 0);
+      QueryParams({ type: Opaque })(NoMetadataController.prototype, 'get', 1);
+
+      const operations = operationsById(await documentOf({ controllers: [NoMetadataController] }));
+
+      expect(operations['NoMetadataController.get']?.parameters).toEqual([
+        { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+      ]);
+    });
+
+    it('leaves out the Accept, Content-Type and Authorization headers, which OpenAPI ignores', async () => {
+      class Headers {
+        @IsString()
+        Accept: string;
+
+        @IsString()
+        'X-Kept': string;
+      }
+      @JsonController('/headers')
+      class HeadersController {
+        @Get('/')
+        headers(
+          @HeaderParam('authorization') authorization: string,
+          @HeaderParam('Content-Type') contentType: string,
+          @HeaderParams() headers: Headers,
+        ) {
+          return [authorization, contentType, headers];
+        }
+      }
+
+      const operations = operationsById(await documentOf({ controllers: [HeadersController] }));
+
+      expect(operations['HeadersController.headers']?.parameters).toEqual([
+        { name: 'X-Kept', in: 'header', required: true, schema: { type: 'string' } },
+      ]);
+    });
+
+    it('rejects a parameter with an empty name', () => {
+      @JsonController('/empty')
+      class EmptyController {
+        @Get('/')
+        empty(@QueryParam('') value: string) {
+          return value;
+        }
+      }
+
+      expect(() => routingControllersToSpec({ controllers: [EmptyController] })).toThrow(
+        new TypeError(
+          "@QueryParam('') of EmptyController.empty has an empty name, which OpenAPI cannot describe: give it the " +
+            'name of the value it reads.',
+        ),
+      );
+    });
+
+    it('leaves out the parameters without a name, which JavaScript can declare and which read no value', async () => {
+      // JavaScript can call the decorators without the name that their types require.
+      const noName = undefined as unknown as string;
+      @JsonController('/nameless')
+      class NamelessController {
+        @Get('/:id')
+        find(@Param(noName) id?: string, @QueryParam(noName) query?: string, @HeaderParam('X-Kept') kept?: string) {
+          return [id, query, kept];
+        }
+
+        @Post('/')
+        create(
+          @BodyParam(noName) part?: string,
+          @UploadedFile(noName) file?: unknown,
+          @BodyParam('kept') kept?: string,
+        ) {
+          return [part, file, kept];
+        }
+      }
+
+      const operations = operationsById(await documentOf({ controllers: [NamelessController] }));
+
+      expect(operations['NamelessController.find']?.parameters).toEqual([
+        { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+        { name: 'X-Kept', in: 'header', required: false, schema: { type: 'string' } },
+      ]);
+      expect(operations['NamelessController.create']?.requestBody).toEqual({
+        content: {
+          'application/json': { schema: { type: 'object', properties: { kept: { type: 'string' } } } },
+        },
+        required: false,
+      });
+    });
+  });
+
+  describe('request bodies', () => {
+    it('describes a scalar body, and requires the body of a required upload', async () => {
+      @JsonController('/bodies')
+      class BodiesController {
+        @Post('/text')
+        text(@Body({ required: true }) text: string) {
+          return text;
+        }
+
+        @Post('/upload')
+        upload(@UploadedFile('file', { required: true }) file: unknown) {
+          return file;
+        }
+      }
+
+      const operations = operationsById(await documentOf({ controllers: [BodiesController] }));
+
+      expect(operations['BodiesController.text']?.requestBody).toEqual({
+        content: { 'application/json': { schema: { type: 'string' } } },
+        required: true,
+      });
+      expect(operations['BodiesController.upload']?.requestBody).toEqual({
+        content: {
+          'multipart/form-data': {
+            schema: {
+              type: 'object',
+              properties: {
+                file: { type: 'string', format: 'binary', contentMediaType: 'application/octet-stream' },
+              },
+              required: ['file'],
+            },
+            encoding: { file: { contentType: 'application/octet-stream' } },
+          },
+        },
+        required: true,
+      });
+    });
+  });
+
+  describe('responses', () => {
+    it('describes each response by the reason phrase of its status, and gives 204 and 304 no content', async () => {
+      @JsonController('/statuses')
+      @ResponseSchema('Problem', { statusCode: 'default' })
+      class StatusesController {
+        @Post('/')
+        @HttpCode(201)
+        @ResponseSchema('Problem', { statusCode: '4XX' })
+        @ResponseSchema('Problem', { statusCode: 299 })
+        created() {
+          return;
+        }
+
+        @Get('/not-modified')
+        @HttpCode(304)
+        notModified() {
+          return;
+        }
+      }
+
+      const document = await documentOf(
+        { controllers: [StatusesController] },
+        { document: { components: { schemas: { Problem: { type: 'object' } } } } },
+      );
+      const operations = operationsById(document);
+      const problem = { 'application/json': { schema: { $ref: '#/components/schemas/Problem' } } };
+
+      // The responses of the controller come first.
+      expect(operations['StatusesController.created']?.responses).toEqual({
+        default: { description: 'Default response', content: problem },
+        '4XX': { description: 'Status 4XX', content: problem },
+        '299': { description: 'Status 299', content: problem },
+        '201': { description: 'Created', content: { 'application/json': {} } },
+      });
+      expect(operations['StatusesController.notModified']?.responses).toEqual({
+        default: { description: 'Default response', content: problem },
+        '304': { description: 'Not Modified' },
+      });
+    });
+  });
+
+  describe('security', () => {
+    it('gives the actions with @Authorized() the security of the authorized option', async () => {
+      @JsonController('/secured')
+      class SecuredController {
+        @Get('/open')
+        open() {
+          return;
+        }
+
+        @Get('/closed')
+        @Authorized()
+        closed() {
+          return;
+        }
+      }
+      @Authorized()
+      @Controller('/all-secured')
+      class AllSecuredController {
+        @Get('/')
+        list() {
+          return;
+        }
+      }
+      const authorized = [{ bearerAuth: [] }];
+
+      const operations = operationsById(
+        await documentOf(
+          { controllers: [SecuredController, AllSecuredController] },
+          { ...SECURITY_SCHEMES, authorized },
+        ),
+      );
+
+      expect(operations['SecuredController.open']?.security).toBeUndefined();
+      expect(operations['SecuredController.closed']?.security).toEqual([{ bearerAuth: [] }]);
+      expect(operations['AllSecuredController.list']?.security).toEqual([{ bearerAuth: [] }]);
+      // Each operation has its own copy.
+      expect(operations['SecuredController.closed']?.security).not.toBe(authorized);
+      expect(operations['SecuredController.closed']?.security?.[0]).not.toBe(authorized[0]);
+    });
+
+    it('calls an authorized function with the roles of the controller and the action, and its route', async () => {
+      @Authorized('admin')
+      @JsonController('/admin')
+      class AdminController {
+        @Get('/')
+        @Authorized(['editor'])
+        list() {
+          return;
+        }
+      }
+      const calls: [readonly string[], OpenApiRoute][] = [];
+
+      const operations = operationsById(
+        await documentOf(
+          { controllers: [AdminController] },
+          {
+            ...SECURITY_SCHEMES,
+            authorized: (roles, route) => {
+              calls.push([roles, route]);
+              return [{ bearerAuth: [...roles] }];
+            },
+          },
+        ),
+      );
+
+      expect(operations['AdminController.list']?.security).toEqual([{ bearerAuth: ['admin', 'editor'] }]);
+      expect(calls).toEqual([[['admin', 'editor'], expect.objectContaining({ path: '/admin/', method: 'get' })]]);
+    });
+
+    it('rejects an authorized function that returns no array', () => {
+      @JsonController('/admin')
+      class AdminController {
+        @Get('/')
+        @Authorized()
+        list() {
+          return;
+        }
+      }
+
+      expect(() =>
+        routingControllersToSpec(
+          { controllers: [AdminController] },
+          { authorized: () => ({ bearerAuth: [] }) as unknown as [] },
+        ),
+      ).toThrow(
+        new TypeError(
+          'The authorized option returned an object for AdminController.list: return an array of security ' +
+            'requirements, such as [{ bearerAuth: [] }].',
+        ),
+      );
+    });
+  });
+
+  describe('patches', () => {
+    it('applies the operation option to every operation, before the decorators of the controller and the action', async () => {
+      @JsonController('/patched')
+      @OpenAPI(operation => ({ ...operation, description: `${operation.description ?? ''} > controller` }))
+      class PatchedController {
+        @Get('/')
+        @OpenAPI(operation => ({ ...operation, description: `${operation.description ?? ''} > action` }))
+        get() {
+          return;
+        }
+
+        @Post('/')
+        post() {
+          return;
+        }
+      }
+      const routes: string[] = [];
+
+      const operations = operationsById(
+        await documentOf(
+          { controllers: [PatchedController] },
+          {
+            operation: (operation, route) => {
+              routes.push(`${route.method} ${route.path}`);
+              return {
+                ...operation,
+                description: 'option',
+                responses: { ...operation.responses, '500': { description: 'Internal Server Error' } },
+              };
+            },
+          },
+        ),
+      );
+
+      expect(routes).toEqual(['get /patched/', 'post /patched/']);
+      expect(operations['PatchedController.get']?.description).toBe('option > controller > action');
+      expect(operations['PatchedController.post']?.description).toBe('option > controller');
+      expect(operations['PatchedController.post']?.responses?.['500']).toEqual({
+        description: 'Internal Server Error',
+      });
+    });
+
+    it('merges an operation object option into every operation', async () => {
+      @JsonController('/merged')
+      class MergedController {
+        @Get('/')
+        get() {
+          return;
+        }
+      }
+
+      const operations = operationsById(
+        await documentOf(
+          { controllers: [MergedController] },
+          { operation: { responses: { '500': { description: 'Internal Server Error' } } } },
+        ),
+      );
+
+      expect(operations['MergedController.get']?.responses).toEqual({
+        '200': { description: 'OK', content: { 'application/json': {} } },
+        '500': { description: 'Internal Server Error' },
+        ...JSON_ERROR_RESPONSES,
+      });
+    });
+
+    it('rejects a patch function that returns no operation', () => {
+      @JsonController('/broken')
+      class BrokenController {
+        @Get('/')
+        // The types refuse a function that returns no operation, and the test gives one on purpose, as JavaScript can.
+        @OpenAPI((() => undefined) as never)
+        get() {
+          return;
+        }
+      }
+
+      expect(() => routingControllersToSpec({ controllers: [BrokenController] })).toThrow(
+        new TypeError(
+          'A function given to @OpenAPI() or to the operation option returned undefined for BrokenController.get: it ' +
+            'must return the operation.',
+        ),
+      );
+    });
+  });
+});

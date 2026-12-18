@@ -1,4 +1,4 @@
-import { Action } from './action.interface';
+import type { Action } from './action.interface.js';
 
 /**
  * Used to register custom parameter handler in the controller action parameters.
@@ -16,5 +16,5 @@ export interface CustomParameterDecorator {
    * It also provides you original value of this parameter.
    * It can return promise, and if it returns promise then promise will be resolved before calling controller action.
    */
-  value: (action: Action, value?: any) => Promise<any> | any;
+  value: (action: Action, value?: unknown) => unknown;
 }

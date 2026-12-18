@@ -1,3 +1,6 @@
+import type { Action } from '../action.interface.js';
+import type { AnyClass } from '../class-constructor.type.js';
+
 /**
  * Metadata used to store registered intercept for a specific controller or controller action.
  */
@@ -5,7 +8,7 @@ export interface UseInterceptorMetadataArgs {
   /**
    * Controller class where this intercept was used.
    */
-  target: Function;
+  target: AnyClass;
 
   /**
    * Controller method to which this intercept is applied.
@@ -17,7 +20,7 @@ export interface UseInterceptorMetadataArgs {
   /**
    * Interceptor class or a function to be executed.
    */
-  interceptor: Function;
+  interceptor: AnyClass | ((action: Action, result: unknown) => unknown);
 
   /**
    * Indicates if this interceptor is global, thous applied to all routes.

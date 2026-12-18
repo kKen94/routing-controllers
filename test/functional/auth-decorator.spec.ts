@@ -1,256 +1,155 @@
-import { Server as HttpServer } from 'http';
-import HttpStatusCodes from 'http-status-codes';
-import { Action } from '../../src/interfaces/action.interface';
 import { Authorized } from '../../src/decorators/authorized.decorator';
 import { Get } from '../../src/decorators/get.decorator';
 import { JsonController } from '../../src/decorators/json-controller.decorator';
-import { createExpressServer, getMetadataArgsStorage, NotAcceptableError } from '../../src/index';
-import { axios } from '../utilities/axios';
-import DoneCallback = jest.DoneCallback;
+import { NotAcceptableError } from '../../src/index';
+import type { AuthorizationChecker } from '../../src/index';
+import { drivers } from '../utilities/drivers';
+import type { ServerFactory } from '../utilities/drivers';
+import { serve } from '../utilities/listen';
+import { later } from '../utilities/requests';
+import { problem } from '../utilities/problems';
 
-const sleep = (time: number): Promise<void> => new Promise(resolve => setTimeout(resolve, time));
+@JsonController()
+class AuthController {
+  @Authorized()
+  @Get('/auth1')
+  auth1(): unknown {
+    return { test: 'auth1' };
+  }
 
-describe(``, () => {
-  let expressServer: HttpServer;
+  @Authorized(['role1'])
+  @Get('/auth2')
+  auth2(): unknown {
+    return { test: 'auth2' };
+  }
 
+  @Authorized()
+  @Get('/auth3')
+  auth3(): Promise<unknown> {
+    return later({ test: 'auth3' });
+  }
+}
+
+function serveWith(create: ServerFactory, authorizationChecker: AuthorizationChecker): { readonly url: string } {
+  return serve(() => create({ controllers: [AuthController], authorizationChecker }));
+}
+
+describe.each(drivers)('@Authorized() on %s', (_driver, create) => {
   describe('Controller responds with value when Authorization succeeds (async)', () => {
-    beforeEach((done: DoneCallback) => {
-      getMetadataArgsStorage().reset();
-
-      @JsonController()
-      class AuthController {
-        @Authorized()
-        @Get('/auth1')
-        auth1(): any {
-          return { test: 'auth1' };
-        }
-
-        @Authorized(['role1'])
-        @Get('/auth2')
-        auth2(): any {
-          return { test: 'auth2' };
-        }
-
-        @Authorized()
-        @Get('/auth3')
-        async auth3(): Promise<any> {
-          await sleep(10);
-          return { test: 'auth3' };
-        }
-      }
-
-      expressServer = createExpressServer({
-        authorizationChecker: async (action: Action, roles?: string[]) => {
-          await sleep(10);
-          return true;
-        },
-      }).listen(3001, done);
-    });
-
-    afterEach(done => {
-      expressServer.close(done);
-    });
+    const server = serveWith(create, () => later(true));
 
     it('without roles', async () => {
-      expect.assertions(2);
-      const response = await axios.get('/auth1');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.data).toEqual({ test: 'auth1' });
+      const response = await fetch(`${server.url}/auth1`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ test: 'auth1' });
     });
 
     it('with roles', async () => {
-      expect.assertions(2);
-      const response = await axios.get('/auth2');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.data).toEqual({ test: 'auth2' });
+      const response = await fetch(`${server.url}/auth2`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ test: 'auth2' });
     });
 
     it('async', async () => {
-      expect.assertions(2);
-      const response = await axios.get('/auth3');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.data).toEqual({ test: 'auth3' });
+      const response = await fetch(`${server.url}/auth3`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ test: 'auth3' });
     });
   });
 
   describe('Controller responds with value when Authorization succeeds (sync)', () => {
-    beforeEach((done: DoneCallback) => {
-      getMetadataArgsStorage().reset();
-
-      @JsonController()
-      class AuthController {
-        @Authorized()
-        @Get('/auth1')
-        auth1(): any {
-          return { test: 'auth1' };
-        }
-
-        @Authorized(['role1'])
-        @Get('/auth2')
-        auth2(): any {
-          return { test: 'auth2' };
-        }
-
-        @Authorized()
-        @Get('/auth3')
-        async auth3(): Promise<any> {
-          await sleep(10);
-          return { test: 'auth3' };
-        }
-      }
-
-      expressServer = createExpressServer({
-        authorizationChecker: (action: Action, roles?: string[]) => {
-          return true;
-        },
-      }).listen(3001, done);
-    });
-
-    afterEach(done => {
-      expressServer.close(done);
-    });
+    const server = serveWith(create, () => true);
 
     it('without roles', async () => {
-      expect.assertions(2);
-      const response = await axios.get('/auth1');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.data).toEqual({ test: 'auth1' });
+      const response = await fetch(`${server.url}/auth1`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ test: 'auth1' });
     });
 
     it('with roles', async () => {
-      expect.assertions(2);
-      const response = await axios.get('/auth2');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.data).toEqual({ test: 'auth2' });
+      const response = await fetch(`${server.url}/auth2`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ test: 'auth2' });
     });
 
     it('async', async () => {
-      expect.assertions(2);
-      const response = await axios.get('/auth3');
-      expect(response.status).toEqual(200);
-      expect(response.data).toEqual({ test: 'auth3' });
+      const response = await fetch(`${server.url}/auth3`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ test: 'auth3' });
     });
   });
 
   describe('Authorized Decorators Http Status Code', () => {
-    beforeEach((done: DoneCallback) => {
-      getMetadataArgsStorage().reset();
-
-      @JsonController()
-      class AuthController {
-        @Authorized()
-        @Get('/auth1')
-        auth1(): any {
-          return { test: 'auth1' };
-        }
-
-        @Authorized(['role1'])
-        @Get('/auth2')
-        auth2(): any {
-          return { test: 'auth2' };
-        }
-      }
-
-      expressServer = createExpressServer({
-        authorizationChecker: (action: Action, roles?: string[]) => {
-          return false;
-        },
-      }).listen(3001, done);
-    });
-
-    afterEach(done => {
-      expressServer.close(done);
-    });
+    const server = serveWith(create, () => false);
 
     it('without roles', async () => {
-      expect.assertions(1);
-      try {
-        await axios.get('/auth1');
-      } catch (error) {
-        expect(error.response.status).toEqual(HttpStatusCodes.UNAUTHORIZED);
-      }
+      expect((await fetch(`${server.url}/auth1`)).status).toBe(401);
     });
 
     it('with roles', async () => {
-      expect.assertions(1);
-      try {
-        await axios.get('/auth2');
-      } catch (error) {
-        expect(error.response.status).toEqual(HttpStatusCodes.FORBIDDEN);
-      }
+      expect((await fetch(`${server.url}/auth2`)).status).toBe(403);
+    });
+  });
+
+  // Only true allows a request: a checker that returns anything else, as JavaScript code or a cast lets it, such as
+  // the user it found or a string, denies it instead of opening the routes.
+  describe.each([
+    ['the string "false"', 'false'],
+    ['the string "no"', 'no'],
+    ['an empty array', []],
+    ['an empty object', {}],
+    ['the number 1', 1],
+    ['a user', { id: 1, roles: ['role1'] }],
+  ])('a checker that returns %s', (_label, value) => {
+    describe('at once', () => {
+      const server = serveWith(create, () => value as unknown as boolean);
+
+      it('denies a request to an action without roles with a 401', async () => {
+        const response = await fetch(`${server.url}/auth1`);
+        expect(response.status).toBe(401);
+        expect(await response.json()).toEqual(problem(401, 'AuthorizationRequiredError', 'Authorization is required.'));
+      });
+
+      it('denies a request to an action with roles with a 403', async () => {
+        const response = await fetch(`${server.url}/auth2`);
+        expect(response.status).toBe(403);
+        expect(await response.json()).toEqual(problem(403, 'AccessDeniedError', 'Access is denied.'));
+      });
+    });
+
+    describe('through a promise', () => {
+      const server = serveWith(create, () => later(value as unknown as boolean));
+
+      it('denies the requests', async () => {
+        expect((await fetch(`${server.url}/auth1`)).status).toBe(401);
+        expect((await fetch(`${server.url}/auth2`)).status).toBe(403);
+        expect((await fetch(`${server.url}/auth3`)).status).toBe(401);
+      });
     });
   });
 
   describe('Authorization checker allows to throw (async)', () => {
-    beforeEach((done: DoneCallback) => {
-      getMetadataArgsStorage().reset();
-
-      @JsonController()
-      class AuthController {
-        @Authorized()
-        @Get('/auth1')
-        auth1(): any {
-          return { test: 'auth1' };
-        }
-      }
-
-      expressServer = createExpressServer({
-        authorizationChecker: (action: Action, roles?: string[]) => {
-          throw new NotAcceptableError('Custom Error');
-        },
-      }).listen(3001, done);
-    });
-
-    afterEach(done => {
-      expressServer.close(done);
+    const server = serveWith(create, async () => {
+      await later(undefined);
+      throw new NotAcceptableError('Custom Error');
     });
 
     it('custom errors', async () => {
-      expect.assertions(3);
-      try {
-        await axios.get('/auth1');
-      } catch (error) {
-        expect(error.response.status).toEqual(HttpStatusCodes.NOT_ACCEPTABLE);
-        expect(error.response.data).toHaveProperty('name', 'NotAcceptableError');
-        expect(error.response.data).toHaveProperty('message', 'Custom Error');
-      }
+      const response = await fetch(`${server.url}/auth1`);
+      expect(response.status).toBe(406);
+      expect(await response.json()).toEqual(problem(406, 'NotAcceptableError', 'Custom Error'));
     });
   });
 
   describe('Authorization checker allows to throw (sync)', () => {
-    beforeEach((done: DoneCallback) => {
-      // reset metadata args storage
-      getMetadataArgsStorage().reset();
-
-      @JsonController()
-      class AuthController {
-        @Authorized()
-        @Get('/auth1')
-        auth1(): any {
-          return { test: 'auth1' };
-        }
-      }
-
-      expressServer = createExpressServer({
-        authorizationChecker: (action: Action, roles?: string[]) => {
-          throw new NotAcceptableError('Custom Error');
-        },
-      }).listen(3001, done);
-    });
-
-    afterEach(done => {
-      expressServer.close(done);
+    const server = serveWith(create, () => {
+      throw new NotAcceptableError('Custom Error');
     });
 
     it('custom errors', async () => {
-      expect.assertions(3);
-      try {
-        await axios.get('/auth1');
-      } catch (error) {
-        expect(error.response.status).toEqual(HttpStatusCodes.NOT_ACCEPTABLE);
-        expect(error.response.data).toHaveProperty('name', 'NotAcceptableError');
-        expect(error.response.data).toHaveProperty('message', 'Custom Error');
-      }
+      const response = await fetch(`${server.url}/auth1`);
+      expect(response.status).toBe(406);
+      expect(await response.json()).toEqual(problem(406, 'NotAcceptableError', 'Custom Error'));
     });
   });
 });

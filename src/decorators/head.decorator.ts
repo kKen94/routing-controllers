@@ -1,30 +1,10 @@
-import { HandlerOptions } from '../interfaces/decorator-options/handler-options.interface';
-import { getMetadataArgsStorage } from '../index';
+import type { HandlerOptions } from '../interfaces/decorator-options/handler-options.interface.js';
+import { actionDecorator } from '../utils/metadata-decorators.util.js';
 
 /**
  * Registers an action to be executed when HEAD request comes on a given route.
  * Must be applied on a controller action.
  */
-export function Head(route?: RegExp, options?: HandlerOptions): Function;
-
-/**
- * Registers an action to be executed when HEAD request comes on a given route.
- * Must be applied on a controller action.
- */
-export function Head(route?: string, options?: HandlerOptions): Function;
-
-/**
- * Registers an action to be executed when HEAD request comes on a given route.
- * Must be applied on a controller action.
- */
-export function Head(route?: string | RegExp, options?: HandlerOptions): Function {
-  return function (object: Object, methodName: string) {
-    getMetadataArgsStorage().actions.push({
-      type: 'head',
-      target: object.constructor,
-      method: methodName,
-      options,
-      route,
-    });
-  };
+export function Head(route?: string | RegExp, options?: HandlerOptions): MethodDecorator {
+  return actionDecorator('@Head()', 'head', route, options);
 }

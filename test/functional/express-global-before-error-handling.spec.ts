@@ -1,75 +1,65 @@
-import express from 'express';
-import { Server as HttpServer } from 'http';
-import HttpStatusCodes from 'http-status-codes';
+import type { Request, Response } from 'express';
 import { Get } from '../../src/decorators/get.decorator';
 import { JsonController } from '../../src/decorators/json-controller.decorator';
 import { Middleware } from '../../src/decorators/middleware.decorator';
-import { ExpressErrorMiddlewareInterface } from '../../src/express/interfaces/express-error-middleware.interface';
-import { ExpressMiddlewareInterface } from '../../src/express/interfaces/express-middleware.interface';
-import { createExpressServer } from '../../src/index';
-import { axios } from '../utilities/axios';
-import DoneCallback = jest.DoneCallback;
+import type { ExpressErrorMiddlewareInterface } from '../../src/express/interfaces/express-error-middleware.interface';
+import type { ExpressMiddlewareInterface } from '../../src/express/interfaces/express-middleware.interface';
+import { createExpressServer } from '../../src/express';
+import { serve } from '../utilities/listen';
 
-describe(``, () => {
-  let expressServer: HttpServer;
+describe('custom express global before middleware error handling', () => {
+  let errorHandlerCalled: boolean | undefined;
+  let errorHandlerName: string | undefined;
 
-  describe('custom express global before middleware error handling', () => {
-    let errorHandlerCalled: boolean;
-    let errorHandlerName: string;
-    class CustomError extends Error {
-      name = 'CustomError';
-      message = 'custom error message!';
+  class CustomError extends Error {
+    override name = 'CustomError';
+    override message = 'custom error message!';
+  }
+
+  @Middleware({ type: 'before' })
+  class GlobalBeforeMiddleware implements ExpressMiddlewareInterface {
+    use(): void {
+      throw new CustomError();
     }
+  }
 
-    beforeEach(() => {
-      errorHandlerCalled = undefined;
-      errorHandlerName = undefined;
-    });
+  @Middleware({ type: 'after' })
+  class CustomErrorHandler implements ExpressErrorMiddlewareInterface {
+    error(error: any, request: Request, response: Response): void {
+      errorHandlerCalled = true;
+      errorHandlerName = error.name;
+      response.status(error.httpCode || 500).send(error.message);
+    }
+  }
 
-    beforeAll((done: DoneCallback) => {
-      @Middleware({ type: 'before' })
-      class GlobalBeforeMiddleware implements ExpressMiddlewareInterface {
-        use(request: express.Request, response: express.Response, next: express.NextFunction): any {
-          throw new CustomError();
-        }
-      }
+  @JsonController()
+  class ExpressErrorHandlerController {
+    @Get('/answers')
+    answers(): unknown {
+      return {
+        id: 1,
+        title: 'My answer',
+      };
+    }
+  }
 
-      @Middleware({ type: 'after' })
-      class CustomErrorHandler implements ExpressErrorMiddlewareInterface {
-        error(error: any, req: any, res: any, next: any): void {
-          errorHandlerCalled = true;
-          errorHandlerName = error.name;
-          res.status(error.httpCode || 500).send(error.message);
-        }
-      }
+  const server = serve(() =>
+    createExpressServer({
+      controllers: [ExpressErrorHandlerController],
+      middlewares: [GlobalBeforeMiddleware, CustomErrorHandler],
+    }),
+  );
 
-      @JsonController()
-      class ExpressErrorHandlerController {
-        @Get('/answers')
-        answers(): any {
-          return {
-            id: 1,
-            title: 'My answer',
-          };
-        }
-      }
+  beforeEach(() => {
+    errorHandlerCalled = undefined;
+    errorHandlerName = undefined;
+  });
 
-      expressServer = createExpressServer().listen(3001, done);
-    });
-
-    afterAll((done: DoneCallback) => {
-      expressServer.close(done);
-    });
-
-    it('should call global error handler middleware with CustomError', async () => {
-      expect.assertions(3);
-      try {
-        await axios.get('/answers');
-      } catch (error) {
-        expect(errorHandlerCalled).toBeTruthy();
-        expect(errorHandlerName).toEqual('CustomError');
-        expect(error.response.status).toEqual(HttpStatusCodes.INTERNAL_SERVER_ERROR);
-      }
-    });
+  it('should call global error handler middleware with CustomError', async () => {
+    const response = await fetch(`${server.url}/answers`);
+    expect(errorHandlerCalled).toBe(true);
+    expect(errorHandlerName).toBe('CustomError');
+    expect(response.status).toBe(500);
+    expect(await response.text()).toBe('custom error message!');
   });
 });

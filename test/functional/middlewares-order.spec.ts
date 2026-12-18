@@ -1,136 +1,101 @@
-import express from 'express';
-import { Server as HttpServer } from 'http';
-import HttpStatusCodes from 'http-status-codes';
+import type { NextFunction, Request, Response } from 'express';
 import { Controller } from '../../src/decorators/controller.decorator';
 import { Get } from '../../src/decorators/get.decorator';
 import { Middleware } from '../../src/decorators/middleware.decorator';
-import { ExpressMiddlewareInterface } from '../../src/express/interfaces/express-middleware.interface';
-import { createExpressServer, getMetadataArgsStorage } from '../../src/index';
-import { axios } from '../utilities/axios';
-import DoneCallback = jest.DoneCallback;
+import type { ExpressMiddlewareInterface } from '../../src/express/interfaces/express-middleware.interface';
+import { createExpressServer } from '../../src/express';
+import { serve } from '../utilities/listen';
 
-describe(``, () => {
-  let expressServer: HttpServer;
+@Controller()
+class ExpressMiddlewareController {
+  @Get('/test')
+  test(): string {
+    return 'OK';
+  }
+}
+
+describe('middlewares order', () => {
+  let middlewaresOrder: number[];
+
+  beforeEach(() => {
+    middlewaresOrder = [];
+  });
 
   describe('loaded direct from array', () => {
-    let middlewaresOrder: number[];
-
-    beforeEach(() => {
-      middlewaresOrder = [];
-    });
-
-    beforeAll((done: DoneCallback) => {
-      getMetadataArgsStorage().reset();
-
-      @Middleware({ type: 'after' })
-      class ThirdAfterMiddleware implements ExpressMiddlewareInterface {
-        use(request: express.Request, response: express.Response, next: express.NextFunction): any {
-          middlewaresOrder.push(3);
-          next();
-        }
+    @Middleware({ type: 'after' })
+    class ThirdAfterMiddleware implements ExpressMiddlewareInterface {
+      use(request: Request, response: Response, next: NextFunction): void {
+        middlewaresOrder.push(3);
+        next();
       }
+    }
 
-      @Middleware({ type: 'after' })
-      class FirstAfterMiddleware implements ExpressMiddlewareInterface {
-        use(request: express.Request, response: express.Response, next: express.NextFunction): any {
-          middlewaresOrder.push(1);
-          next();
-        }
+    @Middleware({ type: 'after' })
+    class FirstAfterMiddleware implements ExpressMiddlewareInterface {
+      use(request: Request, response: Response, next: NextFunction): void {
+        middlewaresOrder.push(1);
+        next();
       }
+    }
 
-      @Middleware({ type: 'after' })
-      class SecondAfterMiddleware implements ExpressMiddlewareInterface {
-        use(request: express.Request, response: express.Response, next: express.NextFunction): any {
-          middlewaresOrder.push(2);
-          next();
-        }
+    @Middleware({ type: 'after' })
+    class SecondAfterMiddleware implements ExpressMiddlewareInterface {
+      use(request: Request, response: Response, next: NextFunction): void {
+        middlewaresOrder.push(2);
+        next();
       }
+    }
 
-      @Controller()
-      class ExpressMiddlewareController {
-        @Get('/test')
-        test(): string {
-          return 'OK';
-        }
-      }
-
-      expressServer = createExpressServer({
+    const server = serve(() =>
+      createExpressServer({
+        controllers: [ExpressMiddlewareController],
         middlewares: [FirstAfterMiddleware, SecondAfterMiddleware, ThirdAfterMiddleware],
-      }).listen(3001, done);
-    });
-
-    afterAll((done: DoneCallback) => {
-      expressServer.close(done);
-    });
+      }),
+    );
 
     it('should call middlewares in order defined by items order', async () => {
-      expect.assertions(4);
-      const response = await axios.get('/test');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(middlewaresOrder[0]).toEqual(1);
-      expect(middlewaresOrder[1]).toEqual(2);
-      expect(middlewaresOrder[2]).toEqual(3);
+      const response = await fetch(`${server.url}/test`);
+      expect(response.status).toBe(200);
+      expect(middlewaresOrder).toEqual([1, 2, 3]);
     });
   });
 
   describe('specified by priority option', () => {
-    let middlewaresOrder: number[];
-
-    beforeEach(() => {
-      middlewaresOrder = [];
-    });
-
-    beforeAll((done: DoneCallback) => {
-      getMetadataArgsStorage().reset();
-
-      @Middleware({ type: 'after', priority: 0 })
-      class ThirdAfterMiddleware implements ExpressMiddlewareInterface {
-        use(request: express.Request, response: express.Response, next: express.NextFunction): any {
-          middlewaresOrder.push(3);
-          next();
-        }
+    @Middleware({ type: 'after', priority: 0 })
+    class ThirdAfterMiddleware implements ExpressMiddlewareInterface {
+      use(request: Request, response: Response, next: NextFunction): void {
+        middlewaresOrder.push(3);
+        next();
       }
+    }
 
-      @Middleware({ type: 'after', priority: 8 })
-      class FirstAfterMiddleware implements ExpressMiddlewareInterface {
-        use(request: express.Request, response: express.Response, next: express.NextFunction): any {
-          middlewaresOrder.push(1);
-          next();
-        }
+    @Middleware({ type: 'after', priority: 8 })
+    class FirstAfterMiddleware implements ExpressMiddlewareInterface {
+      use(request: Request, response: Response, next: NextFunction): void {
+        middlewaresOrder.push(1);
+        next();
       }
+    }
 
-      @Middleware({ type: 'after', priority: 4 })
-      class SecondAfterMiddleware implements ExpressMiddlewareInterface {
-        use(request: express.Request, response: express.Response, next: express.NextFunction): any {
-          middlewaresOrder.push(2);
-          next();
-        }
+    @Middleware({ type: 'after', priority: 4 })
+    class SecondAfterMiddleware implements ExpressMiddlewareInterface {
+      use(request: Request, response: Response, next: NextFunction): void {
+        middlewaresOrder.push(2);
+        next();
       }
+    }
 
-      @Controller()
-      class ExpressMiddlewareController {
-        @Get('/test')
-        test(): string {
-          return 'OK';
-        }
-      }
-
-      expressServer = createExpressServer({
+    const server = serve(() =>
+      createExpressServer({
+        controllers: [ExpressMiddlewareController],
         middlewares: [SecondAfterMiddleware, ThirdAfterMiddleware, FirstAfterMiddleware],
-      }).listen(3001, done);
-    });
-
-    afterAll((done: DoneCallback) => {
-      expressServer.close(done);
-    });
+      }),
+    );
 
     it('should call middlewares in order defined by priority parameter of decorator', async () => {
-      expect.assertions(4);
-      const response = await axios.get('/test');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(middlewaresOrder[0]).toEqual(1);
-      expect(middlewaresOrder[1]).toEqual(2);
-      expect(middlewaresOrder[2]).toEqual(3);
+      const response = await fetch(`${server.url}/test`);
+      expect(response.status).toBe(200);
+      expect(middlewaresOrder).toEqual([1, 2, 3]);
     });
   });
 });

@@ -1,16 +1,14 @@
-import { Server as HttpServer } from 'http';
-import HttpStatusCodes from 'http-status-codes';
 import { Body } from '../../src/decorators/body.decorator';
 import { JsonController } from '../../src/decorators/json-controller.decorator';
 import { Post } from '../../src/decorators/post.decorator';
-import { createExpressServer, getMetadataArgsStorage } from '../../src/index';
-import { axios } from '../utilities/axios';
-import DoneCallback = jest.DoneCallback;
+import type { RoutingControllersOptions } from '../../src/index';
+import { drivers } from '../utilities/drivers';
+import { serve } from '../utilities/listen';
+import { jsonRequest } from '../utilities/requests';
 
-describe(``, () => {
-  let expressServer: HttpServer;
-  let user: any = { firstName: 'Umed', lastName: 'Khudoiberdiev' };
-  let initializedUser: User;
+describe.each(drivers)('routing-controllers global options on %s', (_driver, createServer) => {
+  const user = { firstName: 'Umed', lastName: 'Khudoiberdiev' };
+  let initializedUser: User | undefined;
 
   class User {
     firstName: string;
@@ -21,157 +19,73 @@ describe(``, () => {
     }
   }
 
-  describe('routing-controllers global options', () => {
-    beforeEach(() => {
-      getMetadataArgsStorage().reset();
+  @JsonController()
+  class TestUserController {
+    @Post('/users')
+    postUsers(@Body() user: User): string {
+      initializedUser = user;
+      return '';
+    }
+
+    @Post(new RegExp('/(prefix|regex)/users'))
+    postUsersWithRegex(@Body() user: User): string {
+      initializedUser = user;
+      return '';
+    }
+  }
+
+  // The model has no validation rules: these tests are about transformation and routes only.
+  function create(options: RoutingControllersOptions = {}): ReturnType<typeof createServer> {
+    return createServer({ controllers: [TestUserController], validation: false, ...options });
+  }
+
+  beforeEach(() => {
+    initializedUser = undefined;
+  });
+
+  describe('useClassTransformer default value', () => {
+    const server = serve(() => create());
+
+    it('useClassTransformer by default must be set to true', async () => {
+      const response = await fetch(`${server.url}/users`, jsonRequest(user));
+      expect(initializedUser).toBeInstanceOf(User);
+      expect(response.status).toBe(200);
+    });
+  });
+
+  describe('when useClassTransformer is set to true', () => {
+    const server = serve(() => create({ classTransformer: true }));
+
+    it('useClassTransformer is enabled', async () => {
+      const response = await fetch(`${server.url}/users`, jsonRequest(user));
+      expect(initializedUser).toBeInstanceOf(User);
+      expect(response.status).toBe(200);
+    });
+  });
+
+  describe('when useClassTransformer is set to false', () => {
+    const server = serve(() => create({ classTransformer: false }));
+
+    it('useClassTransformer is disabled', async () => {
+      const response = await fetch(`${server.url}/users`, jsonRequest(user));
+      expect(initializedUser).not.toBeInstanceOf(User);
+      expect(initializedUser).toEqual(user);
+      expect(response.status).toBe(200);
+    });
+  });
+
+  describe('when routePrefix is used all controller routes should be appended by it', () => {
+    const server = serve(() => create({ routePrefix: 'api' }));
+
+    it('routePrefix is enabled', async () => {
+      let response = await fetch(`${server.url}/api/users`, jsonRequest(user));
+      expect(initializedUser).toBeInstanceOf(User);
+      expect(response.status).toBe(200);
+
       initializedUser = undefined;
-    });
-
-    describe('useClassTransformer default value', () => {
-      beforeEach((done: DoneCallback) => {
-        @JsonController()
-        class TestUserController {
-          @Post('/users')
-          postUsers(@Body() user: User): string {
-            initializedUser = user;
-            return '';
-          }
-
-          @Post(new RegExp('/(prefix|regex)/users'))
-          postUsersWithRegex(@Body() user: User): string {
-            initializedUser = user;
-            return '';
-          }
-        }
-
-        expressServer = createExpressServer({
-          controllers: [TestUserController],
-          validation: false,
-        }).listen(3001, done);
-      });
-
-      afterEach((done: DoneCallback) => {
-        expressServer.close(done);
-      });
-
-      it('useClassTransformer by default must be set to true', async () => {
-        expect.assertions(2);
-        const response = await axios.post('/users', user);
-        expect(initializedUser).toBeInstanceOf(User);
-        expect(response.status).toEqual(HttpStatusCodes.OK);
-      });
-    });
-
-    describe('when useClassTransformer is set to true', () => {
-      beforeEach((done: DoneCallback) => {
-        @JsonController()
-        class TestUserController {
-          @Post('/users')
-          postUsers(@Body() user: User): string {
-            initializedUser = user;
-            return '';
-          }
-
-          @Post(new RegExp('/(prefix|regex)/users'))
-          postUsersWithRegex(@Body() user: User): string {
-            initializedUser = user;
-            return '';
-          }
-        }
-
-        expressServer = createExpressServer({
-          controllers: [TestUserController],
-          classTransformer: true,
-          validation: false,
-        }).listen(3001, done);
-      });
-
-      afterEach((done: DoneCallback) => {
-        expressServer.close(done);
-      });
-
-      it('useClassTransformer is enabled', async () => {
-        expect.assertions(2);
-        const response = await axios.post('/users', user);
-        expect(initializedUser).toBeInstanceOf(User);
-        expect(response.status).toEqual(HttpStatusCodes.OK);
-      });
-    });
-
-    describe('when useClassTransformer is set to false', () => {
-      beforeEach((done: DoneCallback) => {
-        @JsonController()
-        class TestUserController {
-          @Post('/users')
-          postUsers(@Body() user: User): string {
-            initializedUser = user;
-            return '';
-          }
-
-          @Post(new RegExp('/(prefix|regex)/users'))
-          postUsersWithRegex(@Body() user: User): string {
-            initializedUser = user;
-            return '';
-          }
-        }
-
-        expressServer = createExpressServer({
-          controllers: [TestUserController],
-          classTransformer: false,
-          validation: false,
-        }).listen(3001, done);
-      });
-
-      afterEach((done: DoneCallback) => {
-        expressServer.close(done);
-      });
-
-      it('useClassTransformer is disabled', async () => {
-        expect.assertions(2);
-        const response = await axios.post('/users', user);
-        expect(initializedUser).not.toBeInstanceOf(User);
-        expect(response.status).toEqual(HttpStatusCodes.OK);
-      });
-    });
-
-    describe('when routePrefix is used all controller routes should be appended by it', () => {
-      beforeEach((done: DoneCallback) => {
-        @JsonController()
-        class TestUserController {
-          @Post('/users')
-          postUsers(@Body() user: User): string {
-            initializedUser = user;
-            return '';
-          }
-
-          @Post(new RegExp('/(prefix|regex)/users'))
-          postUsersWithRegex(@Body() user: User): string {
-            initializedUser = user;
-            return '';
-          }
-        }
-
-        expressServer = createExpressServer({
-          controllers: [TestUserController],
-          routePrefix: 'api',
-          validation: false,
-        }).listen(3001, done);
-      });
-
-      afterEach((done: DoneCallback) => {
-        expressServer.close(done);
-      });
-
-      it('routePrefix is enabled', async () => {
-        expect.assertions(4);
-        let response = await axios.post('/api/users', user);
-        expect(initializedUser).toBeInstanceOf(User);
-        expect(response.status).toEqual(HttpStatusCodes.OK);
-
-        response = await axios.post('/api/regex/users', user);
-        expect(initializedUser).toBeInstanceOf(User);
-        expect(response.status).toEqual(HttpStatusCodes.OK);
-      });
+      response = await fetch(`${server.url}/api/regex/users`, jsonRequest(user));
+      expect(initializedUser).toBeInstanceOf(User);
+      expect(response.status).toBe(200);
     });
   });
 });

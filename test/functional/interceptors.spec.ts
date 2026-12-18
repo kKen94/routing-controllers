@@ -1,130 +1,107 @@
-import { Server as HttpServer } from 'http';
-import HttpStatusCodes from 'http-status-codes';
-import { Action } from '../../src/interfaces/action.interface';
 import { Controller } from '../../src/decorators/controller.decorator';
 import { Get } from '../../src/decorators/get.decorator';
 import { Interceptor } from '../../src/decorators/interceptor.decorator';
 import { UseInterceptor } from '../../src/decorators/use-interceptor.decorator';
-import { createExpressServer, getMetadataArgsStorage } from '../../src/index';
-import { InterceptorInterface } from '../../src/interfaces/interceptor.interface';
-import { axios } from '../utilities/axios';
-import DoneCallback = jest.DoneCallback;
+import { drivers } from '../utilities/drivers';
+import type { Action } from '../../src/interfaces/action.interface';
+import type { InterceptorInterface } from '../../src/interfaces/interceptor.interface';
+import { serve } from '../utilities/listen';
+import { later } from '../utilities/requests';
 
-describe(``, () => {
-  let expressServer: HttpServer;
+describe.each(drivers)('interceptor on %s', (_driver, create) => {
+  @Interceptor()
+  class NumbersInterceptor implements InterceptorInterface {
+    intercept(action: Action, result: string): string {
+      return result.replace(/[0-9]/gi, '');
+    }
+  }
 
-  describe('interceptor', () => {
-    beforeAll((done: DoneCallback) => {
-      getMetadataArgsStorage().reset();
+  class ByeWordInterceptor implements InterceptorInterface {
+    intercept(action: Action, result: string): string {
+      return result.replace(/bye/gi, 'hello');
+    }
+  }
 
-      @Interceptor()
-      class NumbersInterceptor implements InterceptorInterface {
-        intercept(action: Action, result: any): any {
-          return result.replace(/[0-9]/gi, '');
-        }
-      }
+  class BadWordsInterceptor implements InterceptorInterface {
+    intercept(action: Action, result: string): string {
+      return result.replace(/damn/gi, '***');
+    }
+  }
 
-      class ByeWordInterceptor implements InterceptorInterface {
-        intercept(action: Action, result: any): any {
-          return result.replace(/bye/gi, 'hello');
-        }
-      }
+  class AsyncInterceptor implements InterceptorInterface {
+    intercept(action: Action, result: string): Promise<string> {
+      return later(result.replace(/hello/gi, 'bye'));
+    }
+  }
 
-      class BadWordsInterceptor implements InterceptorInterface {
-        intercept(action: Action, result: any): any {
-          return result.replace(/damn/gi, '***');
-        }
-      }
+  @Controller()
+  @UseInterceptor(ByeWordInterceptor)
+  class HandledController {
+    @Get('/users')
+    @UseInterceptor((action: Action, result: unknown) => {
+      return typeof result === 'string' ? result.replace(/hello/gi, 'hello world') : result;
+    })
+    getUsers(): string {
+      return '<html><body>damn hello</body></html>';
+    }
 
-      class AsyncInterceptor implements InterceptorInterface {
-        intercept(action: Action, result: any): any {
-          return new Promise(ok => {
-            setTimeout(() => {
-              ok(result.replace(/hello/gi, 'bye'));
-            }, 1000);
-          });
-        }
-      }
+    @Get('/posts')
+    @UseInterceptor(BadWordsInterceptor)
+    posts(): string {
+      return '<html><body>this post contains damn bad words</body></html>';
+    }
 
-      @Controller()
-      @UseInterceptor(ByeWordInterceptor)
-      class HandledController {
-        @Get('/users')
-        @UseInterceptor((action: Action, result: any) => {
-          return result.replace(/hello/gi, 'hello world');
-        })
-        getUsers(): any {
-          return '<html><body>damn hello</body></html>';
-        }
+    @Get('/questions')
+    questions(): string {
+      return '<html><body>bye world</body></html>';
+    }
 
-        @Get('/posts')
-        @UseInterceptor(BadWordsInterceptor)
-        posts(): any {
-          return '<html><body>this post contains damn bad words</body></html>';
-        }
+    @Get('/files')
+    files(): string {
+      return '<html><body>hello1234567890 world</body></html>';
+    }
 
-        @Get('/questions')
-        questions(): any {
-          return '<html><body>bye world</body></html>';
-        }
+    @Get('/photos')
+    @UseInterceptor(AsyncInterceptor)
+    photos(): string {
+      return '<html><body>hello world</body></html>';
+    }
+  }
 
-        @Get('/files')
-        files(): any {
-          return '<html><body>hello1234567890 world</body></html>';
-        }
+  const server = serve(() => create({ controllers: [HandledController], interceptors: [NumbersInterceptor] }));
 
-        @Get('/photos')
-        @UseInterceptor(AsyncInterceptor)
-        photos(): any {
-          return '<html><body>hello world</body></html>';
-        }
-      }
+  it('custom interceptor function should replace returned content', async () => {
+    const response = await fetch(`${server.url}/users`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(await response.text()).toBe('<html><body>damn hello world</body></html>');
+  });
 
-      expressServer = createExpressServer().listen(3001, done);
-    });
+  it('custom interceptor class should replace returned content', async () => {
+    const response = await fetch(`${server.url}/posts`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(await response.text()).toBe('<html><body>this post contains *** bad words</body></html>');
+  });
 
-    afterAll((done: DoneCallback) => {
-      expressServer.close(done);
-    });
+  it('custom interceptor class used on the whole controller should replace returned content', async () => {
+    const response = await fetch(`${server.url}/questions`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(await response.text()).toBe('<html><body>hello world</body></html>');
+  });
 
-    it('custom interceptor function should replace returned content', async () => {
-      expect.assertions(3);
-      const response = await axios.get('/users');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.headers['content-type']).toEqual('text/html; charset=utf-8');
-      expect(response.data).toEqual('<html><body>damn hello world</body></html>');
-    });
+  it('global interceptor class should replace returned content', async () => {
+    const response = await fetch(`${server.url}/files`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(await response.text()).toBe('<html><body>hello world</body></html>');
+  });
 
-    it('custom interceptor class should replace returned content', async () => {
-      expect.assertions(3);
-      const response = await axios.get('/posts');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.headers['content-type']).toEqual('text/html; charset=utf-8');
-      expect(response.data).toEqual('<html><body>this post contains *** bad words</body></html>');
-    });
-
-    it('custom interceptor class used on the whole controller should replace returned content', async () => {
-      expect.assertions(3);
-      const response = await axios.get('/questions');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.headers['content-type']).toEqual('text/html; charset=utf-8');
-      expect(response.data).toEqual('<html><body>hello world</body></html>');
-    });
-
-    it('global interceptor class should replace returned content', async () => {
-      expect.assertions(3);
-      const response = await axios.get('/files');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.headers['content-type']).toEqual('text/html; charset=utf-8');
-      expect(response.data).toEqual('<html><body>hello world</body></html>');
-    });
-
-    it('interceptors should support promises', async () => {
-      expect.assertions(3);
-      const response = await axios.get('/photos');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.headers['content-type']).toEqual('text/html; charset=utf-8');
-      expect(response.data).toEqual('<html><body>bye world</body></html>');
-    });
+  it('interceptors should support promises', async () => {
+    const response = await fetch(`${server.url}/photos`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(await response.text()).toBe('<html><body>bye world</body></html>');
   });
 });

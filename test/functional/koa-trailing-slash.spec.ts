@@ -1,47 +1,30 @@
-import { Server as HttpServer } from 'http';
-import HttpStatusCodes from 'http-status-codes';
 import { Controller } from '../../src/decorators/controller.decorator';
 import { Get } from '../../src/decorators/get.decorator';
-import { createKoaServer, getMetadataArgsStorage } from '../../src/index';
-import { axios } from '../utilities/axios';
-import DoneCallback = jest.DoneCallback;
+import { createKoaServer } from '../../src/koa';
+import { serve } from '../utilities/listen';
 
-describe(``, () => {
-  let koaServer: HttpServer;
+describe('koa trailing slashes', () => {
+  @Controller('/posts')
+  class PostController {
+    @Get('/')
+    getAll(): string {
+      return '<html><body>All posts</body></html>';
+    }
+  }
 
-  describe('koa trailing slashes', () => {
-    beforeEach((done: DoneCallback) => {
-      getMetadataArgsStorage().reset();
+  const server = serve(() => createKoaServer({ controllers: [PostController] }));
 
-      @Controller('/posts')
-      class PostController {
-        @Get('/')
-        getAll(): string {
-          return '<html><body>All posts</body></html>';
-        }
-      }
+  it('get should respond to request without a traling slash', async () => {
+    const response = await fetch(`${server.url}/posts`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(await response.text()).toBe('<html><body>All posts</body></html>');
+  });
 
-      koaServer = createKoaServer().listen(3001, done);
-    });
-
-    afterEach((done: DoneCallback) => {
-      koaServer.close(done);
-    });
-
-    it('get should respond to request without a traling slash', async () => {
-      expect.assertions(3);
-      const response = await axios.get('/posts');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.headers['content-type']).toEqual('text/html; charset=utf-8');
-      expect(response.data).toEqual('<html><body>All posts</body></html>');
-    });
-
-    it('get should respond to request with a traling slash', async () => {
-      expect.assertions(3);
-      const response = await axios.get('/posts/');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.headers['content-type']).toEqual('text/html; charset=utf-8');
-      expect(response.data).toEqual('<html><body>All posts</body></html>');
-    });
+  it('get should respond to request with a traling slash', async () => {
+    const response = await fetch(`${server.url}/posts/`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(await response.text()).toBe('<html><body>All posts</body></html>');
   });
 });

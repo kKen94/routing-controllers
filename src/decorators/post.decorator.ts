@@ -1,30 +1,10 @@
-import { HandlerOptions } from '../interfaces/decorator-options/handler-options.interface';
-import { getMetadataArgsStorage } from '../index';
+import type { HandlerOptions } from '../interfaces/decorator-options/handler-options.interface.js';
+import { actionDecorator } from '../utils/metadata-decorators.util.js';
 
 /**
  * Registers an action to be executed when POST request comes on a given route.
  * Must be applied on a controller action.
  */
-export function Post(route?: RegExp, options?: HandlerOptions): Function;
-
-/**
- * Registers an action to be executed when POST request comes on a given route.
- * Must be applied on a controller action.
- */
-export function Post(route?: string, options?: HandlerOptions): Function;
-
-/**
- * Registers an action to be executed when POST request comes on a given route.
- * Must be applied on a controller action.
- */
-export function Post(route?: string | RegExp, options?: HandlerOptions): Function {
-  return function (object: Object, methodName: string) {
-    getMetadataArgsStorage().actions.push({
-      type: 'post',
-      target: object.constructor,
-      method: methodName,
-      options,
-      route,
-    });
-  };
+export function Post(route?: string | RegExp, options?: HandlerOptions): MethodDecorator {
+  return actionDecorator('@Post()', 'post', route, options);
 }

@@ -1,0 +1,26 @@
+{
+  // The tests run in Jest as CommonJS, with the decorators of experimentalDecorators and decorator metadata: the
+  // parameter decorators exist only in that mode, and the library reads the parameter types from the metadata. They
+  // keep the strict settings of the library, except where a comment below says why.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "module": "commonjs",
+    "moduleResolution": "bundler",
+    "verbatimModuleSyntax": false,
+    // multer: the upload tests name the file type that @types/multer adds to the Express namespace.
+    "types": ["node", "jest", "multer"],
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    // The classes of the tests declare their fields without initializers, as the classes of an application do: the
+    // library sets them from the request.
+    "strictPropertyInitialization": false,
+    // The tests emit no declarations, which this option is for.
+    "declaration": false,
+    "isolatedDeclarations": false,
+    "noEmit": true,
+    "rootDir": ".."
+  },
+  "include": ["./**/*.ts"],
+  // The type tests, with the strict settings of the library and with standard decorators, have projects of their own.
+  "exclude": ["types"]
+}

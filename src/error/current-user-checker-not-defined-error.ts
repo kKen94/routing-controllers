@@ -1,15 +1,19 @@
-import { InternalServerError } from '../http-error/internal-server-error';
+import { InternalServerError } from '../http-error/internal-server-error.js';
+import { nameErrorClass } from '../utils/error-class.util.js';
 
 /**
- * Thrown when currentUserChecker function is not defined in routing-controllers options.
+ * Thrown when an action reads @CurrentUser() and the options have no currentUserChecker. The startup check of the
+ * parameters reports it first, so a request meets it only through a driver that skips that check.
  */
 export class CurrentUserCheckerNotDefinedError extends InternalServerError {
-  name = 'CurrentUserCheckerNotDefinedError';
+  static {
+    nameErrorClass(this, 'CurrentUserCheckerNotDefinedError');
+  }
 
   constructor() {
     super(
-      `Cannot use @CurrentUser decorator. Please define currentUserChecker function in routing-controllers action before using it.`
+      '@CurrentUser() needs the currentUserChecker option, the function that gives the user of a request: pass it ' +
+        'to the server factory with the controllers.',
     );
-    Object.setPrototypeOf(this, CurrentUserCheckerNotDefinedError.prototype);
   }
 }

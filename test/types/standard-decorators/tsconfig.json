@@ -1,0 +1,11 @@
+{
+  // Type tests with the standard decorators of TypeScript 5.0 and later, which the library does not support: the
+  // method and parameter decorators fail to compile, and the class decorators, which compile, throw when the class is
+  // defined. Nothing runs these files.
+  "extends": "../../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": "../../.."
+  },
+  "include": ["./*.ts"]
+}

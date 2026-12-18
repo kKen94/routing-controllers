@@ -1,21 +1,21 @@
-import { ParamOptions } from '../interfaces/decorator-options/param-options.interface';
-import { getMetadataArgsStorage } from '../index';
+import type { ParamOptions } from '../interfaces/decorator-options/param-options.interface.js';
+import type { ParamDecorator } from '../interfaces/decorator-signatures.interface.js';
+import { paramDecorator } from '../utils/metadata-decorators.util.js';
 
 /**
  * Injects a Session object to the controller action parameter.
  * Must be applied on a controller action parameter.
  */
-export function Session(options?: ParamOptions): ParameterDecorator {
-  return function (object: Object, methodName: string, index: number) {
-    getMetadataArgsStorage().params.push({
-      type: 'session',
-      object: object,
-      method: methodName,
-      index: index,
-      parse: false, // it makes no sense for Session object to be parsed as json
-      required: options && options.required !== undefined ? options.required : true,
-      classTransform: options && options.transform,
-      validate: options && options.validate !== undefined ? options.validate : false,
-    });
-  };
+export function Session(options?: ParamOptions): ParamDecorator {
+  return paramDecorator('@Session()', {
+    type: 'session',
+    // The session is the object of the session middleware, never a string to parse.
+    parse: false,
+    required: options?.required ?? true,
+    classTransform: options?.transform,
+    // A schema validates the value instead of class-validator.
+    validate: options?.schema === undefined ? (options?.validate ?? false) : options.validate,
+    explicitType: options?.type,
+    schema: options?.schema,
+  });
 }

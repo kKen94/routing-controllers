@@ -1,83 +1,80 @@
-import { Expose } from 'class-transformer';
-import { defaultMetadataStorage } from 'class-transformer/cjs/storage';
-import { Length } from 'class-validator';
-import { Server as HttpServer } from 'http';
-import HttpStatusCodes from 'http-status-codes';
-import qs from 'qs';
+import { Expose } from '@kken94/class-transformer';
+import { Length } from '@kken94/class-validator';
+import express from 'express';
 import { Get } from '../../src/decorators/get.decorator';
 import { JsonController } from '../../src/decorators/json-controller.decorator';
 import { QueryParam } from '../../src/decorators/query-param.decorator';
-import {
-  createExpressServer,
-  getMetadataArgsStorage,
-  ResponseClassTransformOptions,
-  RoutingControllersOptions,
-} from '../../src/index';
-import { axios } from '../utilities/axios';
-import DoneCallback = jest.DoneCallback;
+import { ResponseClassTransformOptions } from '../../src/index';
+import { useExpressServer } from '../../src/express';
+import type { ExpressServerOptions } from '../../src/express';
+import { serve } from '../utilities/listen';
 
-describe(``, () => {
-  let expressServer: HttpServer;
-  let requestFilter: UserFilter;
+// Express 5 parses query strings with the simple parser by default; these tests send nested query objects, which need
+// the extended one, set on the application as Express documents.
+function createExtendedQueryServer(options: ExpressServerOptions): express.Application {
+  const app = express();
+  app.set('query parser', 'extended');
+  return useExpressServer(app, options);
+}
 
-  class UserFilter {
-    @Length(5, 15)
-    keyword: string;
+/**
+ * The query string of a nested `filter` object, in the bracket syntax of the extended parser.
+ */
+function filterQuery(filter: Record<string, string>): string {
+  return new URLSearchParams(
+    Object.entries(filter).map(([key, value]): [string, string] => [`filter[${key}]`, value]),
+  ).toString();
+}
+
+class UserFilter {
+  @Length(5, 15)
+  keyword: string;
+}
+
+class UserModel {
+  id: number;
+  _firstName: string;
+  _lastName: string;
+
+  @Expose()
+  get name(): string {
+    return this._firstName + ' ' + this._lastName;
   }
+}
 
-  class UserModel {
-    id: number;
-    _firstName: string;
-    _lastName: string;
+function createUser(): UserModel {
+  const user = new UserModel();
+  user.id = 1;
+  user._firstName = 'Umed';
+  user._lastName = 'Khudoiberdiev';
+  return user;
+}
 
-    @Expose()
-    get name(): string {
-      return this._firstName + ' ' + this._lastName;
-    }
-  }
+describe('class-validator options', () => {
+  let requestFilter: UserFilter | undefined;
 
-  afterAll(() => defaultMetadataStorage.clear());
+  beforeEach(() => {
+    requestFilter = undefined;
+  });
 
   describe('no options', () => {
-    beforeEach((done: DoneCallback) => {
-      requestFilter = undefined;
-      getMetadataArgsStorage().reset();
-
-      @JsonController()
-      class UserController {
-        @Get('/user')
-        getUsers(@QueryParam('filter') filter: UserFilter): any {
-          requestFilter = filter;
-          const user = new UserModel();
-          user.id = 1;
-          user._firstName = 'Umed';
-          user._lastName = 'Khudoiberdiev';
-          return user;
-        }
+    @JsonController()
+    class UserController {
+      @Get('/user')
+      getUsers(@QueryParam('filter') filter: UserFilter): UserModel {
+        requestFilter = filter;
+        return createUser();
       }
+    }
 
-      expressServer = createExpressServer({
-        validation: false,
-      }).listen(3001, done);
-    });
-
-    afterEach((done: DoneCallback) => {
-      expressServer.close(done);
-    });
+    const server = serve(() => createExtendedQueryServer({ controllers: [UserController], validation: false }));
 
     it('should not use any options if not set', async () => {
-      expect.assertions(4);
-      const response = await axios.get(
-        '/user?' +
-          qs.stringify({
-            filter: {
-              keyword: 'Um',
-              __somethingPrivate: 'blablabla',
-            },
-          })
+      const response = await fetch(
+        `${server.url}/user?${filterQuery({ keyword: 'Um', __somethingPrivate: 'blablabla' })}`,
       );
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.data).toEqual({
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
         id: 1,
         _firstName: 'Umed',
         _lastName: 'Khudoiberdiev',
@@ -88,54 +85,39 @@ describe(``, () => {
         keyword: 'Um',
         __somethingPrivate: 'blablabla',
       });
-    }); // ------ end no options
+    });
   });
 
   describe('global options', () => {
     describe('should merge local validation options with global validation options prioritizing local', () => {
-      beforeEach(done => {
-        requestFilter = undefined;
-        getMetadataArgsStorage().reset();
-
-        @JsonController()
-        class ClassTransformUserController {
-          @Get('/user')
-          getUsers(@QueryParam('filter', { validate: { skipMissingProperties: false } }) filter: UserFilter): any {
-            requestFilter = filter;
-            const user = new UserModel();
-            user.id = 1;
-            user._firstName = 'Umed';
-            user._lastName = 'Khudoiberdiev';
-            return user;
-          }
+      @JsonController()
+      class ClassTransformUserController {
+        @Get('/user')
+        getUsers(@QueryParam('filter', { validate: { skipMissingProperties: false } }) filter: UserFilter): UserModel {
+          requestFilter = filter;
+          return createUser();
         }
+      }
 
-        const options: RoutingControllersOptions = {
+      const server = serve(() =>
+        createExtendedQueryServer({
+          controllers: [ClassTransformUserController],
           validation: {
             whitelist: true,
             skipMissingProperties: true,
           },
-        };
-
-        expressServer = createExpressServer(options).listen(3001, done);
-      });
-
-      afterEach(done => {
-        expressServer.close(done);
-      });
+        }),
+      );
 
       it(`succeed`, async () => {
-        const response = await axios.get(
-          '/user?' +
-            qs.stringify({
-              filter: {
-                keyword: 'aValidKeyword',
-                notKeyword: 'Um',
-                __somethingPrivate: 'blablabla',
-              },
-            })
+        const response = await fetch(
+          `${server.url}/user?${filterQuery({
+            keyword: 'aValidKeyword',
+            notKeyword: 'Um',
+            __somethingPrivate: 'blablabla',
+          })}`,
         );
-        expect(response.status).toEqual(200);
+        expect(response.status).toBe(200);
         expect(requestFilter).toEqual({
           keyword: 'aValidKeyword',
         });
@@ -143,48 +125,28 @@ describe(``, () => {
     });
 
     describe('should pass the valid param after validation', () => {
-      beforeEach(done => {
-        requestFilter = undefined;
-        getMetadataArgsStorage().reset();
-
-        @JsonController()
-        class UserController {
-          @Get('/user')
-          getUsers(@QueryParam('filter') filter: UserFilter): any {
-            requestFilter = filter;
-            const user = new UserModel();
-            user.id = 1;
-            user._firstName = 'Umed';
-            user._lastName = 'Khudoiberdiev';
-            return user;
-          }
+      @JsonController()
+      class UserController {
+        @Get('/user')
+        getUsers(@QueryParam('filter') filter: UserFilter): UserModel {
+          requestFilter = filter;
+          return createUser();
         }
+      }
 
-        const options: RoutingControllersOptions = {
-          validation: true,
-        };
-
-        expressServer = createExpressServer(options).listen(3001, done);
-      });
-
-      afterEach(done => {
-        expressServer.close(done);
-      });
+      const server = serve(() => createExtendedQueryServer({ controllers: [UserController], validation: true }));
 
       it(`succeed`, async () => {
-        const response = await axios.get(
-          '/user?' +
-            qs.stringify({
-              filter: {
-                keyword: 'aValidKeyword',
-                notKeyword: 'Um',
-                __somethingPrivate: 'blablabla',
-              },
-            })
+        const response = await fetch(
+          `${server.url}/user?${filterQuery({
+            keyword: 'aValidKeyword',
+            notKeyword: 'Um',
+            __somethingPrivate: 'blablabla',
+          })}`,
         );
 
-        expect(response.status).toEqual(200);
-        expect(response.data).toMatchObject({
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({
           id: 1,
           _firstName: 'Umed',
           _lastName: 'Khudoiberdiev',
@@ -197,68 +159,36 @@ describe(``, () => {
       });
 
       it('should contain param name on validation failed', async () => {
-        expect.assertions(2);
-        try {
-          await axios.get(
-            '/user?' +
-              qs.stringify({
-                filter: {
-                  keyword: 'Um',
-                  __somethingPrivate: 'blablabla',
-                },
-              })
-          );
-        } catch (error) {
-          expect(error.response.status).toEqual(HttpStatusCodes.BAD_REQUEST);
-          expect(error.response.data.errors[0].property).toBe(`keyword`);
-        }
+        const response = await fetch(
+          `${server.url}/user?${filterQuery({ keyword: 'Um', __somethingPrivate: 'blablabla' })}`,
+        );
+        expect(response.status).toBe(400);
+        expect(await response.json()).toHaveProperty(['errors', 0, 'property'], 'keyword');
       });
-    }); // ----- end global options
+    });
   });
 
   describe('local options', () => {
-    let requestFilter: UserFilter;
-
-    beforeEach((done: DoneCallback) => {
-      requestFilter = undefined;
-      getMetadataArgsStorage().reset();
-
-      @JsonController()
-      class ClassTransformUserController {
-        @Get('/user')
-        @ResponseClassTransformOptions({ excludePrefixes: ['_'] })
-        getUsers(@QueryParam('filter', { transform: { excludePrefixes: ['__'] } }) filter: UserFilter): any {
-          requestFilter = filter;
-          const user = new UserModel();
-          user.id = 1;
-          user._firstName = 'Umed';
-          user._lastName = 'Khudoiberdiev';
-          return user;
-        }
+    @JsonController()
+    class ClassTransformUserController {
+      @Get('/user')
+      @ResponseClassTransformOptions({ excludePrefixes: ['_'] })
+      getUsers(@QueryParam('filter', { transform: { excludePrefixes: ['__'] } }) filter: UserFilter): UserModel {
+        requestFilter = filter;
+        return createUser();
       }
+    }
 
-      expressServer = createExpressServer({
-        validation: false,
-      }).listen(3001, done);
-    });
-
-    afterEach((done: DoneCallback) => {
-      expressServer.close(done);
-    });
+    const server = serve(() =>
+      createExtendedQueryServer({ controllers: [ClassTransformUserController], validation: false }),
+    );
 
     it('should apply local options', async () => {
-      expect.assertions(4);
-      const response = await axios.get(
-        '/user?' +
-          qs.stringify({
-            filter: {
-              keyword: 'Um',
-              __somethingPrivate: 'blablabla',
-            },
-          })
+      const response = await fetch(
+        `${server.url}/user?${filterQuery({ keyword: 'Um', __somethingPrivate: 'blablabla' })}`,
       );
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.data).toEqual({
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
         id: 1,
         name: 'Umed Khudoiberdiev',
       });
@@ -267,5 +197,5 @@ describe(``, () => {
         keyword: 'Um',
       });
     });
-  }); //----- end local options
+  });
 });

@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "commonjs",
+    "moduleResolution": "bundler",
+    // verbatimModuleSyntax keeps import and export statements as written: CommonJS output needs them rewritten.
+    "verbatimModuleSyntax": false,
+    "outDir": "dist/cjs"
+  }
+}

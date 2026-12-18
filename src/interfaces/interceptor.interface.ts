@@ -1,4 +1,4 @@
-import { Action } from './action.interface';
+import type { Action } from './action.interface.js';
 
 /**
  * Classes that intercepts response result must implement this interface.
@@ -6,7 +6,7 @@ import { Action } from './action.interface';
 export interface InterceptorInterface {
   /**
    * Called before success response is being sent to the request.
-   * Returned result will be sent to the user.
+   * Returned result, or the value of a returned promise, will be sent to the user.
    */
-  intercept(action: Action, result: any): any | Promise<any>;
+  intercept(action: Action, result: unknown): unknown;
 }

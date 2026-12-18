@@ -1,15 +1,18 @@
-import { ValidatorOptions } from 'class-validator';
-import { ClassTransformOptions } from 'class-transformer';
-import { ParamType } from '../param-type.type';
+import type { ValidatorOptions } from '@kken94/class-validator';
+import type { ClassTransformOptions } from '@kken94/class-transformer';
+import type { ParamType } from '../param-type.type.js';
+import type { Action } from '../action.interface.js';
+import type { AnyClass } from '../class-constructor.type.js';
+import type { StandardSchemaV1 } from '../standard-schema.type.js';
 
 /**
  * Controller metadata used to storage information about registered parameters.
  */
 export interface ParamMetadataArgs {
   /**
-   * Parameter object.
+   * The prototype of the class whose method has the parameter.
    */
-  object: any;
+  object: object;
 
   /**
    * Method on which's parameter is attached.
@@ -32,27 +35,32 @@ export interface ParamMetadataArgs {
   name?: string;
 
   /**
+   * The decorator as written in the code, such as `@QueryParam('limit')`, for the errors about the parameter.
+   */
+  decorator?: string;
+
+  /**
    * Specifies if parameter should be parsed as json or not.
    */
-  parse: boolean;
+  parse?: boolean;
 
   /**
    * Indicates if this parameter is required or not
    */
-  required: boolean;
+  required?: boolean;
 
   /**
    * Transforms the value.
    */
-  transform?: (value?: any, request?: any, response?: any) => Promise<any> | any;
+  transform?: (action: Action, value?: unknown) => unknown;
 
   /**
    * Extra parameter options.
    */
-  extraOptions?: any;
+  extraOptions?: unknown;
 
   /**
-   * Class transform options used to perform plainToClass operation.
+   * Class transform options used to perform plainToInstance operation.
    */
   classTransform?: ClassTransformOptions;
 
@@ -63,12 +71,23 @@ export interface ParamMetadataArgs {
   validate?: boolean | ValidatorOptions;
 
   /**
-   * Explicitly set type which should be used for Body to perform transformation.
+   * The type given with the `type` option of the decorator, which wins over the type that TypeScript records.
    */
-  explicitType?: any;
+  explicitType?: AnyClass;
 
   /**
-   * Explicitly tell that the QueryParam is an array to force routing-controller to cast it
+   * Whether the value is an array: a single value is wrapped, and each item is converted to the type.
    */
   isArray?: boolean;
+
+  /**
+   * The Standard Schema validator that validates the value instead of its type, from the `schema` option.
+   */
+  schema?: StandardSchemaV1;
+
+  /**
+   * Whether reflect-metadata was loaded when the decorator ran, that is when the class was defined: the design types
+   * are recorded only then.
+   */
+  polyfillAtDecoration?: boolean;
 }

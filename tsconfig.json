@@ -1,19 +1,29 @@
 {
+  // A library for Node.js servers, which runs on Node.js 22.12 and later: the configuration extends the one of Node.js
+  // 22, for the built-in types of its JavaScript, and keeps the stricter settings below.
+  "extends": "@tsconfig/node22/tsconfig.json",
   "compilerOptions": {
-    "module": "commonjs",
-    "moduleResolution": "node",
-    "target": "es2018",
-    "lib": ["es2018"],
-    "outDir": "build/node",
-    "rootDir": "./src",
+    "target": "ES2022",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    // The sources use the globals and the modules of Node.js.
+    "types": ["node"],
+    // The declarations of the dependencies are checked too, which the base skips: the types of the frameworks are part
+    // of the public types of the library.
+    "skipLibCheck": false,
     "strict": true,
-    "sourceMap": true,
-    "inlineSources": true,
-    "removeComments": false,
-    "esModuleInterop": true,
-    "experimentalDecorators": true,
-    "emitDecoratorMetadata": true,
-    "forceConsistentCasingInFileNames": true
+    "noUncheckedIndexedAccess": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "erasableSyntaxOnly": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "declaration": true,
+    // Every export spells out its type, so that its declaration can be written from its file alone.
+    "isolatedDeclarations": true,
+    "rootDir": "src",
+    "outDir": "dist/esm"
   },
-  "exclude": ["build", "node_modules", "sample", "**/*.spec.ts", "test/**"]
+  "include": ["src"]
 }

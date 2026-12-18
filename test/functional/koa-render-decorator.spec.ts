@@ -1,84 +1,85 @@
-import { Render } from '../../src/decorators/render.decorator';
-import { Server as HttpServer } from 'http';
-import HttpStatusCodes from 'http-status-codes';
-import Koa from 'koa';
+import koaEjs from '@koa/ejs';
+import type { Context } from 'koa';
+import { join } from 'node:path';
 import { Controller } from '../../src/decorators/controller.decorator';
 import { Get } from '../../src/decorators/get.decorator';
-import { createKoaServer, getMetadataArgsStorage, Ctx } from '../../src/index';
-import { axios } from '../utilities/axios';
-import koaEjs from '@koa/ejs';
-import path from 'path';
-import DoneCallback = jest.DoneCallback;
+import { Render } from '../../src/decorators/render.decorator';
+import { Ctx } from '../../src/index';
+import { createKoaServer } from '../../src/koa';
+import { serve } from '../utilities/listen';
 
-describe(``, () => {
-  let koaServer: HttpServer;
+describe('koa template rendering', () => {
+  @Controller()
+  class RenderController {
+    @Get('/index')
+    @Render('ejs-render-test-spec')
+    index(): unknown {
+      return {
+        name: 'Routing-controllers',
+      };
+    }
 
-  describe('koa template rendering', () => {
-    beforeAll((done: DoneCallback) => {
-      getMetadataArgsStorage().reset();
+    @Get('/no-variables')
+    @Render('ejs-render-test-locals-spec')
+    noVariables(@Ctx() ctx: Context): string {
+      ctx.locals = { name: 'from the locals', myVariable: 'my-variable' };
+      // A result that is not an object gives the template no variables of its own.
+      return 'Routing-controllers';
+    }
 
-      @Controller()
-      class RenderController {
-        @Get('/index')
-        @Render('ejs-render-test-spec')
-        index(): any {
-          return {
-            name: 'Routing-controllers',
-          };
-        }
+    @Get('/locals')
+    @Render('ejs-render-test-locals-spec')
+    locals(@Ctx() ctx: Context): unknown {
+      ctx.locals = {
+        myVariable: 'my-variable',
+      };
 
-        @Get('/locals')
-        @Render('ejs-render-test-locals-spec')
-        locals(@Ctx() ctx: any): any {
-          ctx.locals = {
-            myVariable: 'my-variable',
-          };
+      return {
+        name: 'Routing-controllers',
+      };
+    }
+  }
 
-          return {
-            name: 'Routing-controllers',
-          };
-        }
-      }
-
-      const resourcePath: string = path.resolve(__dirname, '../resources');
-
-      const koaApp = createKoaServer() as Koa;
-      koaEjs(koaApp, {
-        root: resourcePath,
-        layout: false,
-        viewExt: 'html', // Auto-appended to template name
-        cache: false,
-        debug: true,
-      });
-
-      koaServer = koaApp.listen(3001, done);
+  const server = serve(() => {
+    const app = createKoaServer({ controllers: [RenderController] });
+    koaEjs(app, {
+      root: join(__dirname, '../resources'),
+      layout: false,
+      viewExt: 'html', // Auto-appended to template name
+      cache: false,
     });
+    return app;
+  });
 
-    afterAll((done: DoneCallback) => {
-      koaServer.close(done);
-    });
+  it('should render a template and use given variables', async () => {
+    const response = await fetch(`${server.url}/index`);
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('<html>');
+    expect(html).toContain('<body>');
+    expect(html).toContain('Routing-controllers');
+    expect(html).toContain('</body>');
+    expect(html).toContain('</html>');
+  });
 
-    it('should render a template and use given variables', async () => {
-      expect.assertions(6);
-      const response = await axios.get('/index');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.data).toContain('<html>');
-      expect(response.data).toContain('<body>');
-      expect(response.data).toContain('Routing-controllers');
-      expect(response.data).toContain('</body>');
-      expect(response.data).toContain('</html>');
-    });
+  it('renders a template with the locals only when the result is not an object', async () => {
+    const response = await fetch(`${server.url}/no-variables`);
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('from the locals');
+    expect(html).toContain('my-variable');
+    expect(html).not.toContain('Routing-controllers');
+  });
 
-    it('should render a template with given variables and locals variables', async () => {
-      expect.assertions(7);
-      const response = await axios.get('/locals');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.data).toContain('<html>');
-      expect(response.data).toContain('<body>');
-      expect(response.data).toContain('Routing-controllers');
-      expect(response.data).toContain('my-variable');
-      expect(response.data).toContain('</body>');
-      expect(response.data).toContain('</html>');
-    });
+  it('should render a template with given variables and locals variables', async () => {
+    const response = await fetch(`${server.url}/locals`);
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('<html>');
+    expect(html).toContain('<body>');
+    expect(html).toContain('Routing-controllers');
+    expect(html).toContain('my-variable');
+    expect(html).toContain('</body>');
+    expect(html).toContain('</html>');
   });
 });

@@ -1,9 +1,39 @@
-import { ValidatorOptions } from 'class-validator';
-import { ActionMetadata } from './action-metadata';
-import { ParamMetadataArgs } from '../interfaces/metadata-args/param-metadata-args.interface';
-import { ParamType } from '../interfaces/param-type.type';
-import { ClassTransformOptions } from 'class-transformer';
-import { Action } from '../interfaces/action.interface';
+import type { ValidatorOptions } from '@kken94/class-validator';
+import type { ClassTransformOptions } from '@kken94/class-transformer';
+import type { ActionMetadata } from './action-metadata.js';
+import type { ParamMetadataArgs } from '../interfaces/metadata-args/param-metadata-args.interface.js';
+import type { ParamType } from '../interfaces/param-type.type.js';
+import type { ParamConversion } from '../interfaces/param-conversion.type.js';
+import type { Action } from '../interfaces/action.interface.js';
+import type { AnyClass } from '../interfaces/class-constructor.type.js';
+import type { RoutingControllersOptions } from '../interfaces/routing-controllers-options.interface.js';
+import type { StandardSchemaV1 } from '../interfaces/standard-schema.type.js';
+import { getDesignParamTypes, isBuiltInType } from '../utils/design-types.util.js';
+import { hidesValues } from '../utils/hidden-values.util.js';
+
+/**
+ * The parameter types whose value comes from the request and is converted to the type of the parameter. The values of
+ * `@CurrentUser()` and of custom decorators are the application's own, given as they are.
+ */
+const CONVERTED_TYPES: ReadonlySet<ParamType> = new Set<ParamType>([
+  'body',
+  'body-param',
+  'param',
+  'params',
+  'query',
+  'queries',
+  'header',
+  'headers',
+  'cookie',
+  'cookies',
+  'session',
+  'session-param',
+  'state',
+  'file',
+  'files',
+]);
+
+const SCALAR_TYPES: ReadonlySet<unknown> = new Set<unknown>([String, Number, Boolean, Date]);
 
 /**
  * Action Parameter metadata.
@@ -19,9 +49,14 @@ export class ParamMetadata {
   actionMetadata: ActionMetadata;
 
   /**
-   * Object on which's method's parameter this parameter is attached.
+   * The prototype of the class whose method has the parameter: for an inherited action, the class that declares it.
    */
-  object: any;
+  object: object;
+
+  /**
+   * The class whose method has the parameter.
+   */
+  target: AnyClass;
 
   /**
    * Method on which's parameter is attached.
@@ -39,29 +74,51 @@ export class ParamMetadata {
   type: ParamType;
 
   /**
-   * Parameter name.
+   * The name of the value that the parameter reads, such as the name of a query parameter or of a header. The
+   * decorators that read a whole object, such as `@Body()`, `@QueryParams()` and `@Session()`, and those of
+   * `createParamDecorator()` have none, and neither has `@State()` without a name.
    */
-  name: string;
+  name?: string;
 
   /**
-   * Parameter target type.
+   * The decorator as written in the code, such as `@QueryParam('limit')`.
    */
-  targetType?: any;
+  decorator: string;
+
+  /**
+   * The type given with the `type` option of the decorator.
+   */
+  explicitType: AnyClass | undefined;
+
+  /**
+   * Whether TypeScript recorded the parameter types of the method, with `emitDecoratorMetadata`.
+   */
+  hasDesignTypes: boolean;
+
+  /**
+   * The type that TypeScript recorded for the parameter, if any.
+   */
+  designType: unknown;
+
+  /**
+   * Whether reflect-metadata was loaded when the class was defined.
+   */
+  polyfillAtDecoration: boolean;
+
+  /**
+   * Parameter target type: the explicit type, else the recorded one.
+   */
+  targetType: AnyClass | undefined;
 
   /**
    * Parameter target type's name in lowercase.
    */
-  targetName: string = '';
+  targetName: string;
 
   /**
-   * Indicates if target type is an object.
+   * Indicates if the parameter has a type.
    */
-  isTargetObject: boolean = false;
-
-  /**
-   * Parameter target.
-   */
-  target: any;
+  isTargetObject: boolean;
 
   /**
    * Specifies if parameter should be parsed as json or not.
@@ -69,28 +126,28 @@ export class ParamMetadata {
   parse: boolean;
 
   /**
-   * Indicates if this parameter is required or not
+   * Indicates if this parameter is required or not: the option of the decorator, else `defaults.paramOptions`.
    */
   required: boolean;
 
   /**
    * Transforms the value.
    */
-  transform: (action: Action, value?: any) => Promise<any> | any;
+  transform?: (action: Action, value?: unknown) => unknown;
 
   /**
    * If true, string values are cast to arrays
    */
-  isArray?: boolean;
+  isArray: boolean;
 
   /**
    * Additional parameter options.
    * For example it can be uploader middleware options or body-parser middleware options.
    */
-  extraOptions: any;
+  extraOptions: unknown;
 
   /**
-   * Class transform options used to perform plainToClass operation.
+   * Class transform options used to perform plainToInstance operation.
    */
   classTransform?: ClassTransformOptions;
 
@@ -100,42 +157,124 @@ export class ParamMetadata {
    */
   validate?: boolean | ValidatorOptions;
 
+  /**
+   * The Standard Schema validator that validates the value instead of its type, from the `schema` option.
+   */
+  schema: StandardSchemaV1 | undefined;
+
+  /**
+   * What the type of the parameter makes of its value, or `schema` when its validator does.
+   */
+  conversion: ParamConversion;
+
+  /**
+   * The class of the instance, or of the items, that `class` and `class-array` parameters build.
+   */
+  classType: AnyClass | undefined;
+
+  /**
+   * Whether the action receives the instance that class-transformer builds. Without it, an instance is built only to
+   * be validated, and the action receives the plain value: `transformRequest: false` of the action or the controller.
+   */
+  buildsInstance: boolean;
+
+  /**
+   * Whether class-transformer is on, with the `classTransformer` option of the server.
+   */
+  usesClassTransformer: boolean;
+
+  /**
+   * The options of plainToInstance: the `transform` option of the parameter, else `plainToInstanceOptions`.
+   */
+  transformOptions: ClassTransformOptions | undefined;
+
+  /**
+   * The options of the validation, the `validate` option of the parameter merged over the `validation` option of the
+   * server; undefined when the parameter is not validated. The errors of the headers, the cookies, the session and the
+   * state leave out the values and the targets, `validationError: { value: false, target: false }`, unless the
+   * `validate` option of the parameter sets `validationError.value` or `validationError.target` itself.
+   */
+  validatorOptions: ValidatorOptions | undefined;
+
   // -------------------------------------------------------------------------
   // Constructor
   // -------------------------------------------------------------------------
 
-  constructor(actionMetadata: ActionMetadata, args: ParamMetadataArgs) {
+  constructor(actionMetadata: ActionMetadata, args: ParamMetadataArgs, options: RoutingControllersOptions = {}) {
     this.actionMetadata = actionMetadata;
 
-    this.target = args.object.constructor;
+    this.object = args.object;
+    this.target = args.object.constructor as AnyClass;
     this.method = args.method;
     this.extraOptions = args.extraOptions;
     this.index = args.index;
     this.type = args.type;
     this.name = args.name;
-    this.parse = args.parse;
-    this.required = args.required;
+    this.decorator = args.decorator ?? `@${args.type}`;
+    this.parse = args.parse ?? false;
+    // The global default is read here and never written into the args, which other servers share.
+    this.required = args.required ?? options.defaults?.paramOptions?.required ?? false;
     this.transform = args.transform;
     this.classTransform = args.classTransform;
     this.validate = args.validate;
-    this.isArray = args.isArray;
+    this.isArray = args.isArray ?? false;
+    this.schema = args.schema;
+    this.polyfillAtDecoration = args.polyfillAtDecoration ?? true;
 
-    if (args.explicitType) {
-      this.targetType = args.explicitType;
-    } else {
-      const ParamTypes = (Reflect as any).getMetadata('design:paramtypes', args.object, args.method);
-      if (typeof ParamTypes !== 'undefined') {
-        this.targetType = ParamTypes[args.index];
-      }
-    }
+    // The types are read once, from the class that declares the method: an override does not change them.
+    const designTypes = getDesignParamTypes(args.object, args.method);
+    this.hasDesignTypes = designTypes !== undefined;
+    this.designType = designTypes?.[args.index];
+    this.explicitType = args.explicitType;
+    this.targetType =
+      args.explicitType ?? (typeof this.designType === 'function' ? (this.designType as AnyClass) : undefined);
+    this.targetName = this.targetType?.name.toLowerCase() ?? '';
+    this.isTargetObject = this.targetType !== undefined;
 
-    if (this.targetType) {
-      if (this.targetType instanceof Function && this.targetType.name) {
-        this.targetName = this.targetType.name.toLowerCase();
-      } else if (typeof this.targetType === 'string') {
-        this.targetName = this.targetType.toLowerCase();
-      }
-      this.isTargetObject = this.targetType instanceof Function || this.targetType.toLowerCase() === 'object';
-    }
+    this.conversion = this.planConversion();
+    this.classType = this.conversion === 'class' || this.conversion === 'class-array' ? this.targetType : undefined;
+    this.usesClassTransformer = options.classTransformer ?? true;
+    this.buildsInstance = this.usesClassTransformer && actionMetadata.options.transformRequest !== false;
+    this.transformOptions = args.classTransform ?? options.plainToInstanceOptions;
+    this.validatorOptions = this.classType ? this.planValidation(options) : undefined;
+  }
+
+  // -------------------------------------------------------------------------
+  // Private Methods
+  // -------------------------------------------------------------------------
+
+  private planConversion(): ParamConversion {
+    if (this.schema !== undefined) return 'schema';
+    if (!CONVERTED_TYPES.has(this.type)) return 'none';
+    const type = this.targetType;
+    if (type === undefined) return this.parse ? 'json' : 'none';
+    if (SCALAR_TYPES.has(type)) return 'scalar';
+    if (type === Array) return 'array';
+    if (type === Object) return 'json';
+    // Runtime classes such as Buffer or Map are given as the request has them.
+    if (isBuiltInType(type)) return 'none';
+    // A class given with `type` for a parameter declared as an array is the class of its items.
+    return this.isArray || (this.explicitType !== undefined && this.designType === Array) ? 'class-array' : 'class';
+  }
+
+  private planValidation(options: RoutingControllersOptions): ValidatorOptions | undefined {
+    if (this.validate === false) return undefined;
+    // The option of the parameter, true or options, turns the validation on even when the server turns it off.
+    const enabled = this.validate !== undefined || (options.validation ?? true) !== false;
+    if (!enabled) return undefined;
+    const own = typeof this.validate === 'object' ? this.validate : undefined;
+    const merged = { ...(typeof options.validation === 'object' ? options.validation : undefined), ...own };
+    if (!hidesValues(this.type)) return merged;
+    // Only the parameter itself, not the options of the server, gives such values back to the errors: as values, or
+    // inside the target, the object validated, which holds them all.
+    const ownError = own?.validationError;
+    return {
+      ...merged,
+      validationError: {
+        ...merged.validationError,
+        value: ownError?.value ?? false,
+        target: ownError?.target ?? false,
+      },
+    };
   }
 }

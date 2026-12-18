@@ -1,61 +1,59 @@
-import typescriptEslint from "@typescript-eslint/eslint-plugin";
-import tsParser from "@typescript-eslint/parser";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import js from "@eslint/js";
-import { FlatCompat } from "@eslint/eslintrc";
+// @ts-check
+import { join } from 'node:path';
+import js from '@eslint/js';
+import { defineConfig, includeIgnoreFile } from 'eslint/config';
+import jest from 'eslint-plugin-jest';
+import tseslint from 'typescript-eslint';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const compat = new FlatCompat({
-    baseDirectory: __dirname,
-    recommendedConfig: js.configs.recommended,
-    allConfig: js.configs.all
-});
-
-export default [...compat.extends(
-    "plugin:@typescript-eslint/recommended",
-    "plugin:@typescript-eslint/recommended-requiring-type-checking",
-    "plugin:jest/recommended",
-    "prettier",
-), {
-    plugins: {
-        "@typescript-eslint": typescriptEslint,
-    },
-
+export default defineConfig(
+  // The base, the same in class-transformer, class-validator and routing-controllers, down to the blocks of this
+  // repository.
+  // The files git ignores, such as the builds and the coverage, as Prettier does.
+  includeIgnoreFile(join(import.meta.dirname, '.gitignore')),
+  js.configs.recommended,
+  {
+    files: ['**/*.ts'],
     languageOptions: {
-        parser: tsParser,
-        ecmaVersion: 2018,
-        sourceType: "module",
-
-        parserOptions: {
-            project: ["./tsconfig.json", "./tsconfig.spec.json"],
-        },
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
     },
-
+  },
+  {
+    files: ['src/**/*.ts'],
+    extends: [tseslint.configs.strictTypeChecked, tseslint.configs.stylisticTypeChecked],
+  },
+  {
+    files: ['test/**/*.ts'],
+    extends: [tseslint.configs.recommendedTypeChecked, jest.configs['flat/recommended']],
     rules: {
-        "@typescript-eslint/explicit-member-accessibility": "off",
-        "@typescript-eslint/no-angle-bracket-type-assertion": "off",
-        "@typescript-eslint/no-parameter-properties": "off",
-        "@typescript-eslint/explicit-function-return-type": "off",
-        "@typescript-eslint/member-delimiter-style": "off",
-        "@typescript-eslint/no-inferrable-types": "off",
-        "@typescript-eslint/no-explicit-any": "off",
-        "@typescript-eslint/member-ordering": "error",
-        "@typescript-eslint/no-unused-vars": ["error", {
-            args: "none",
-        }],
-        "@typescript-eslint/ban-types": "off",
-        "@typescript-eslint/no-unsafe-return": "off",
-        "@typescript-eslint/no-unsafe-assignment": "off",
-        "@typescript-eslint/no-unsafe-call": "off",
-        "@typescript-eslint/no-unsafe-member-access": "off",
-        "@typescript-eslint/explicit-module-boundary-types": "off",
-        "@typescript-eslint/no-unsafe-argument": "off",
-        "@typescript-eslint/no-var-requires": "off",
-        "@typescript-eslint/no-unsafe-function-type": "off",
-        "@typescript-eslint/no-wrapper-object-types": "off",
-        "@typescript-eslint/no-require-imports": "off",
-        "@typescript-eslint/no-redundant-type-constituents": "off",
+      // The tests give the library loosely typed values, as its users do.
+      '@typescript-eslint/no-explicit-any': 'off',
+      '@typescript-eslint/no-unsafe-argument': 'off',
+      '@typescript-eslint/no-unsafe-assignment': 'off',
+      '@typescript-eslint/no-unsafe-call': 'off',
+      '@typescript-eslint/no-unsafe-member-access': 'off',
+      '@typescript-eslint/no-unsafe-return': 'off',
     },
-}];
+  },
+  {
+    // The scripts, the benchmark and the configuration files, in JavaScript. scripts/tsconfig.json type-checks them,
+    // and the compiler reports the names that are not defined, as it does in the TypeScript files.
+    files: ['*.{js,mjs,cjs}', 'scripts/**/*.{js,mjs,cjs}', 'bench/**/*.{js,mjs,cjs}'],
+    rules: {
+      'no-undef': 'off',
+    },
+  },
+  {
+    // A longer file or function is split into parts that each do one thing. Blank lines and comments do not count. The
+    // tests are left out: a spec gathers the cases of one subject, and a test reads best in one piece.
+    ignores: ['test/**'],
+    rules: {
+      'max-lines': ['error', { max: 400, skipBlankLines: true, skipComments: true }],
+      'max-lines-per-function': ['error', { max: 50, skipBlankLines: true, skipComments: true }],
+    },
+  },
+
+  // The blocks of routing-controllers.
+);

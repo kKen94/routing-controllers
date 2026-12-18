@@ -1,31 +1,11 @@
-import { HandlerOptions } from '../interfaces/decorator-options/handler-options.interface';
-import { getMetadataArgsStorage } from '../index';
-import { ActionType } from '../interfaces/action-type.type';
+import type { HandlerOptions } from '../interfaces/decorator-options/handler-options.interface.js';
+import type { ActionType } from '../interfaces/action-type.type.js';
+import { actionDecorator } from '../utils/metadata-decorators.util.js';
 
 /**
  * Registers an action to be executed when request with specified method comes on a given route.
  * Must be applied on a controller action.
  */
-export function Method(method: ActionType, route?: RegExp, options?: HandlerOptions): Function;
-
-/**
- * Registers an action to be executed when request with specified method comes on a given route.
- * Must be applied on a controller action.
- */
-export function Method(method: ActionType, route?: string, options?: HandlerOptions): Function;
-
-/**
- * Registers an action to be executed when request with specified method comes on a given route.
- * Must be applied on a controller action.
- */
-export function Method(method: ActionType, route?: string | RegExp, options?: HandlerOptions): Function {
-  return function (object: Object, methodName: string) {
-    getMetadataArgsStorage().actions.push({
-      type: method,
-      target: object.constructor,
-      method: methodName,
-      options,
-      route,
-    });
-  };
+export function Method(method: ActionType, route?: string | RegExp, options?: HandlerOptions): MethodDecorator {
+  return actionDecorator('@Method()', method, route, options);
 }

@@ -1,38 +1,17 @@
-import { getMetadataArgsStorage } from '../index';
+import type { AnyClass } from '../interfaces/class-constructor.type.js';
+import type { ClassOrMethodDecorator } from '../interfaces/decorator-signatures.interface.js';
+import { getMetadataArgsStorage } from '../metadata-builder/metadata-args-storage.js';
+import { getDecoratedClassOrMethod } from '../utils/decorator.util.js';
 
 /**
  * Specifies a given middleware to be used for controller or controller action AFTER the action executes.
  * Must be set to controller action or controller class.
  */
-export function UseAfter(...middlewares: Array<Function>): Function;
-
-/**
- * Specifies a given middleware to be used for controller or controller action AFTER the action executes.
- * Must be set to controller action or controller class.
- */
-export function UseAfter(...middlewares: Array<(context: any, next: () => Promise<any>) => Promise<any>>): Function;
-
-/**
- * Specifies a given middleware to be used for controller or controller action AFTER the action executes.
- * Must be set to controller action or controller class.
- */
-export function UseAfter(...middlewares: Array<(request: any, response: any, next: Function) => any>): Function;
-
-/**
- * Specifies a given middleware to be used for controller or controller action AFTER the action executes.
- * Must be set to controller action or controller class.
- */
-export function UseAfter(
-  ...middlewares: Array<Function | ((request: any, response: any, next: Function) => any)>
-): Function {
-  return function (objectOrFunction: Object | Function, methodName?: string) {
-    middlewares.forEach(middleware => {
-      getMetadataArgsStorage().uses.push({
-        target: methodName ? objectOrFunction.constructor : (objectOrFunction as Function),
-        method: methodName,
-        middleware: middleware,
-        afterAction: true,
-      });
-    });
+export function UseAfter(...middlewares: (AnyClass | ((...args: never) => unknown))[]): ClassOrMethodDecorator {
+  return (target: unknown, key?: unknown, descriptor?: unknown): void => {
+    const decorated = getDecoratedClassOrMethod('@UseAfter()', target, key, descriptor);
+    for (const middleware of middlewares) {
+      getMetadataArgsStorage().uses.push({ ...decorated, middleware, afterAction: true });
+    }
   };
 }

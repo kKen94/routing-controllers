@@ -1,14 +1,18 @@
-import { Action } from '../interfaces/action.interface';
-import { ActionMetadataArgs } from '../interfaces/metadata-args/action-metadata-args.interface';
-import { ActionType } from '../interfaces/action-type.type';
-import { ClassTransformOptions } from 'class-transformer';
-import { ControllerMetadata } from './controller-metadata';
-import { InterceptorMetadata } from './interceptor-metadata';
-import { ParamMetadata } from './param-metadata';
-import { ResponseHandlerMetadata } from './response-handler-metadata';
-import { HandlerOptions } from '../interfaces/decorator-options/handler-options.interface';
-import { RoutingControllersOptions } from '../interfaces/routing-controllers-options.interface';
-import { UseMetadata } from './use-metadata';
+import { prependRoute, withLeadingSlash } from '../utils/route.util.js';
+import type { Action } from '../interfaces/action.interface.js';
+import type { ActionMetadataArgs } from '../interfaces/metadata-args/action-metadata-args.interface.js';
+import type { ActionType } from '../interfaces/action-type.type.js';
+import type { ClassTransformOptions } from '@kken94/class-transformer';
+import type { ControllerMetadata } from './controller-metadata.js';
+import type { InterceptorMetadata } from './interceptor-metadata.js';
+import type { ParamMetadata } from './param-metadata.js';
+import type { ResponseHandlerMetadata } from './response-handler-metadata.js';
+import type { HandlerOptions } from '../interfaces/decorator-options/handler-options.interface.js';
+import type { RoutingControllersOptions } from '../interfaces/routing-controllers-options.interface.js';
+import type { UseMetadata } from './use-metadata.js';
+import type { OpenApiMetadataArgs } from '../interfaces/metadata-args/open-api-metadata-args.interface.js';
+import type { AnyClass, ClassConstructor } from '../interfaces/class-constructor.type.js';
+import { rolesOf } from '../utils/roles.util.js';
 
 /**
  * Action metadata.
@@ -26,22 +30,27 @@ export class ActionMetadata {
   /**
    * Action's parameters.
    */
-  params: ParamMetadata[];
+  declare params: ParamMetadata[];
 
   /**
    * Action's use metadatas.
    */
-  uses: UseMetadata[];
+  declare uses: UseMetadata[];
 
   /**
    * Action's use interceptors.
    */
-  interceptors: InterceptorMetadata[];
+  declare interceptors: InterceptorMetadata[];
 
   /**
-   * Class on which's method this action is attached.
+   * The `@ResponseSchema()` and `@OpenAPI()` entries of the action, which `@kken94/routing-controllers/openapi` reads.
    */
-  target: Function;
+  declare openApis: OpenApiMetadataArgs[];
+
+  /**
+   * The controller class, which creates the instance whose method runs: for an inherited action, the subclass.
+   */
+  target: AnyClass;
 
   /**
    * Object's method that will be executed on this action.
@@ -49,7 +58,8 @@ export class ActionMetadata {
   method: string;
 
   /**
-   * Action-specific options.
+   * The options of the action: those of its decorator over those of its controller's decorator, which the metadata
+   * builder merges. An action created without options has none.
    */
   options: HandlerOptions;
 
@@ -62,92 +72,88 @@ export class ActionMetadata {
   /**
    * Route to be registered for the action.
    */
-  route: string | RegExp;
+  route?: string | RegExp;
 
   /**
    * Full route to this action (includes controller base route).
    */
-  fullRoute: string | RegExp;
+  declare fullRoute: string | RegExp;
 
   /**
    * Indicates if this action uses Body.
    */
-  isBodyUsed: boolean;
+  declare isBodyUsed: boolean;
 
   /**
    * Indicates if this action uses Uploaded File.
    */
-  isFileUsed: boolean;
+  declare isFileUsed: boolean;
 
   /**
    * Indicates if this action uses Uploaded Files.
    */
-  isFilesUsed: boolean;
+  declare isFilesUsed: boolean;
 
   /**
    * Indicates if controller of this action is json-typed.
    */
-  isJsonTyped: boolean;
+  declare isJsonTyped: boolean;
 
   /**
    * Indicates if this action uses Authorized decorator.
    */
-  isAuthorizedUsed: boolean;
+  declare isAuthorizedUsed: boolean;
 
   /**
-   * Class-transformer options for the action response content.
+   * Class-transformer options for the action response content, if the action has `@ResponseClassTransformOptions()`.
    */
-  responseClassTransformOptions: ClassTransformOptions;
+  declare responseClassTransformOptions?: ClassTransformOptions;
 
   /**
-   * Http code to be used on undefined action returned content.
+   * Http code, or error class, to be used on undefined action returned content, if any.
    */
-  undefinedResultCode: number | Function;
+  declare undefinedResultCode?: number | ClassConstructor<Error>;
 
   /**
-   * Http code to be used on null action returned content.
+   * Http code, or error class, to be used on null action returned content, if any.
    */
-  nullResultCode: number | Function;
+  declare nullResultCode?: number | ClassConstructor<Error>;
 
   /**
-   * Http code to be set on successful response.
+   * Http code to be set on successful response, if the action has `@HttpCode()`.
    */
-  successHttpCode: number;
+  declare successHttpCode?: number;
 
   /**
-   * Specifies redirection url for this action.
+   * Specifies redirection url for this action, if the action has `@Redirect()`.
    */
-  redirect: string;
+  declare redirect?: string;
 
   /**
-   * Rendered template to be used for this controller action.
+   * Rendered template to be used for this controller action, if the action has `@Render()`.
    */
-  renderedTemplate: string;
+  declare renderedTemplate?: string;
 
   /**
    * Response headers to be set.
    */
-  headers: { [name: string]: any };
+  declare headers: Record<string, string>;
 
   /**
-   * Extra options used by @Body decorator.
+   * The options of the body parser that the `@Body()` and `@BodyParam()` decorators of the action give, merged in the
+   * order of its parameters.
    */
-  bodyExtraOptions: any;
+  declare bodyExtraOptions: object;
 
   /**
-   * Roles set by @Authorized decorator.
+   * Roles set by the `@Authorized()` decorator: those of the controller, then those of the action.
    */
-  authorizedRoles: any[];
+  declare authorizedRoles: string[];
 
   /**
-   * Params to be appended to the method call.
+   * Options given to the server factory, for the defaults of the result codes.
    */
-  appendParams?: (action: Action) => any[];
-
-  /**
-   * Special function that will be called instead of orignal method of the target.
-   */
-  methodOverride?: (actionMetadata: ActionMetadata, action: Action, params: any[]) => Promise<any> | any;
+  private globalOptions: RoutingControllersOptions;
 
   // -------------------------------------------------------------------------
   // Constructor
@@ -156,16 +162,15 @@ export class ActionMetadata {
   constructor(
     controllerMetadata: ControllerMetadata,
     args: ActionMetadataArgs,
-    private globalOptions: RoutingControllersOptions
+    globalOptions: RoutingControllersOptions,
   ) {
+    this.globalOptions = globalOptions;
     this.controllerMetadata = controllerMetadata;
     this.route = args.route;
     this.target = args.target;
     this.method = args.method;
-    this.options = args.options;
+    this.options = args.options ?? {};
     this.type = args.type;
-    this.appendParams = args.appendParams;
-    this.methodOverride = args.methodOverride;
   }
 
   // -------------------------------------------------------------------------
@@ -173,17 +178,12 @@ export class ActionMetadata {
   // -------------------------------------------------------------------------
 
   /**
-   * Appends base route to a given regexp route.
+   * Puts a base route, such as the route of a controller, in front of a route. A base route without any slash gets a
+   * leading one. A regular expression route becomes one anchored expression that keeps its flags, except g and y,
+   * with the base route matched literally.
    */
-  static appendBaseRoute(baseRoute: string, route: RegExp | string) {
-    const prefix = `${baseRoute.length > 0 && baseRoute.indexOf('/') < 0 ? '/' : ''}${baseRoute}`;
-    if (typeof route === 'string') return `${prefix}${route}`;
-
-    if (!baseRoute || baseRoute === '') return route;
-
-    const fullPath = `^${prefix}${route.toString().substr(1)}?$`;
-
-    return new RegExp(fullPath, route.flags);
+  static appendBaseRoute(baseRoute: string, route: RegExp | string): string | RegExp {
+    return prependRoute(withLeadingSlash(baseRoute), route);
   }
 
   // -------------------------------------------------------------------------
@@ -194,9 +194,9 @@ export class ActionMetadata {
    * Builds everything action metadata needs.
    * Action metadata can be used only after its build.
    */
-  build(responseHandlers: ResponseHandlerMetadata[]) {
+  build(responseHandlers: ResponseHandlerMetadata[]): void {
     const classTransformerResponseHandler = responseHandlers.find(
-      handler => handler.type === 'response-class-transform-options'
+      handler => handler.type === 'response-class-transform-options',
     );
     const undefinedResultHandler = responseHandlers.find(handler => handler.type === 'on-undefined');
     const nullResultHandler = responseHandlers.find(handler => handler.type === 'on-null');
@@ -205,37 +205,38 @@ export class ActionMetadata {
     const renderedTemplateHandler = responseHandlers.find(handler => handler.type === 'rendered-template');
     const authorizedHandler = responseHandlers.find(handler => handler.type === 'authorized');
     const contentTypeHandler = responseHandlers.find(handler => handler.type === 'content-type');
-    const bodyParam = this.params.find(param => param.type === 'body');
+    const bodyParams = this.params.filter(param => param.type === 'body' || param.type === 'body-param');
 
-    if (classTransformerResponseHandler) this.responseClassTransformOptions = classTransformerResponseHandler.value;
+    // The value of each response handler has the type that the signature of its decorator accepts.
+    if (classTransformerResponseHandler) {
+      this.responseClassTransformOptions = classTransformerResponseHandler.value as ClassTransformOptions;
+    }
 
     this.undefinedResultCode = undefinedResultHandler
-      ? undefinedResultHandler.value
-      : this.globalOptions.defaults && this.globalOptions.defaults.undefinedResultCode;
+      ? (undefinedResultHandler.value as number | ClassConstructor<Error>)
+      : this.globalOptions.defaults?.undefinedResultCode;
 
     this.nullResultCode = nullResultHandler
-      ? nullResultHandler.value
-      : this.globalOptions.defaults && this.globalOptions.defaults.nullResultCode;
+      ? (nullResultHandler.value as number | ClassConstructor<Error>)
+      : this.globalOptions.defaults?.nullResultCode;
 
-    if (successCodeHandler) this.successHttpCode = successCodeHandler.value;
-    if (redirectHandler) this.redirect = redirectHandler.value;
-    if (renderedTemplateHandler) this.renderedTemplate = renderedTemplateHandler.value;
+    if (successCodeHandler) this.successHttpCode = successCodeHandler.value as number;
+    if (redirectHandler) this.redirect = redirectHandler.value as string;
+    if (renderedTemplateHandler) this.renderedTemplate = renderedTemplateHandler.value as string;
 
-    this.bodyExtraOptions = bodyParam ? bodyParam.extraOptions : undefined;
-    this.isBodyUsed = !!this.params.find(param => param.type === 'body' || param.type === 'body-param');
-    this.isFilesUsed = !!this.params.find(param => param.type === 'files');
-    this.isFileUsed = !!this.params.find(param => param.type === 'file');
+    this.bodyExtraOptions = Object.assign({}, ...bodyParams.map(param => param.extraOptions)) as object;
+    this.isBodyUsed = bodyParams.length > 0;
+    this.isFilesUsed = this.params.some(param => param.type === 'files');
+    this.isFileUsed = this.params.some(param => param.type === 'file');
     this.isJsonTyped =
       contentTypeHandler !== undefined
-        ? /json/.test(contentTypeHandler.value)
+        ? String(contentTypeHandler.value).includes('json')
         : this.controllerMetadata.type === 'json';
     this.fullRoute = this.buildFullRoute();
     this.headers = this.buildHeaders(responseHandlers);
 
-    this.isAuthorizedUsed = this.controllerMetadata.isAuthorizedUsed || !!authorizedHandler;
-    this.authorizedRoles = (this.controllerMetadata.authorizedRoles || []).concat(
-      (authorizedHandler && authorizedHandler.value) || []
-    );
+    this.isAuthorizedUsed = this.controllerMetadata.isAuthorizedUsed || authorizedHandler !== undefined;
+    this.authorizedRoles = [...this.controllerMetadata.authorizedRoles, ...rolesOf(authorizedHandler)];
   }
 
   // -------------------------------------------------------------------------
@@ -243,13 +244,22 @@ export class ActionMetadata {
   // -------------------------------------------------------------------------
 
   /**
+   * The route the drivers register for this action: the full route under the normalized global prefix. A regular
+   * expression route is composed once, from the prefix, the controller route and its own expression.
+   */
+  fullRouteWithPrefix(routePrefix: string): string | RegExp {
+    return prependRoute(`${routePrefix}${withLeadingSlash(this.controllerMetadata.route ?? '')}`, this.route ?? '');
+  }
+
+  /**
    * Calls action method.
    * Action method is an action defined in a user controller.
    */
-  callMethod(params: any[], action: Action) {
+  callMethod(params: unknown[], action: Action): unknown {
     const controllerInstance = this.controllerMetadata.getInstance(action);
-    // eslint-disable-next-line prefer-spread
-    return controllerInstance[this.method].apply(controllerInstance, params);
+    // The method is the one the action decorator was applied to.
+    const method = controllerInstance[this.method] as (...args: unknown[]) => unknown;
+    return method.apply(controllerInstance, params);
   }
 
   // -------------------------------------------------------------------------
@@ -257,36 +267,27 @@ export class ActionMetadata {
   // -------------------------------------------------------------------------
 
   /**
-   * Builds full action route.
+   * Builds the full route of the action, from the base route of its controller, with its leading slash, and its own.
    */
   private buildFullRoute(): string | RegExp {
-    if (this.route instanceof RegExp) {
-      if (this.controllerMetadata.route) {
-        return ActionMetadata.appendBaseRoute(this.controllerMetadata.route, this.route);
-      }
-      return this.route;
-    }
-
-    let path: string = '';
-    if (this.controllerMetadata.route) path += this.controllerMetadata.route;
-    if (this.route && typeof this.route === 'string') path += this.route;
-    return path;
+    return ActionMetadata.appendBaseRoute(this.controllerMetadata.route ?? '', this.route ?? '');
   }
 
   /**
    * Builds action response headers.
    */
-  private buildHeaders(responseHandlers: ResponseHandlerMetadata[]) {
+  private buildHeaders(responseHandlers: ResponseHandlerMetadata[]): Record<string, string> {
     const contentTypeHandler = responseHandlers.find(handler => handler.type === 'content-type');
     const locationHandler = responseHandlers.find(handler => handler.type === 'location');
 
-    const headers: { [name: string]: string } = {};
-    if (locationHandler) headers['Location'] = locationHandler.value;
+    const headers: Record<string, string> = {};
+    if (locationHandler) headers.Location = locationHandler.value as string;
 
-    if (contentTypeHandler) headers['Content-type'] = contentTypeHandler.value;
+    if (contentTypeHandler) headers['Content-type'] = contentTypeHandler.value as string;
 
-    const headerHandlers = responseHandlers.filter(handler => handler.type === 'header');
-    if (headerHandlers) headerHandlers.map(handler => (headers[handler.value] = handler.secondaryValue));
+    for (const handler of responseHandlers) {
+      if (handler.type === 'header') headers[handler.value as string] = handler.secondaryValue as string;
+    }
 
     return headers;
   }

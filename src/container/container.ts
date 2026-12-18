@@ -1,75 +1,97 @@
-import { Action } from '../interfaces/action.interface';
+import type { Action } from '../interfaces/action.interface.js';
+import type { ClassConstructor } from '../interfaces/class-constructor.type.js';
+import { getGlobalSlot } from '../utils/global-slot.util.js';
 
 /**
- * Container options.
+ * A dependency injection container, such as TypeDI's `Container` or the application context of NestJS. It creates
+ * the controllers, middlewares and interceptors, so that they can receive services.
+ */
+export interface IocContainer {
+  /**
+   * The instance of a class. `action` is the request being served, for controllers, middlewares and interceptors
+   * alike, so that a container can give one instance per request. When the container returns undefined or null, the
+   * library creates the instance itself.
+   */
+  get<T>(cls: ClassConstructor<T>, action?: Action): T | undefined;
+}
+
+/**
+ * Options of `useContainer`.
  */
 export interface UseContainerOptions {
   /**
-   * If set to true, then default container will be used in the case if given container haven't returned anything.
-   */
-  fallback?: boolean;
-
-  /**
-   * If set to true, then default container will be used in the case if given container thrown an exception.
+   * When the container throws instead of returning an instance, the library creates the instance itself instead of
+   * failing the request. Some containers throw for the classes they were not given: the application context of NestJS
+   * throws for classes that are not providers, and TypeDI throws for classes without `@Service`.
    */
   fallbackOnErrors?: boolean;
 }
 
-export type ClassConstructor<T> = { new (...args: any[]): T };
-
 /**
- * Container to be used by this library for inversion control. If container was not implicitly set then by default
- * container simply creates a new instance of the given class.
+ * The container state lives on the global object, next to the metadata of the decorators, so that a container set
+ * through one build of this major version, ESM or CommonJS, is used by the servers of the other. It is plain data,
+ * which each copy reads with code of its own; within 1.x its shape only gains fields.
  */
-const defaultContainer: { get<T>(someClass: ClassConstructor<T> | Function): T } = new (class {
-  private instances: { type: Function; object: any }[] = [];
-  get<T>(someClass: ClassConstructor<T>): T {
-    let instance = this.instances.find(instance => instance.type === someClass);
-    if (!instance) {
-      instance = { type: someClass, object: new someClass() };
-      this.instances.push(instance);
-    }
+interface ContainerState {
+  container: IocContainer | undefined;
+  options: UseContainerOptions;
+  /** The instances the library created itself, one per class. */
+  readonly instances: Map<ClassConstructor<unknown>, unknown>;
+}
 
-    return instance.object;
-  }
-})();
+const CONTAINER_KEY = Symbol.for('@kken94/routing-controllers.container.v1');
 
-let userContainer: { get<T>(someClass: ClassConstructor<T> | Function, action?: Action): T };
-let userContainerOptions: UseContainerOptions;
+/** Tells a container state, which another copy of the library may have created. */
+function isContainerState(value: unknown): value is ContainerState {
+  if (typeof value !== 'object' || value === null) return false;
+  const container: unknown = Reflect.get(value, 'container');
+  const options: unknown = Reflect.get(value, 'options');
+  // A container may be a class with a static get, such as the Container of TypeDI.
+  return (
+    (container === undefined ||
+      typeof container === 'function' ||
+      (typeof container === 'object' && container !== null)) &&
+    typeof options === 'object' &&
+    options !== null &&
+    Reflect.get(value, 'instances') instanceof Map
+  );
+}
 
-/**
- * Allows routing controllers to resolve objects using your IoC container
- */
-export interface IocAdapter {
-  /**
-   * Return
-   */
-  get<T>(someClass: ClassConstructor<T>, action?: Action): T;
+function getContainerState(): ContainerState {
+  return getGlobalSlot(
+    CONTAINER_KEY,
+    value => (isContainerState(value) ? value : undefined),
+    (): ContainerState => ({ container: undefined, options: {}, instances: new Map() }),
+  );
 }
 
 /**
- * Sets container to be used by this library.
+ * Sets the container that creates the controllers, middlewares and interceptors. `useContainer(undefined)` goes back
+ * to the instances the library creates itself.
  */
-export function useContainer(iocAdapter: IocAdapter, options?: UseContainerOptions) {
-  userContainer = iocAdapter;
-  userContainerOptions = options;
+export function useContainer(container: IocContainer | undefined, options: UseContainerOptions = {}): void {
+  const state = getContainerState();
+  state.container = container ?? undefined;
+  state.options = { ...options };
 }
 
 /**
- * Gets the IOC container used by this library.
- * @param someClass A class constructor to resolve
- * @param action The request/response context that `someClass` is being resolved for
+ * The instance of a controller, middleware or interceptor: the container's, else one the library creates and keeps.
  */
-export function getFromContainer<T>(someClass: ClassConstructor<T> | Function, action?: Action): T {
-  if (userContainer) {
+export function getFromContainer<T>(cls: ClassConstructor<T>, action?: Action): T {
+  const state = getContainerState();
+  if (state.container) {
     try {
-      const instance = userContainer.get(someClass, action);
-      if (instance) return instance;
-
-      if (!userContainerOptions || !userContainerOptions.fallback) return instance;
+      const instance = state.container.get(cls, action);
+      if (instance !== undefined && instance !== null) return instance;
     } catch (error) {
-      if (!userContainerOptions || !userContainerOptions.fallbackOnErrors) throw error;
+      if (state.options.fallbackOnErrors !== true) throw error;
     }
   }
-  return defaultContainer.get<T>(someClass);
+  let instance = state.instances.get(cls) as T | undefined;
+  if (instance === undefined) {
+    instance = new cls();
+    state.instances.set(cls, instance);
+  }
+  return instance;
 }

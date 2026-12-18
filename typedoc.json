@@ -1,0 +1,37 @@
+{
+  // The API reference of the package, from the TSDoc comments of what each entry of package.json exports, into docs/,
+  // which git ignores. CI runs it as a check of the comments: any warning, such as an export or a member without a
+  // comment, a link to a name that does not exist or a public type that uses a type the package does not export, fails
+  // the run.
+  "entryPoints": ["src/index.ts", "src/express/index.ts", "src/koa/index.ts", "src/openapi/index.ts"],
+  "tsconfig": "tsconfig.json",
+  "out": "docs",
+  "treatWarningsAsErrors": true,
+  "validation": {
+    "notExported": true,
+    "notDocumented": true,
+    "invalidLink": true,
+    "rewrittenLink": true
+  },
+  // StandardSchemaV1 and StandardJSONSchemaV1 extend StandardTypedV1, the base of the types of the Standard Schema
+  // specification, whose documentation is the specification's.
+  "intentionallyNotExported": [
+    "StandardTypedV1",
+    "StandardTypedV1.InferInput",
+    "StandardTypedV1.InferOutput",
+    "StandardTypedV1.Types"
+  ],
+  // @koa/bodyparser types its extendTypes option with a mapped type over its body types, whose keys have no declaration
+  // that TypeDoc could find in that package: it asks this package to document them, where KoaBodyParserOptions shows
+  // them. The options of @koa/bodyparser are its own to document.
+  "intentionallyNotDocumented": [
+    "koa.KoaDriver.bodyParserOptions.__type.extendTypes.__type.json",
+    "koa.KoaDriver.bodyParserOptions.__type.extendTypes.__type.text",
+    "koa.KoaDriver.bodyParserOptions.__type.extendTypes.__type.form",
+    "koa.KoaDriver.bodyParserOptions.__type.extendTypes.__type.xml",
+    "koa.KoaServerOptions.bodyParser.__type.extendTypes.__type.json",
+    "koa.KoaServerOptions.bodyParser.__type.extendTypes.__type.text",
+    "koa.KoaServerOptions.bodyParser.__type.extendTypes.__type.form",
+    "koa.KoaServerOptions.bodyParser.__type.extendTypes.__type.xml"
+  ]
+}

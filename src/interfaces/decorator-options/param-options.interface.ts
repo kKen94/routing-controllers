@@ -1,5 +1,7 @@
-import { ValidatorOptions } from 'class-validator';
-import { ClassTransformOptions } from 'class-transformer';
+import type { ValidatorOptions } from '@kken94/class-validator';
+import type { ClassTransformOptions } from '@kken94/class-transformer';
+import type { AnyClass } from '../class-constructor.type.js';
+import type { StandardSchemaV1 } from '../standard-schema.type.js';
 
 /**
  * Extra options set to the parameter decorators.
@@ -18,7 +20,7 @@ export interface ParamOptions {
   parse?: boolean;
 
   /**
-   * Class transform options used to perform plainToClass operation.
+   * Class transform options used to perform plainToInstance operation.
    */
   transform?: ClassTransformOptions;
 
@@ -29,12 +31,25 @@ export interface ParamOptions {
   validate?: boolean | ValidatorOptions;
 
   /**
-   * Explicitly set type which should be used for param to perform transformation.
+   * The type of the value: String, Number, Boolean, Date, Array, Object or a class. It wins over the type that
+   * TypeScript records with `emitDecoratorMetadata`, and is needed where TypeScript records none: without
+   * reflect-metadata, with compilers that do not emit decorator metadata, and for types such as `T | undefined` under
+   * `strictNullChecks`, which TypeScript records as Object. With `isArray`, the type of the items.
    */
-  type?: any;
+  type?: AnyClass;
 
   /**
-   * Force value to be cast as an array.
+   * Force value to be cast as an array: a single value is wrapped, and each item is converted to `type`. A parameter
+   * declared as an array whose `type` is a class is an array of that class even without this option.
    */
   isArray?: boolean;
+
+  /**
+   * Validates the value with a [Standard Schema](https://standardschema.dev) validator, such as one of zod, valibot or
+   * ArkType, instead of a class: the action receives what the schema returns, and a value that it rejects is a 400
+   * `ParamSchemaError`. The schema receives the value as the request has it, and runs on a missing value too, so that
+   * its defaults apply. It takes the place of the conversions, of class-transformer and of class-validator, so that
+   * `transform`, `validate`, `type` and `isArray` cannot be given with it.
+   */
+  schema?: StandardSchemaV1;
 }

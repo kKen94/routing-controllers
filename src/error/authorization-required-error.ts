@@ -1,16 +1,18 @@
-import { Action } from '../interfaces/action.interface';
-import { UnauthorizedError } from '../http-error/unauthorized-error';
+import { UnauthorizedError } from '../http-error/unauthorized-error.js';
+import { nameErrorClass } from '../utils/error-class.util.js';
+import type { HttpErrorOptions } from '../interfaces/http-error-options.interface.js';
 
 /**
- * Thrown when authorization is required thought @CurrentUser decorator.
+ * Thrown when the authorizationChecker denies a request to an action that `@Authorized()` guards without roles, and
+ * when `@CurrentUser({ required: true })` finds no user.
  */
 export class AuthorizationRequiredError extends UnauthorizedError {
-  name = 'AuthorizationRequiredError';
+  static {
+    nameErrorClass(this, 'AuthorizationRequiredError');
+  }
 
-  constructor(action: Action) {
-    super();
-    Object.setPrototypeOf(this, AuthorizationRequiredError.prototype);
-    const uri = `${action.request.method} ${action.request.url}`; // todo: check it it works in koa
-    this.message = `Authorization is required for request on ${uri}`;
+  constructor(message?: string, options?: HttpErrorOptions) {
+    // The message never names the request: its URL can carry tokens, and the message reaches the client and the logs.
+    super(typeof message === 'string' ? message : 'Authorization is required.', options);
   }
 }

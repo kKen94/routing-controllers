@@ -1,14 +1,27 @@
-import { Action } from '../interfaces/action.interface';
-import { ActionParameterHandler } from './action-parameter-handler';
-import { getFromContainer } from '../container/container';
-import { BaseDriver } from './base-driver';
-import { InterceptorInterface } from '../interfaces/interceptor.interface';
-import { MetadataBuilder } from '../metadata-builder/metadata-builder';
-import { ActionMetadata } from '../metadata/action-metadata';
-import { InterceptorMetadata } from '../metadata/interceptor-metadata';
-import { RoutingControllersOptions } from '../interfaces/routing-controllers-options.interface';
-import { isPromiseLike } from '../utils/is-promise-like.util';
-import { runInSequence } from '../util/runInSequence';
+import type { Action } from '../interfaces/action.interface.js';
+import { ActionParameterHandler } from './action-parameter-handler.js';
+import { getFromContainer } from '../container/container.js';
+import type { AnyClass, ClassConstructor } from '../interfaces/class-constructor.type.js';
+import type { BaseDriver } from './base-driver.js';
+import type { InterceptorInterface } from '../interfaces/interceptor.interface.js';
+import { MetadataBuilder } from '../metadata-builder/metadata-builder.js';
+import { findParamProblems } from '../metadata-builder/param-checks.js';
+import { findResponseClassProblems } from '../metadata-builder/response-checks.js';
+import { AuthorizationCheckerNotDefinedError } from '../error/authorization-checker-not-defined-error.js';
+import { ParamConfigurationError } from '../error/param-configuration-error.js';
+import { UnsupportedMediaTypeError } from '../http-error/unsupported-media-type-error.js';
+import type { ActionMetadata } from '../metadata/action-metadata.js';
+import type { ControllerMetadata } from '../metadata/controller-metadata.js';
+import type { InterceptorMetadata } from '../metadata/interceptor-metadata.js';
+import type { ParamMetadata } from '../metadata/param-metadata.js';
+import type { RoutingControllersOptions } from '../interfaces/routing-controllers-options.interface.js';
+import { checkActionRoute } from '../utils/route.util.js';
+
+/**
+ * An interceptor as the actions call it: the result of the action, or of the interceptor before, goes in; what it
+ * returns, or resolves to, goes on.
+ */
+type InterceptorFunction = (action: Action, result: unknown) => unknown;
 
 /**
  * Registers controllers and middlewares in the given server framework.
@@ -17,6 +30,16 @@ export class RoutingControllers<T extends BaseDriver> {
   // -------------------------------------------------------------------------
   // Private properties
   // -------------------------------------------------------------------------
+
+  /**
+   * Driver of the framework the controllers are registered in.
+   */
+  private driver: T;
+
+  /**
+   * Options given to the server factory.
+   */
+  private options: RoutingControllersOptions;
 
   /**
    * Used to check and handle controller action parameters.
@@ -37,10 +60,9 @@ export class RoutingControllers<T extends BaseDriver> {
   // Constructor
   // -------------------------------------------------------------------------
 
-  constructor(
-    private driver: T,
-    private options: RoutingControllersOptions
-  ) {
+  constructor(driver: T, options: RoutingControllersOptions) {
+    this.driver = driver;
+    this.options = options;
     this.parameterHandler = new ActionParameterHandler(driver);
     this.metadataBuilder = new MetadataBuilder(options);
   }
@@ -58,24 +80,27 @@ export class RoutingControllers<T extends BaseDriver> {
   }
 
   /**
-   * Registers all given interceptors.
+   * Registers the given interceptors as global ones.
    */
-  registerInterceptors(classes?: Function[]): this {
+  registerInterceptors(classes: readonly AnyClass[]): this {
+    // By descending priority, then in the order of the list, as the global middlewares. Only the interceptors attached
+    // with @UseInterceptor lack a priority; @Interceptor always gives one.
     const interceptors = this.metadataBuilder
       .buildInterceptorMetadata(classes)
-      .sort((middleware1, middleware2) => middleware1.priority - middleware2.priority)
-      .reverse();
+      .sort((interceptor1, interceptor2) => (interceptor2.priority ?? 0) - (interceptor1.priority ?? 0));
     this.interceptors.push(...interceptors);
     return this;
   }
 
   /**
-   * Registers all given controllers and actions from those controllers.
+   * Registers the given controllers and their actions, in the order of the list.
    */
-  registerControllers(classes?: Function[]): this {
+  registerControllers(classes: readonly AnyClass[]): this {
     const controllers = this.metadataBuilder.buildControllerMetadata(classes);
-    controllers.forEach(controller => {
-      controller.actions.forEach(actionMetadata => {
+    this.checkControllers(controllers);
+    this.driver.unansweredErrorFormat = unansweredErrorFormat(controllers);
+    for (const controller of controllers) {
+      for (const actionMetadata of controller.actions) {
         const interceptorFns = this.prepareInterceptors([
           ...this.interceptors,
           ...actionMetadata.controllerMetadata.interceptors,
@@ -84,22 +109,30 @@ export class RoutingControllers<T extends BaseDriver> {
         this.driver.registerAction(actionMetadata, (action: Action) => {
           return this.executeAction(actionMetadata, action, interceptorFns);
         });
-      });
-    });
+      }
+    }
     this.driver.registerRoutes();
     return this;
   }
 
   /**
-   * Registers post-execution middlewares in the driver.
+   * Registers the given global middlewares of one type, by descending priority, then in the order of the list.
    */
-  registerMiddlewares(type: 'before' | 'after', classes?: Function[]): this {
-    this.metadataBuilder
+  registerMiddlewares(type: 'before' | 'after', classes: readonly AnyClass[]): this {
+    const middlewares = this.metadataBuilder
       .buildMiddlewareMetadata(classes)
       .filter(middleware => middleware.global && middleware.type === type)
-      .sort((middleware1, middleware2) => middleware2.priority - middleware1.priority)
-      .forEach(middleware => this.driver.registerMiddleware(middleware, this.options));
+      .sort((middleware1, middleware2) => middleware2.priority - middleware1.priority);
+    for (const middleware of middlewares) this.driver.registerMiddleware(middleware, this.options);
 
+    return this;
+  }
+
+  /**
+   * Registers what the driver runs after everything else, such as its default error handler.
+   */
+  registerErrorHandler(): this {
+    this.driver.registerErrorHandler();
     return this;
   }
 
@@ -108,81 +141,122 @@ export class RoutingControllers<T extends BaseDriver> {
   // -------------------------------------------------------------------------
 
   /**
-   * Executes given controller action.
+   * Executes given controller action. Every failure, synchronous or not, from reading a parameter to an
+   * interceptor, goes to the driver's error handling once; the returned promise rejects only when the driver's
+   * handling rethrows, which the koa driver does when the default error handler is off.
    */
-  protected executeAction(actionMetadata: ActionMetadata, action: Action, interceptorFns: Function[]) {
-    // compute all parameters
-    const paramsPromises = actionMetadata.params
-      .sort((param1, param2) => param1.index - param2.index)
-      .map(param => this.parameterHandler.handle(action, param));
-
-    // after all parameters are computed
-    return Promise.all(paramsPromises)
-      .then(params => {
-        // execute action and handle result
-        const allParams = actionMetadata.appendParams ? actionMetadata.appendParams(action).concat(params) : params;
-        const result = actionMetadata.methodOverride
-          ? actionMetadata.methodOverride(actionMetadata, action, allParams)
-          : actionMetadata.callMethod(allParams, action);
-        return this.handleCallMethodResult(result, actionMetadata, action, interceptorFns);
-      })
-      .catch(error => {
-        // otherwise simply handle error without action execution
-        return this.driver.handleError(error, actionMetadata, action);
-      });
+  protected async executeAction(
+    actionMetadata: ActionMetadata,
+    action: Action,
+    interceptorFns: InterceptorFunction[],
+  ): Promise<unknown> {
+    let params: unknown[];
+    try {
+      // A JSON action takes JSON: a body that no parser read, such as a form, is refused rather than taken for none.
+      if (actionMetadata.isBodyUsed && actionMetadata.isJsonTyped && this.driver.isBodyUnread(action)) {
+        throw new UnsupportedMediaTypeError('The media type of the request body is not supported.');
+      }
+      params = await this.handleParams(actionMetadata, action);
+    } catch (error) {
+      // Reading the parameters checks the request: the currentUserChecker and the parameter decorators run here.
+      return this.driver.handleError(this.driver.markRequestError(error), actionMetadata, action);
+    }
+    let result: unknown;
+    try {
+      result = await actionMetadata.callMethod(params, action);
+      for (const interceptorFn of interceptorFns) result = await interceptorFn(action, result);
+    } catch (error) {
+      return this.driver.handleError(error, actionMetadata, action);
+    }
+    try {
+      return await this.driver.handleSuccess(result, actionMetadata, action);
+    } catch (error) {
+      return this.driver.handleError(error, actionMetadata, action);
+    }
   }
 
   /**
-   * Handles result of the action method execution.
+   * The values of the parameters of an action, in the order of the parameters, which the metadata builder sorted by
+   * their index. The current user comes first: an anonymous request to an action that requires one is answered with
+   * its 401 before the other parameters are read and validated, so that their errors never tell such a client what the
+   * action expects, whatever the order of the parameters and however long the currentUserChecker takes.
    */
-  protected handleCallMethodResult(
-    result: any,
-    action: ActionMetadata,
-    options: Action,
-    interceptorFns: Function[]
-  ): any {
-    if (isPromiseLike(result)) {
-      return result
-        .then((data: any) => {
-          return this.handleCallMethodResult(data, action, options, interceptorFns);
-        })
-        .catch((error: any) => {
-          return this.driver.handleError(error, action, options);
-        });
-    } else {
-      if (interceptorFns) {
-        const awaitPromise = runInSequence(interceptorFns, interceptorFn => {
-          const interceptedResult = interceptorFn(options, result);
-          if (isPromiseLike(interceptedResult)) {
-            return interceptedResult.then((resultFromPromise: any) => {
-              result = resultFromPromise;
-            });
-          } else {
-            result = interceptedResult;
-            return Promise.resolve();
-          }
-        });
-
-        return awaitPromise
-          .then(() => this.driver.handleSuccess(result, action, options))
-          .catch(error => this.driver.handleError(error, action, options));
-      } else {
-        return this.driver.handleSuccess(result, action, options);
-      }
-    }
+  protected async handleParams(actionMetadata: ActionMetadata, action: Action): Promise<unknown[]> {
+    const isUser = (param: ParamMetadata): boolean => param.type === 'current-user';
+    const users = await Promise.all(
+      actionMetadata.params.filter(isUser).map(param => this.parameterHandler.handle(action, param)),
+    );
+    return Promise.all(
+      actionMetadata.params.map(param => (isUser(param) ? users.shift() : this.parameterHandler.handle(action, param))),
+    );
   }
+
   /**
    * Creates interceptors from the given "use interceptors".
    */
-  protected prepareInterceptors(uses: InterceptorMetadata[]): Function[] {
+  protected prepareInterceptors(uses: InterceptorMetadata[]): InterceptorFunction[] {
     return uses.map(use => {
-      if (use.interceptor.prototype && use.interceptor.prototype.intercept) {
-        // if this is function instance of InterceptorInterface
-        return function (action: Action, result: any) {
-          return getFromContainer<InterceptorInterface>(use.interceptor, action).intercept(action, result);
-        };
+      if ((use.interceptor.prototype as Partial<InterceptorInterface> | undefined)?.intercept) {
+        return (action: Action, result: unknown) =>
+          getFromContainer(use.interceptor as ClassConstructor<InterceptorInterface>, action).intercept(action, result);
       }
-      return use.interceptor;
+      return use.interceptor as InterceptorFunction;
     });
+  }
+
+  // -------------------------------------------------------------------------
+  // Private Methods
+  // -------------------------------------------------------------------------
+
+  /**
+   * Checks every action before any route exists, so that a misconfigured one stops the server at startup instead of
+   * failing on each request.
+   */
+  private checkControllers(controllers: readonly ControllerMetadata[]): void {
+    if (
+      this.driver.authorizationChecker === undefined &&
+      controllers.some(controller => controller.actions.some(action => action.isAuthorizedUsed))
+    ) {
+      throw new AuthorizationCheckerNotDefinedError();
+    }
+    const problems = findParamProblems(controllers, {
+      hasCurrentUserChecker: this.driver.currentUserChecker !== undefined,
+      findDriverProblem: param => this.driver.findParamProblem(param),
+    });
+    if (problems.length > 0) throw new ParamConfigurationError(problems);
+    if (this.driver.responseValidation !== false) {
+      const responseProblems = findResponseClassProblems(controllers, this.driver.responseValidation);
+      if (responseProblems.length > 0) {
+        throw new TypeError(
+          ['The responseValidation option would refuse every response of these actions:', ...responseProblems].join(
+            '\n',
+          ),
+        );
+      }
+    }
+    checkRoutes(controllers);
+  }
+}
+
+/**
+ * The format of the errors that no action answers, by the actions of the server: JSON when they all answer JSON, as
+ * on a server of `@JsonController()` classes only, or when there is none; text when none does; negotiated with the
+ * Accept header of each request when some do.
+ */
+function unansweredErrorFormat(controllers: readonly ControllerMetadata[]): BaseDriver['unansweredErrorFormat'] {
+  const actions = controllers.flatMap(controller => controller.actions);
+  const jsonActions = actions.filter(action => action.isJsonTyped).length;
+  if (jsonActions === actions.length) return 'json';
+  return jsonActions === 0 ? 'text' : 'negotiated';
+}
+
+/**
+ * Stops each string route that would not answer the path its decorators spell, as `checkActionRoute` tells.
+ */
+function checkRoutes(controllers: readonly ControllerMetadata[]): void {
+  for (const controller of controllers) {
+    for (const action of controller.actions) {
+      checkActionRoute(controller.route, action.route, `${controller.target.name}.${action.method}`);
+    }
   }
 }

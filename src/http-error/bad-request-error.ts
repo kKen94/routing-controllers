@@ -1,15 +1,16 @@
-import { HttpError } from './http-error';
+import { nameErrorClass } from '../utils/error-class.util.js';
+import { HttpError } from './http-error.js';
+import type { HttpErrorOptions } from '../interfaces/http-error-options.interface.js';
 
 /**
- * Exception for 400 HTTP error.
+ * Exception for 400 HTTP error: the request is malformed or invalid.
  */
 export class BadRequestError extends HttpError {
-  name = 'BadRequestError';
+  static {
+    nameErrorClass(this, 'BadRequestError');
+  }
 
-  constructor(message?: string) {
-    super(400);
-    Object.setPrototypeOf(this, BadRequestError.prototype);
-
-    if (message) this.message = message;
+  constructor(message?: string, options?: HttpErrorOptions) {
+    super(400, message, options);
   }
 }

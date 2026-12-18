@@ -1,6 +1,3 @@
-import { Server as HttpServer } from 'http';
-import HttpStatusCodes from 'http-status-codes';
-import { Action } from '../../src/interfaces/action.interface';
 import { ContentType } from '../../src/decorators/content-type.decorator';
 import { Controller } from '../../src/decorators/controller.decorator';
 import { Get } from '../../src/decorators/get.decorator';
@@ -13,246 +10,188 @@ import { Param } from '../../src/decorators/param.decorator';
 import { Post } from '../../src/decorators/post.decorator';
 import { Redirect } from '../../src/decorators/redirect.decorator';
 import { HttpError } from '../../src/http-error/http-error';
-import { createExpressServer, getMetadataArgsStorage, OnNull } from '../../src/index';
-import { axios } from '../utilities/axios';
-import DoneCallback = jest.DoneCallback;
+import { OnNull } from '../../src/index';
+import { drivers } from '../utilities/drivers';
+import { serve } from '../utilities/listen';
+import { jsonRequest } from '../utilities/requests';
+import { problem } from '../utilities/problems';
 
-describe(``, () => {
-  let expressServer: HttpServer;
+describe.each(drivers)('other controller decorators on %s', (driver, create) => {
+  class QuestionNotFoundError extends HttpError {
+    constructor() {
+      super(404, `Question was not found!`);
+      // The pattern of earlier versions, which user code may still have: it keeps working.
+      Object.setPrototypeOf(this, QuestionNotFoundError.prototype);
+    }
+  }
 
-  describe('other controller decorators', () => {
-    beforeAll((done: DoneCallback) => {
-      getMetadataArgsStorage().reset();
+  @Controller()
+  class OtherDectoratorsController {
+    @Post('/users')
+    @HttpCode(201)
+    getUsers(): string {
+      return '<html><body>User has been created</body></html>';
+    }
 
-      class QuestionNotFoundError extends HttpError {
-        constructor(action: Action) {
-          super(404, `Question was not found!`);
-          Object.setPrototypeOf(this, QuestionNotFoundError.prototype);
-        }
-      }
+    @Get('/admin')
+    @HttpCode(403)
+    getAdmin(): string {
+      return '<html><body>Access is denied</body></html>';
+    }
 
-      @Controller()
-      class OtherDectoratorsController {
-        @Post('/users')
-        @HttpCode(201)
-        getUsers(): string {
-          return '<html><body>User has been created</body></html>';
-        }
+    @Get('/posts/:id')
+    @OnNull(404)
+    getPost(@Param('id') id: number): Promise<string | null | undefined> {
+      if (id === 1) return Promise.resolve('Post');
+      if (id === 2) return Promise.resolve('');
+      if (id === 3) return Promise.resolve(null);
+      return Promise.resolve(undefined);
+    }
 
-        @Get('/admin')
-        @HttpCode(403)
-        getAdmin(): string {
-          return '<html><body>Access is denied</body></html>';
-        }
+    @Get('/photos/:id')
+    @OnUndefined(201)
+    getPhoto(@Param('id') id: number): Promise<string | null | undefined> | undefined {
+      if (id === 4) return undefined;
+      if (id === 1) return Promise.resolve('Photo');
+      if (id === 2) return Promise.resolve('');
+      if (id === 3) return Promise.resolve(null);
+      return Promise.resolve(undefined);
+    }
 
-        @Get('/posts/:id')
-        @OnNull(404)
-        getPost(@Param('id') id: number): Promise<string> {
-          return new Promise((ok, fail) => {
-            if (id === 1) {
-              ok('Post');
-            } else if (id === 2) {
-              ok('');
-            } else if (id === 3) {
-              ok(null);
-            } else {
-              ok(undefined);
-            }
-          });
-        }
+    @Get('/homepage')
+    @ContentType('text/html; charset=utf-8')
+    getHomepage(): string {
+      return '<html><body>Hello world</body></html>';
+    }
 
-        @Get('/photos/:id')
-        @OnUndefined(201)
-        getPhoto(@Param('id') id: number): Promise<string> {
-          if (id === 4) {
-            return undefined;
-          }
+    @Get('/textpage')
+    @ContentType('text/plain; charset=utf-8')
+    getTextpage(): string {
+      return 'Hello text';
+    }
 
-          return new Promise((ok, fail) => {
-            if (id === 1) {
-              ok('Photo');
-            } else if (id === 2) {
-              ok('');
-            } else if (id === 3) {
-              ok(null);
-            } else {
-              ok(undefined);
-            }
-          });
-        }
+    @Get('/userdash')
+    @Header('authorization', 'Barer abcdefg')
+    @Header('development-mode', 'enabled')
+    getUserdash(): string {
+      return '<html><body>Hello, User</body></html>';
+    }
 
-        @Get('/homepage')
-        @ContentType('text/html; charset=utf-8')
-        getHomepage(): string {
-          return '<html><body>Hello world</body></html>';
-        }
+    @Get('/github')
+    @Location('http://github.com')
+    getToGithub(): string {
+      return '<html><body>Hello, github</body></html>';
+    }
 
-        @Get('/textpage')
-        @ContentType('text/plain; charset=utf-8')
-        getTextpage(): string {
-          return 'Hello text';
-        }
+    @Get('/github-redirect')
+    @Redirect('http://github.com')
+    goToGithub(): void {
+      // The decorator gives the target: the action returns nothing that would replace it.
+    }
+  }
 
-        @Get('/userdash')
-        @Header('authorization', 'Barer abcdefg')
-        @Header('development-mode', 'enabled')
-        getUserdash(): string {
-          return '<html><body>Hello, User</body></html>';
-        }
+  @JsonController()
+  class JsonOtherDectoratorsController {
+    @Get('/questions/:id')
+    @OnUndefined(QuestionNotFoundError)
+    getPosts(@Param('id') id: number): Promise<string | undefined> {
+      return Promise.resolve(id === 1 ? 'Question' : undefined);
+    }
+  }
 
-        @Get('/github')
-        @Location('http://github.com')
-        getToGithub(): string {
-          return '<html><body>Hello, github</body></html>';
-        }
+  const server = serve(() => create({ controllers: [OtherDectoratorsController, JsonOtherDectoratorsController] }));
 
-        @Get('/github-redirect')
-        @Redirect('http://github.com')
-        goToGithub(): string {
-          // todo: need test for this one
-          return '<html><body>Hello, github</body></html>';
-        }
-      }
+  it('should return httpCode set by @HttpCode decorator', async () => {
+    const response = await fetch(`${server.url}/users`, jsonRequest({ name: 'Umed' }));
+    expect(response.status).toBe(201);
+    expect(await response.text()).toBe('<html><body>User has been created</body></html>');
 
-      @JsonController()
-      class JsonOtherDectoratorsController {
-        @Get('/questions/:id')
-        @OnUndefined(QuestionNotFoundError)
-        getPosts(@Param('id') id: number): Promise<string> {
-          return new Promise((ok, fail) => {
-            if (id === 1) {
-              ok('Question');
-            } else {
-              ok(undefined);
-            }
-          });
-        }
-      }
+    const admin = await fetch(`${server.url}/admin`);
+    expect(admin.status).toBe(403);
+    expect(await admin.text()).toBe('<html><body>Access is denied</body></html>');
+  });
 
-      expressServer = createExpressServer().listen(3001, done);
-    });
+  it('should return custom code when @OnNull', async () => {
+    let response = await fetch(`${server.url}/posts/1`);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('Post');
 
-    afterAll((done: DoneCallback) => {
-      expressServer.close(done);
-    });
+    response = await fetch(`${server.url}/posts/2`);
+    expect(response.status).toBe(200);
 
-    it('should return httpCode set by @HttpCode decorator', async () => {
-      expect.assertions(4);
+    response = await fetch(`${server.url}/posts/3`);
+    expect(response.status).toBe(404);
 
-      const response = await axios.post('/users', { name: 'Umed' });
-      expect(response.status).toEqual(HttpStatusCodes.CREATED);
-      expect(response.data).toEqual('<html><body>User has been created</body></html>');
+    // undefined gives 404 by default
+    response = await fetch(`${server.url}/posts/4`);
+    expect(response.status).toBe(404);
 
-      try {
-        await axios.get('/admin');
-      } catch (error) {
-        expect(error.response.status).toEqual(HttpStatusCodes.FORBIDDEN);
-        expect(error.response.data).toEqual('<html><body>Access is denied</body></html>');
-      }
-    });
+    response = await fetch(`${server.url}/posts/5`);
+    expect(response.status).toBe(404);
+  });
 
-    it('should return custom code when @OnNull', async () => {
-      expect.assertions(6);
-      let response = await axios.get('/posts/1');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.data).toEqual('Post');
+  it('should return custom error message and code when @OnUndefined is used with Error class', async () => {
+    const response = await fetch(`${server.url}/questions/1`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toBe('Question');
 
-      response = await axios.get('/posts/2');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
+    for (const id of [2, 3]) {
+      const missing = await fetch(`${server.url}/questions/${id}`);
+      expect(missing.status).toBe(404);
+      expect(await missing.json()).toEqual(problem(404, 'QuestionNotFoundError', 'Question was not found!'));
+    }
+  });
 
-      try {
-        await axios.get('/posts/3');
-      } catch (error) {
-        expect(error.response.status).toEqual(HttpStatusCodes.NOT_FOUND);
-      }
+  it('should return custom code when @OnUndefined', async () => {
+    let response = await fetch(`${server.url}/photos/1`);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('Photo');
 
-      try {
-        await axios.get('/posts/4');
-      } catch (error) {
-        // this is expected because for undefined 404 is given by default
-        expect(error.response.status).toEqual(HttpStatusCodes.NOT_FOUND);
-      }
+    response = await fetch(`${server.url}/photos/2`);
+    expect(response.status).toBe(200);
 
-      try {
-        await axios.get('/posts/5');
-      } catch (error) {
-        // this is expected because for undefined 404 is given by default
-        expect(error.response.status).toEqual(HttpStatusCodes.NOT_FOUND);
-      }
-    });
+    response = await fetch(`${server.url}/photos/3`);
+    expect(response.status).toBe(204);
 
-    it('should return custom error message and code when @OnUndefined is used with Error class', async () => {
-      expect.assertions(8);
-      let response = await axios.get('/questions/1');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.data).toEqual('Question');
+    response = await fetch(`${server.url}/photos/4`);
+    expect(response.status).toBe(201);
 
-      try {
-        await axios.get('/questions/2');
-      } catch (error) {
-        expect(error.response.status).toEqual(HttpStatusCodes.NOT_FOUND);
-        expect(error.response.data.name).toEqual('QuestionNotFoundError');
-        expect(error.response.data.message).toEqual('Question was not found!');
-      }
+    response = await fetch(`${server.url}/photos/5`);
+    expect(response.status).toBe(201);
+  });
 
-      try {
-        await axios.get('/questions/3');
-      } catch (error) {
-        expect(error.response.status).toEqual(HttpStatusCodes.NOT_FOUND);
-        expect(error.response.data.name).toEqual('QuestionNotFoundError');
-        expect(error.response.data.message).toEqual('Question was not found!');
-      }
-    });
+  it('should return content-type in the response when @ContentType is used', async () => {
+    const response = await fetch(`${server.url}/homepage`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(await response.text()).toBe('<html><body>Hello world</body></html>');
+  });
 
-    it('should return custom code when @OnUndefined', async () => {
-      expect.assertions(6);
-      let response = await axios.get('/photos/1');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.data).toEqual('Photo');
+  it('should return content-type in the response when @ContentType is used with text/plain', async () => {
+    const response = await fetch(`${server.url}/textpage`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+    expect(await response.text()).toBe('Hello text');
+  });
 
-      response = await axios.get('/photos/2');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
+  it('should return response with custom headers when @Header is used', async () => {
+    const response = await fetch(`${server.url}/userdash`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('authorization')).toBe('Barer abcdefg');
+    expect(response.headers.get('development-mode')).toBe('enabled');
+    expect(await response.text()).toBe('<html><body>Hello, User</body></html>');
+  });
 
-      response = await axios.get('/photos/3');
-      expect(response.status).toEqual(HttpStatusCodes.NO_CONTENT);
+  it('should relocate to new location when @Location is used', async () => {
+    const response = await fetch(`${server.url}/github`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('location')).toBe('http://github.com');
+  });
 
-      response = await axios.get('/photos/4');
-      expect(response.status).toEqual(HttpStatusCodes.CREATED);
-
-      response = await axios.get('/photos/5');
-      expect(response.status).toEqual(HttpStatusCodes.CREATED);
-    });
-
-    it('should return content-type in the response when @ContentType is used', async () => {
-      expect.assertions(3);
-      const response = await axios.get('/homepage');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.headers['content-type']).toEqual('text/html; charset=utf-8');
-      expect(response.data).toEqual('<html><body>Hello world</body></html>');
-    });
-
-    it('should return content-type in the response when @ContentType is used', async () => {
-      expect.assertions(3);
-      const response = await axios.get('/textpage');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.headers['content-type']).toEqual('text/plain; charset=utf-8');
-      expect(response.data).toEqual('Hello text');
-    });
-
-    it('should return response with custom headers when @Header is used', async () => {
-      expect.assertions(4);
-      const response = await axios.get('/userdash');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.headers['authorization']).toEqual('Barer abcdefg');
-      expect(response.headers['development-mode']).toEqual('enabled');
-      expect(response.data).toEqual('<html><body>Hello, User</body></html>');
-    });
-
-    it('should relocate to new location when @Location is used', async () => {
-      expect.assertions(2);
-      const response = await axios.get('/github');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.headers['location']).toEqual('http://github.com');
-    });
+  it('should redirect to the target of @Redirect when the action returns nothing', async () => {
+    const response = await fetch(`${server.url}/github-redirect`, { redirect: 'manual' });
+    expect(response.status).toBe(302);
+    // Koa writes absolute targets through the URL class, which gives an origin its path.
+    expect(response.headers.get('location')).toBe(driver === 'koa' ? 'http://github.com/' : 'http://github.com');
   });
 });

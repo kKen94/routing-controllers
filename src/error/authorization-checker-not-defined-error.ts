@@ -1,15 +1,18 @@
-import { InternalServerError } from '../http-error/internal-server-error';
+import { InternalServerError } from '../http-error/internal-server-error.js';
+import { nameErrorClass } from '../utils/error-class.util.js';
 
 /**
- * Thrown when authorizationChecker function is not defined in routing-controllers options.
+ * Thrown at startup when an action uses @Authorized() and the options have no authorizationChecker.
  */
 export class AuthorizationCheckerNotDefinedError extends InternalServerError {
-  name = 'AuthorizationCheckerNotDefinedError';
+  static {
+    nameErrorClass(this, 'AuthorizationCheckerNotDefinedError');
+  }
 
   constructor() {
     super(
-      `Cannot use @Authorized decorator. Please define authorizationChecker function in routing-controllers action before using it.`
+      '@Authorized() needs the authorizationChecker option, the function that decides who can run an action: ' +
+        'pass it to the server factory with the controllers.',
     );
-    Object.setPrototypeOf(this, AuthorizationCheckerNotDefinedError.prototype);
   }
 }

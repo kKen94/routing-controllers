@@ -1,37 +1,42 @@
-import { ClassTransformOptions } from 'class-transformer';
-import { ValidatorOptions } from 'class-validator';
-import { AuthorizationChecker } from './authorization-checker.type';
-import { CurrentUserChecker } from './current-user-checker.type';
+import type { ClassTransformOptions } from '@kken94/class-transformer';
+import type { ValidatorOptions } from '@kken94/class-validator';
+import type { AuthorizationChecker } from './authorization-checker.type.js';
+import type { AnyClass } from './class-constructor.type.js';
+import type { CurrentUserChecker } from './current-user-checker.type.js';
+import type { ErrorFormatter } from './error-formatter.type.js';
+import type { LateErrorHandler } from './late-error-handler.type.js';
 
 /**
  * Routing controller initialization options.
  */
 export interface RoutingControllersOptions {
   /**
-   * Indicates if cors are enabled.
-   * This requires installation of additional module (cors for express and @koa/cors for koa).
-   */
-  cors?: boolean | Object;
-
-  /**
-   * Global route prefix, for example '/api'.
+   * Global route prefix, for example '/api'. It applies to every route and to the global middlewares, on both drivers.
+   * It is normalized once: 'api/v1', '/api/v1/' and '/api//v1' all mean '/api/v1'. It must be a plain path: route
+   * parameters, wildcards and patterns stop the server at startup.
    */
   routePrefix?: string;
 
   /**
-   * List of controllers to register in the framework or directories from where to import all your controllers.
+   * The controllers to register, in the order their routes are registered: when two routes match a request, the one
+   * of the controller listed first answers. Only listed controllers are registered; an omitted or empty list registers
+   * none.
    */
-  controllers?: Function[] | string[];
+  controllers?: readonly AnyClass[];
 
   /**
-   * List of middlewares to register in the framework or directories from where to import all your middlewares.
+   * The global middlewares (classes decorated with `@Middleware()`) to register. Only listed middlewares are
+   * registered; an omitted or empty list registers none. Middlewares attached with `@UseBefore()` and `@UseAfter()`
+   * need no listing.
    */
-  middlewares?: Function[] | string[];
+  middlewares?: readonly AnyClass[];
 
   /**
-   * List of interceptors to register in the framework or directories from where to import all your interceptors.
+   * The global interceptors (classes decorated with `@Interceptor()`) to register. Only listed interceptors are
+   * registered; an omitted or empty list registers none. Interceptors attached with `@UseInterceptor()` need no
+   * listing.
    */
-  interceptors?: Function[] | string[];
+  interceptors?: readonly AnyClass[];
 
   /**
    * Indicates if class-transformer should be used to perform serialization / deserialization.
@@ -39,26 +44,42 @@ export interface RoutingControllersOptions {
   classTransformer?: boolean;
 
   /**
-   * Global class transformer options passed to class-transformer during classToPlain operation.
-   * This operation is being executed when server returns response to user.
+   * Global class transformer options passed to class-transformer's instanceToPlain, which turns the results of the
+   * actions into the bodies of the responses.
    */
-  classToPlainTransformOptions?: ClassTransformOptions;
+  instanceToPlainOptions?: ClassTransformOptions;
 
   /**
-   * Global class transformer options passed to class-transformer during plainToClass operation.
-   * This operation is being executed when parsing user parameters.
+   * Global class transformer options passed to class-transformer's plainToInstance, which builds the class instances
+   * of the parameters. The `transform` option of a parameter replaces them.
    */
-  plainToClassTransformOptions?: ClassTransformOptions;
+  plainToInstanceOptions?: ClassTransformOptions;
 
   /**
    * Indicates if class-validator should be used to auto validate objects injected into params.
-   * You can also directly pass validator options to enable validator with a given options.
+   * You can also directly pass validator options to enable validator with a given options: the `validate` options of
+   * a parameter are merged over them. class-validator's defaults apply to what neither sets: `forbidUnknownValues`
+   * is true, and the errors of a 400 response carry the invalid `value` but not the `target` object
+   * (`validationError: { target: true }` adds it back, `validationError: { value: false }` removes the values). The
+   * errors of the headers, the cookies, the session and the state leave out the values and the targets, whatever this
+   * option says: only the `validate` option of the parameter brings them back.
    */
   validation?: boolean | ValidatorOptions;
 
   /**
-   * Indicates if development mode is enabled.
-   * By default its enabled if your NODE_ENV is not equal to "production".
+   * Validates the result of each action that goes out as JSON against the classes of its `@ResponseSchema()` for the
+   * status of its success, with class-validator: true, or the options of class-validator, such as
+   * `{ whitelist: true, forbidNonWhitelisted: true }` to also refuse the properties that the classes do not declare.
+   * A result that matches none of them is a fault of the server: the client gets the generic 500, and the
+   * `errorFormatter` receives a `ResponseValidationError`. Off by default: each result is then converted and
+   * validated once more, which costs time.
+   */
+  responseValidation?: boolean | ValidatorOptions;
+
+  /**
+   * Development mode: error responses then carry the stack of errors, and the name and message of the errors that
+   * are not an HttpError, which otherwise give a generic 500. False unless set to true; NODE_ENV does not change it.
+   * Never turn it on for a server that clients outside development reach.
    */
   development?: boolean;
 
@@ -69,9 +90,26 @@ export interface RoutingControllersOptions {
   defaultErrorHandler?: boolean;
 
   /**
-   * Map of error overrides.
+   * Shapes the responses of the default error handler: it receives the error, the request and the default response,
+   * and returns the response to send. It runs only with the default error handler on.
    */
-  errorOverridingMap?: { [key: string]: any };
+  errorFormatter?: ErrorFormatter;
+
+  /**
+   * Receives the errors that come once a response is under way, after its headers were sent, which no response can
+   * carry anymore, such as the failure of a stream after its first byte on Express: the place to log them. It runs
+   * only with the default error handler on, which then closes a response cut short on Express. On Koa, a stream that
+   * fails is Koa's own: Koa closes the connection and emits `error` on the application, which `app.on('error')`
+   * receives.
+   */
+  onLateError?: LateErrorHandler;
+
+  /**
+   * The `WWW-Authenticate` header of the 401 error responses that have none of their own, such as those of the
+   * `AuthorizationRequiredError` of `@Authorized()`: the challenge of the scheme that clients must use, such as
+   * `'Bearer realm="api"'`. RFC 9110 requires one in every 401.
+   */
+  authorizationChallenge?: string;
 
   /**
    * Special function used to check user authorization roles per request.

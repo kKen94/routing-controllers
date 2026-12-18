@@ -1,60 +1,19 @@
-import { BadRequestError } from '../http-error/bad-request-error';
-import { ParamMetadata } from '../metadata/param-metadata';
-import { Action } from '../interfaces/action.interface';
+import { BadRequestError } from '../http-error/bad-request-error.js';
+import type { ParamMetadata } from '../metadata/param-metadata.js';
+import { nameErrorClass } from '../utils/error-class.util.js';
+import { paramClause } from '../utils/param-clause.util.js';
+import type { HttpErrorOptions } from '../interfaces/http-error-options.interface.js';
 
 /**
- * Thrown when parameter is required, but was missing in a user request.
+ * Thrown when a required parameter is missing from a request.
  */
 export class ParamRequiredError extends BadRequestError {
-  name = 'ParamRequiredError';
+  static {
+    nameErrorClass(this, 'ParamRequiredError');
+  }
 
-  constructor(action: Action, param: ParamMetadata) {
-    super();
-    Object.setPrototypeOf(this, ParamRequiredError.prototype);
-
-    let paramName: string;
-    switch (param.type) {
-      case 'param':
-        paramName = `Parameter "${param.name}" is`;
-        break;
-
-      case 'body':
-        paramName = 'Request body is';
-        break;
-
-      case 'body-param':
-        paramName = `Body parameter "${param.name}" is`;
-        break;
-
-      case 'query':
-        paramName = `Query parameter "${param.name}" is`;
-        break;
-
-      case 'header':
-        paramName = `Header "${param.name}" is`;
-        break;
-
-      case 'file':
-        paramName = `Uploaded file "${param.name}" is`;
-        break;
-
-      case 'files':
-        paramName = `Uploaded files "${param.name}" are`;
-        break;
-
-      case 'session':
-        paramName = 'Session is';
-        break;
-
-      case 'cookie':
-        paramName = 'Cookie is';
-        break;
-
-      default:
-        paramName = 'Parameter is';
-    }
-
-    const uri = `${action.request.method} ${action.request.url}`; // todo: check it it works in koa
-    this.message = `${paramName} required for request on ${uri}`;
+  constructor(param: ParamMetadata, options?: HttpErrorOptions) {
+    // The message names the parameter, never the request: its URL can carry tokens.
+    super(`${paramClause(param, 'required')}.`, options);
   }
 }

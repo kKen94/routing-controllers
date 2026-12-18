@@ -1,23 +1,22 @@
-import { ParamOptions } from '../interfaces/decorator-options/param-options.interface';
-import { getMetadataArgsStorage } from '../index';
+import type { BodyParamOptions } from '../interfaces/decorator-options/body-param-options.interface.js';
+import type { ParamDecorator } from '../interfaces/decorator-signatures.interface.js';
+import { paramDecorator } from '../utils/metadata-decorators.util.js';
 
 /**
  * Takes partial data of the request body.
  * Must be applied on a controller action parameter.
  */
-export function BodyParam(name: string, options?: ParamOptions): Function {
-  return function (object: Object, methodName: string, index: number) {
-    getMetadataArgsStorage().params.push({
-      type: 'body-param',
-      object: object,
-      method: methodName,
-      index: index,
-      name: name,
-      parse: options ? options.parse : false,
-      required: options ? options.required : undefined,
-      explicitType: options ? options.type : undefined,
-      classTransform: options ? options.transform : undefined,
-      validate: options ? options.validate : undefined,
-    });
-  };
+export function BodyParam(name: string, options?: BodyParamOptions): ParamDecorator {
+  return paramDecorator(`@BodyParam('${name}')`, {
+    type: 'body-param',
+    name,
+    parse: options?.parse ?? false,
+    required: options?.required,
+    classTransform: options?.transform,
+    validate: options?.validate,
+    explicitType: options?.type,
+    isArray: options?.isArray,
+    schema: options?.schema,
+    extraOptions: options?.options,
+  });
 }

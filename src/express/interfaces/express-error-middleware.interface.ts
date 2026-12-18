@@ -1,10 +1,13 @@
+import type { NextFunction, Request, Response } from 'express';
+
 /**
- * Express error middlewares can implement this interface.
+ * Express error middlewares can implement this interface. They run before the default error handler of
+ * routing-controllers, which answers only when none of them did: one can answer the error itself, or pass it on with
+ * `next(error)`. A failure, thrown or as a rejected promise, goes to the next error middleware.
  */
 export interface ExpressErrorMiddlewareInterface {
   /**
-   * Called before response.send is being called. The data passed to method is the data passed to .send method.
-   * Note that you must return same (or changed) data and it will be passed to .send method.
+   * Called with the error of an action, of a middleware or of a previous error middleware.
    */
-  error(error: any, request: any, response: any, next: (err?: any) => any): void;
+  error(error: unknown, request: Request, response: Response, next: NextFunction): void | Promise<void>;
 }

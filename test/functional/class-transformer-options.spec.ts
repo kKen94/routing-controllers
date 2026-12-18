@@ -1,73 +1,62 @@
-import { Expose } from 'class-transformer';
-import { defaultMetadataStorage } from 'class-transformer/cjs/storage';
+import { Expose } from '@kken94/class-transformer';
 import { Get } from '../../src/decorators/get.decorator';
 import { JsonController } from '../../src/decorators/json-controller.decorator';
 import { QueryParam } from '../../src/decorators/query-param.decorator';
 import { ResponseClassTransformOptions } from '../../src/decorators/response-class-transform-options.decorator';
-import { createExpressServer, getMetadataArgsStorage } from '../../src/index';
-import { RoutingControllersOptions } from '../../src/interfaces/routing-controllers-options.interface';
-import { axios } from '../utilities/axios';
+import { drivers } from '../utilities/drivers';
+import { serve } from '../utilities/listen';
 
-describe('', () => {
-  let expressServer: any;
+// The classes have no validation rules: these tests are about transformation only, so the servers run without
+// validation.
 
-  class UserFilter {
-    keyword: string;
+class UserFilter {
+  keyword: string;
+}
+
+class User {
+  id: number;
+  _firstName: string;
+  _lastName: string;
+
+  @Expose()
+  get name(): string {
+    return this._firstName + ' ' + this._lastName;
   }
+}
 
-  let UserModel: any;
-  beforeAll(() => {
-    class User {
-      id: number;
-      _firstName: string;
-      _lastName: string;
+function createUser(): User {
+  const user = new User();
+  user.id = 1;
+  user._firstName = 'Umed';
+  user._lastName = 'Khudoiberdiev';
+  return user;
+}
 
-      @Expose()
-      get name(): string {
-        return this._firstName + ' ' + this._lastName;
-      }
-    }
-    UserModel = User;
-  });
+const FILTER = encodeURIComponent('{"keyword": "Um", "__somethingPrivate": "blablabla"}');
 
-  afterAll(() => {
-    defaultMetadataStorage.clear();
+describe.each(drivers)('class-transformer options on %s', (_driver, create) => {
+  let requestFilter: any;
+
+  beforeEach(() => {
+    requestFilter = undefined;
   });
 
   describe('should not use any options if not set', () => {
-    let requestFilter: any;
-    beforeEach(() => {
-      requestFilter = undefined;
-    });
-
-    beforeAll(done => {
-      getMetadataArgsStorage().reset();
-
-      @JsonController()
-      class UserController {
-        @Get('/user')
-        getUsers(@QueryParam('filter') filter: UserFilter): any {
-          requestFilter = filter;
-          const user = new UserModel();
-          user.id = 1;
-          user._firstName = 'Umed';
-          user._lastName = 'Khudoiberdiev';
-          return user;
-        }
+    @JsonController()
+    class UserController {
+      @Get('/user')
+      getUsers(@QueryParam('filter') filter: UserFilter): User {
+        requestFilter = filter;
+        return createUser();
       }
+    }
 
-      expressServer = createExpressServer().listen(3001, done);
-    });
-
-    afterAll(done => {
-      expressServer.close(done);
-    });
+    const server = serve(() => create({ controllers: [UserController], validation: false }));
 
     it('technical wrapper', async () => {
-      expect.assertions(4);
-      const response = await axios.get('/user?filter={"keyword": "Um", "__somethingPrivate": "blablabla"}');
+      const response = await fetch(`${server.url}/user?filter=${FILTER}`);
       expect(response.status).toBe(200);
-      expect(response.data).toEqual({
+      expect(await response.json()).toEqual({
         id: 1,
         _firstName: 'Umed',
         _lastName: 'Khudoiberdiev',
@@ -82,48 +71,32 @@ describe('', () => {
   });
 
   describe('should apply global options', () => {
-    let requestFilter: any;
-    beforeEach(() => {
-      requestFilter = undefined;
-    });
+    @JsonController()
+    class ClassTransformUserController {
+      @Get('/user')
+      getUsers(@QueryParam('filter') filter: UserFilter): User {
+        requestFilter = filter;
+        return createUser();
+      }
+    }
 
-    beforeAll(done => {
-      getMetadataArgsStorage().reset();
-
-      const options: RoutingControllersOptions = {
-        classToPlainTransformOptions: {
+    const server = serve(() =>
+      create({
+        controllers: [ClassTransformUserController],
+        instanceToPlainOptions: {
           excludePrefixes: ['_'],
         },
-        plainToClassTransformOptions: {
+        plainToInstanceOptions: {
           excludePrefixes: ['__'],
         },
-      };
-
-      @JsonController()
-      class ClassTransformUserController {
-        @Get('/user')
-        getUsers(@QueryParam('filter') filter: UserFilter): any {
-          requestFilter = filter;
-          const user = new UserModel();
-          user.id = 1;
-          user._firstName = 'Umed';
-          user._lastName = 'Khudoiberdiev';
-          return user;
-        }
-      }
-
-      expressServer = createExpressServer(options).listen(3001, done);
-    });
-
-    afterAll(done => {
-      expressServer.close(done);
-    });
+        validation: false,
+      }),
+    );
 
     it('technical wrapper', async () => {
-      expect.assertions(4);
-      const response = await axios.get('/user?filter={"keyword": "Um", "__somethingPrivate": "blablabla"}');
+      const response = await fetch(`${server.url}/user?filter=${FILTER}`);
       expect(response.status).toBe(200);
-      expect(response.data).toEqual({
+      expect(await response.json()).toEqual({
         id: 1,
         name: 'Umed Khudoiberdiev',
       });
@@ -135,40 +108,22 @@ describe('', () => {
   });
 
   describe('should apply local options', () => {
-    let requestFilter: any;
-    beforeEach(() => {
-      requestFilter = undefined;
-    });
-
-    beforeAll(done => {
-      getMetadataArgsStorage().reset();
-
-      @JsonController()
-      class ClassTransformUserController {
-        @Get('/user')
-        @ResponseClassTransformOptions({ excludePrefixes: ['_'] })
-        getUsers(@QueryParam('filter', { transform: { excludePrefixes: ['__'] } }) filter: UserFilter): any {
-          requestFilter = filter;
-          const user = new UserModel();
-          user.id = 1;
-          user._firstName = 'Umed';
-          user._lastName = 'Khudoiberdiev';
-          return user;
-        }
+    @JsonController()
+    class ClassTransformUserController {
+      @Get('/user')
+      @ResponseClassTransformOptions({ excludePrefixes: ['_'] })
+      getUsers(@QueryParam('filter', { transform: { excludePrefixes: ['__'] } }) filter: UserFilter): User {
+        requestFilter = filter;
+        return createUser();
       }
+    }
 
-      expressServer = createExpressServer().listen(3001, done);
-    });
-
-    afterAll(done => {
-      expressServer.close(done);
-    });
+    const server = serve(() => create({ controllers: [ClassTransformUserController], validation: false }));
 
     it('technical wrapper', async () => {
-      expect.assertions(4);
-      const response = await axios.get(`/user?filter={"keyword": "Um", "__somethingPrivate": "blablabla"}`);
+      const response = await fetch(`${server.url}/user?filter=${FILTER}`);
       expect(response.status).toBe(200);
-      expect(response.data).toEqual({
+      expect(await response.json()).toEqual({
         id: 1,
         name: 'Umed Khudoiberdiev',
       });

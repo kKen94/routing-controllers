@@ -1,11 +1,9 @@
-import { MiddlewareMetadataArgs } from '../interfaces/metadata-args/middleware-metadata-args.interface';
-import { ExpressMiddlewareInterface } from '../express/interfaces/express-middleware.interface';
-import { ExpressErrorMiddlewareInterface } from '../express/interfaces/express-error-middleware.interface';
-import { getFromContainer } from '../container/container';
-import { KoaMiddlewareInterface } from '../koa/interfaces/koa-middleware.interface';
+import type { AnyClass } from '../interfaces/class-constructor.type.js';
+import type { MiddlewareMetadataArgs } from '../interfaces/metadata-args/middleware-metadata-args.interface.js';
 
 /**
- * Middleware metadata.
+ * Middleware metadata. The drivers ask the container for the instance on each request, with the request's action, so
+ * that a per-request container can give each request its own middleware.
  */
 export class MiddlewareMetadata {
   // -------------------------------------------------------------------------
@@ -20,7 +18,7 @@ export class MiddlewareMetadata {
   /**
    * Object class of the middleware class.
    */
-  target: Function;
+  target: AnyClass;
 
   /**
    * Execution priority of the middleware.
@@ -41,18 +39,5 @@ export class MiddlewareMetadata {
     this.target = args.target;
     this.priority = args.priority;
     this.type = args.type;
-  }
-
-  // -------------------------------------------------------------------------
-  // Accessors
-  // -------------------------------------------------------------------------
-
-  /**
-   * Gets middleware instance from the container.
-   */
-  get instance(): ExpressMiddlewareInterface | KoaMiddlewareInterface | ExpressErrorMiddlewareInterface {
-    return getFromContainer<ExpressMiddlewareInterface | KoaMiddlewareInterface | ExpressErrorMiddlewareInterface>(
-      this.target
-    );
   }
 }

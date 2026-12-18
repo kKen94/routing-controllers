@@ -1,0 +1,22 @@
+{
+  // Knip finds the files, exports and dependencies that nothing uses. It reads the entries from package.json, the
+  // configuration files of the tools and the commands of the scripts and of the GitHub Actions files.
+  "entry": [
+    // The checks of the public types, which the typecheck script compiles with `tsc -p test/types` and
+    // `tsc -p test/types/standard-decorators`: nothing imports them.
+    "test/types/**/*.ts",
+  ],
+  "ignoreIssues": {
+    // The readers of this file serve the convention specs of class-transformer, class-validator and
+    // routing-controllers, which keep it the same: each repository uses a part of its exports.
+    "test/source-files.ts": ["exports"],
+  },
+  "ignoreBinaries": [
+    // The smoke tests that scripts/create-consumer.mjs writes into the project it creates, which CI runs on Bun and
+    // Deno.
+    "smoke.mjs",
+    "smoke.cjs",
+  ],
+  // A line above that no longer applies fails the check.
+  "treatConfigHintsAsErrors": true,
+}

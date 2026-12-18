@@ -9,6 +9,12 @@ npm-debug.log*
 # Testing output
 lib-cov/**
 coverage/**
+# Mutation testing: Stryker's work folder and its report
+.stryker-tmp/
+reports/
+
+# The API reference that `npm run docs` generates
+docs/
 
 # Environment files
 .env

@@ -1,40 +1,19 @@
-import { getMetadataArgsStorage } from '../index';
+import type { ClassOrMethodDecorator } from '../interfaces/decorator-signatures.interface.js';
+import { getMetadataArgsStorage } from '../metadata-builder/metadata-args-storage.js';
+import { getDecoratedClassOrMethod } from '../utils/decorator.util.js';
 
 /**
  * Marks controller action to have a special access.
  * Authorization logic must be defined in routing-controllers settings.
+ *
+ * @param roles The roles that the authorizationChecker of the options receives, after the roles of the controller.
  */
-export function Authorized(): Function;
-
-/**
- * Marks controller action to have a special access.
- * Authorization logic must be defined in routing-controllers settings.
- */
-export function Authorized(role: any): Function;
-
-/**
- * Marks controller action to have a special access.
- * Authorization logic must be defined in routing-controllers settings.
- */
-export function Authorized(roles: any[]): Function;
-
-/**
- * Marks controller action to have a special access.
- * Authorization logic must be defined in routing-controllers settings.
- */
-export function Authorized(role: Function): Function;
-
-/**
- * Marks controller action to have a special access.
- * Authorization logic must be defined in routing-controllers settings.
- */
-export function Authorized(roleOrRoles?: string | string[] | Function): Function {
-  return function (clsOrObject: Function | Object, method?: string) {
+export function Authorized(roles?: string | readonly string[]): ClassOrMethodDecorator {
+  return (target: unknown, key?: unknown, descriptor?: unknown): void => {
     getMetadataArgsStorage().responseHandlers.push({
       type: 'authorized',
-      target: method ? clsOrObject.constructor : (clsOrObject as Function),
-      method: method,
-      value: roleOrRoles,
+      ...getDecoratedClassOrMethod('@Authorized()', target, key, descriptor),
+      value: roles,
     });
   };
 }

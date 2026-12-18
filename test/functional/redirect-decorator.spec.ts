@@ -1,77 +1,49 @@
-import { Server as HttpServer } from 'http';
-import HttpStatusCodes from 'http-status-codes';
 import { Get } from '../../src/decorators/get.decorator';
 import { JsonController } from '../../src/decorators/json-controller.decorator';
-import { Param } from '../../src/decorators/param.decorator';
 import { Redirect } from '../../src/decorators/redirect.decorator';
-import { createExpressServer, getMetadataArgsStorage } from '../../src/index';
-import { axios } from '../utilities/axios';
-import DoneCallback = jest.DoneCallback;
+import { drivers } from '../utilities/drivers';
+import { serve } from '../utilities/listen';
 
-describe(``, () => {
-  let expressServer: HttpServer;
+// The client does not follow the redirects: the tests read where they lead, and stay on the machine whatever the
+// target.
+describe.each(drivers)('dynamic redirect on %s', (_driver, create) => {
+  @JsonController()
+  class RedirectController {
+    @Get('/template')
+    @Redirect('/users/:owner')
+    template(): unknown {
+      return { owner: 'pleerock', repo: 'routing-controllers' };
+    }
 
-  describe('dynamic redirect', function () {
-    beforeAll((done: DoneCallback) => {
-      getMetadataArgsStorage().reset();
+    @Get('/original')
+    @Redirect('/users/pleerock')
+    original(): void {
+      // Empty
+    }
 
-      @JsonController('/users')
-      class TestController {
-        @Get('/:id')
-        getOne(@Param('id') id: string): any {
-          return {
-            login: id,
-          };
-        }
-      }
+    @Get('/override')
+    @Redirect('https://api.github.com')
+    override(): string {
+      return '/users/pleerock';
+    }
+  }
 
-      @JsonController()
-      class RedirectController {
-        @Get('/template')
-        @Redirect('/users/:owner')
-        template(): any {
-          return { owner: 'pleerock', repo: 'routing-controllers' };
-        }
+  const server = serve(() => create({ controllers: [RedirectController] }));
 
-        @Get('/original')
-        @Redirect('/users/pleerock')
-        original(): void {
-          // Empty
-        }
+  async function redirectOf(path: string): Promise<[number, string | null]> {
+    const response = await fetch(`${server.url}${path}`, { redirect: 'manual' });
+    return [response.status, response.headers.get('location')];
+  }
 
-        @Get('/override')
-        @Redirect('https://api.github.com')
-        override(): string {
-          return '/users/pleerock';
-        }
-      }
+  it('fills the template of @Redirect with the result of the action', async () => {
+    expect(await redirectOf('/template')).toEqual([302, '/users/pleerock']);
+  });
 
-      expressServer = createExpressServer().listen(3001, done);
-    });
+  it('redirects to the URL that the action returns instead of the one of @Redirect', async () => {
+    expect(await redirectOf('/override')).toEqual([302, '/users/pleerock']);
+  });
 
-    afterAll((done: DoneCallback) => {
-      expressServer.close(done);
-    });
-
-    it('using template', async () => {
-      expect.assertions(2);
-      const response = await axios.get('/template');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.data.login).toEqual('pleerock');
-    });
-
-    it('using override', async () => {
-      expect.assertions(2);
-      const response = await axios.get('/override');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.data.login).toEqual('pleerock');
-    });
-
-    it('using original', async () => {
-      expect.assertions(2);
-      const response = await axios.get('/original');
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-      expect(response.data.login).toEqual('pleerock');
-    });
+  it('redirects to the URL of @Redirect when the action returns nothing', async () => {
+    expect(await redirectOf('/original')).toEqual([302, '/users/pleerock']);
   });
 });

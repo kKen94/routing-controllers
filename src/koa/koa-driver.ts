@@ -1,22 +1,66 @@
-import { Action } from '../interfaces/action.interface';
-import { ActionMetadata } from '../metadata/action-metadata';
-import { BaseDriver } from '../driver/base-driver';
-import { MiddlewareMetadata } from '../metadata/middleware-metadata';
-import { ParamMetadata } from '../metadata/param-metadata';
-import { UseMetadata } from '../metadata/use-metadata';
-import { KoaMiddlewareInterface } from './interfaces/koa-middleware.interface';
-import { AuthorizationCheckerNotDefinedError } from '../error/authorization-checker-not-defined-error';
-import { AccessDeniedError } from '../error/access-denied-error';
-import { isPromiseLike } from '../utils/is-promise-like.util';
-import { getFromContainer } from '../container/container';
-import { RoleChecker } from '../interfaces/role-checker.interface';
-import { AuthorizationRequiredError } from '../error/authorization-required-error';
-import { HttpError, NotFoundError } from '../index';
+import { bodyParser } from '@koa/bodyparser';
+import Router from '@koa/router';
+import type { RouterContext, RouterInstance, RouterMiddleware } from '@koa/router';
+import Koa from 'koa';
+import type { Context, Middleware, Next } from 'koa';
+import { METHODS } from 'node:http';
+import type { IncomingMessage } from 'node:http';
+import type { Action } from '../interfaces/action.interface.js';
+import type { ActionMetadata } from '../metadata/action-metadata.js';
+import { BaseDriver } from '../driver/base-driver.js';
+import type { MiddlewareMetadata } from '../metadata/middleware-metadata.js';
+import type { ParamMetadata } from '../metadata/param-metadata.js';
+import type { UseMetadata } from '../metadata/use-metadata.js';
+import type { KoaMiddlewareInterface } from './interfaces/koa-middleware.interface.js';
+import type { KoaBodyParserOptions, KoaMulter, KoaServerOptions } from './interfaces/koa-server-options.interface.js';
+import { getFromContainer } from '../container/container.js';
+import type { ClassConstructor } from '../interfaces/class-constructor.type.js';
+import type { ActionType } from '../interfaces/action-type.type.js';
+import { redirectTarget } from '../utils/redirect.util.js';
+import { resultStatus } from '../utils/result-status.util.js';
+import { setActionHeaders, setResultBody } from './utils/result.util.js';
+import { jsonText, unmatchedRequestError, utf8ContentType } from './utils/error-response.util.js';
+import type { ErrorResponse } from '../interfaces/error-response.interface.js';
+import { uploadFields, uploadOptions } from '../utils/upload-options.util.js';
+import { parseCookieHeader } from '../utils/cookie.util.js';
+import { ownValue } from '../utils/own-value.util.js';
+import { hasUnreadBody } from '../utils/unread-body.util.js';
+import {
+  areDecodable,
+  prefixMatcher,
+  regExpParamNames,
+  regExpParams,
+  undecodableParamError,
+} from '../utils/route.util.js';
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const cookie = require('cookie');
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const templateUrl = require('template-url');
+/**
+ * A route method of a @koa/router router, such as `get` or `post`.
+ */
+type RouteMethod = (path: string | RegExp, ...middleware: RouterMiddleware[]) => unknown;
+
+/**
+ * @koa/multer as the driver calls it: with the merged `options` of the upload decorators of an action.
+ */
+type MulterCall = (options?: object) => ReturnType<KoaMulter>;
+
+/**
+ * The methods whose requests the body parser reads: all those of Node.js, such as REPORT, SEARCH or PROPFIND, which
+ * `@Method()` and `@All()` take. @koa/bodyparser reads only POST, PUT and PATCH by default; like Express, and like
+ * koa-bodyparser before it, the driver reads the body of any request to an action that uses it.
+ */
+const PARSED_METHODS: string[] = [...METHODS];
+
+/**
+ * The body types of a JSON action: a form, which any page can post to the server with the cookies of its user, is
+ * parsed only when the options of `@Body()` enable it, with `enableTypes: ['json', 'form']`.
+ */
+const JSON_ONLY: Parameters<typeof bodyParser>[0] = { enableTypes: ['json'] };
+
+/**
+ * The requests whose action has started, in any Koa driver of the process: when several routes match a request, as
+ * `@All('/users/me')` and `@Get('/users/:id')` do, only the first route handles it.
+ */
+const startedRequests = new WeakSet<IncomingMessage>();
 
 /**
  * Integration with koa framework.
@@ -26,13 +70,60 @@ export class KoaDriver extends BaseDriver {
   // Constructor
   // -------------------------------------------------------------------------
 
+  /**
+   * The koa application the routes are registered in.
+   */
+  koa: Koa;
+
+  /**
+   * The koa application, as the server factories return it.
+   */
+  declare app: Koa;
+
+  /**
+   * The router of the controller actions.
+   */
+  router: RouterInstance;
+
+  /**
+   * The CORS middleware of the server options.
+   */
+  cors?: Middleware;
+
+  /**
+   * @koa/multer, from the server options.
+   */
+  multer?: KoaMulter;
+
+  /**
+   * The options of @koa/bodyparser for every action, from the server options.
+   */
+  bodyParserOptions: KoaBodyParserOptions;
+
   constructor(
-    public koa?: any,
-    public router?: any
+    koa?: Koa,
+    router?: RouterInstance,
+    options: Pick<KoaServerOptions, 'cors' | 'multer' | 'bodyParser'> = {},
   ) {
     super();
-    this.loadKoa();
-    this.loadRouter();
+    // The modules the application passes are checked here, so that a JavaScript caller with the options of earlier
+    // versions, such as `cors: true`, gets the fix at startup.
+    if (options.cors !== undefined && typeof options.cors !== 'function') {
+      throw new TypeError(
+        "The cors option takes a middleware, such as cors() from @koa/cors: import cors from '@koa/cors', then " +
+          '{ cors: cors() } or { cors: cors(corsOptions) }.',
+      );
+    }
+    if (options.multer !== undefined && typeof options.multer !== 'function') {
+      throw new TypeError(
+        "The multer option takes @koa/multer itself: import multer from '@koa/multer', then { multer }.",
+      );
+    }
+    this.bodyParserOptions = checkedBodyParserOptions(options.bodyParser);
+    this.koa = koa ?? new Koa();
+    this.router = router ?? new Router();
+    this.cors = options.cors;
+    this.multer = options.multer;
     this.app = this.koa;
   }
 
@@ -43,288 +134,309 @@ export class KoaDriver extends BaseDriver {
   /**
    * Initializes the things driver needs before routes and middleware registration.
    */
-  initialize() {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const bodyParser = require('koa-bodyparser');
-    this.koa.use(bodyParser());
-    if (this.cors) {
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
-      const cors = require('@koa/cors');
-      if (this.cors === true) {
-        this.koa.use(cors());
-      } else {
-        this.koa.use(cors(this.cors));
-      }
-    }
+  initialize(): void {
+    if (this.cors) this.koa.use(this.cors);
   }
 
   /**
-   * Registers middleware that run before controller actions.
+   * Tells why Koa cannot give a value to a parameter, if it cannot.
+   */
+  override findParamProblem(param: ParamMetadata): string | undefined {
+    if ((param.type === 'file' || param.type === 'files') && this.multer === undefined) {
+      return (
+        'uploads need @koa/multer, which the server takes as an option: install multer and @koa/multer, ' +
+        "import multer from '@koa/multer', and pass { multer } to createKoaServer or useKoaServer."
+      );
+    }
+    return undefined;
+  }
+
+  /**
+   * Registers a global middleware. It runs for the requests under the route prefix, in every letter case that the
+   * router matches, as on Express. Its own failure, thrown or as a rejected promise, is answered once by the default
+   * error handler, as on Express; the failures of the middlewares and routes after it are theirs, and go on unchanged.
    */
   registerMiddleware(middleware: MiddlewareMetadata): void {
-    if ((middleware.instance as KoaMiddlewareInterface).use) {
-      this.koa.use(function (ctx: any, next: any) {
-        return (middleware.instance as KoaMiddlewareInterface).use(ctx, next);
-      });
-    }
+    const target = middleware.target as ClassConstructor<KoaMiddlewareInterface>;
+    if (typeof (target.prototype as Partial<KoaMiddlewareInterface>).use !== 'function') return;
+    const isUnderPrefix = prefixMatcher(this.routePrefix, this.router.opts.sensitive === true);
+    const handler: Middleware = async (context: Context, next: Next) => {
+      if (!isUnderPrefix(context.path)) return next() as Promise<unknown>;
+      let downstream: { error: unknown } | undefined;
+      const guardedNext: Next = () =>
+        next().catch((error: unknown) => {
+          downstream = { error };
+          throw error;
+        });
+      const action: Action = { request: context.request, response: context.response, context, next: guardedNext };
+      try {
+        return await getFromContainer(target, action).use(context, guardedNext);
+      } catch (error) {
+        // A failure that comes back through next belongs to a later step, which answered it or passed it on.
+        if (downstream !== undefined && downstream.error === error) throw error;
+        // A middleware that runs before the actions checks the request: a 4xx status on its errors describes it.
+        await this.handleError(middleware.type === 'before' ? this.markRequestError(error) : error, undefined, action);
+        return undefined;
+      }
+    };
+    // Named after the class, for the stacks and the debugging tools.
+    Object.defineProperty(handler, 'name', { value: target.name, writable: true });
+    this.koa.use(handler);
   }
 
   /**
-   * Registers action in the driver.
+   * Registers action in the driver, with its middlewares in this order: the route guard, the body parser, the
+   * authorization check, the uploads, the `@UseBefore()` middlewares, the action, and the `@UseAfter()` middlewares.
+   * A request that fails the authorization check therefore never reaches the middlewares of the action, nor its
+   * uploads.
    */
-  registerAction(actionMetadata: ActionMetadata, executeCallback: (options: Action) => any): void {
-    // middlewares required for this action
-    const defaultMiddlewares: any[] = [];
-
-    if (actionMetadata.isAuthorizedUsed) {
-      defaultMiddlewares.push((context: any, next: Function) => {
-        if (!this.authorizationChecker) throw new AuthorizationCheckerNotDefinedError();
-
-        const action: Action = { request: context.request, response: context.response, context, next };
-        try {
-          const checkResult =
-            actionMetadata.authorizedRoles instanceof Function
-              ? getFromContainer<RoleChecker>(actionMetadata.authorizedRoles, action).check(action)
-              : this.authorizationChecker(action, actionMetadata.authorizedRoles);
-
-          const handleError = (result: any) => {
-            if (!result) {
-              const error =
-                actionMetadata.authorizedRoles.length === 0
-                  ? new AuthorizationRequiredError(action)
-                  : new AccessDeniedError(action);
-              return this.handleError(error, actionMetadata, action);
-            } else {
-              return next();
-            }
-          };
-
-          if (isPromiseLike(checkResult)) {
-            return checkResult
-              .then(result => handleError(result))
-              .catch(error => this.handleError(error, actionMetadata, action));
-          } else {
-            return handleError(checkResult);
-          }
-        } catch (error) {
-          return this.handleError(error, actionMetadata, action);
-        }
-      });
-    }
-
-    if (actionMetadata.isFileUsed || actionMetadata.isFilesUsed) {
-      const multer = this.loadMulter();
-      actionMetadata.params
-        .filter(param => param.type === 'file')
-        .forEach(param => {
-          defaultMiddlewares.push(multer(param.extraOptions).single(param.name));
-        });
-      actionMetadata.params
-        .filter(param => param.type === 'files')
-        .forEach(param => {
-          defaultMiddlewares.push(multer(param.extraOptions).array(param.name));
-        });
-    }
-
-    // user used middlewares
-    const uses = actionMetadata.controllerMetadata.uses.concat(actionMetadata.uses);
-    const beforeMiddlewares = this.prepareMiddlewares(uses.filter(use => !use.afterAction));
-    const afterMiddlewares = this.prepareMiddlewares(uses.filter(use => use.afterAction));
-
-    // prepare route and route handler function
-    let route = ActionMetadata.appendBaseRoute(this.routePrefix, actionMetadata.fullRoute);
+  registerAction(actionMetadata: ActionMetadata, executeCallback: (options: Action) => Promise<unknown>): void {
+    let route = actionMetadata.fullRouteWithPrefix(this.routePrefix);
 
     // @koa/router is strict about trailing slashes, allow accessing routes without them
     if (typeof route === 'string' && route.length > 1 && route.endsWith('/')) {
-      route = route.substring(0, route.length - 1);
+      route = route.slice(0, -1);
     }
 
-    const routeHandler = (context: any, next: () => Promise<any>) => {
-      const options: Action = { request: context.request, response: context.response, context, next };
-      return executeCallback(options);
-    };
+    const middlewares: RouterMiddleware[] = [this.routeParams(route)];
+    if (actionMetadata.isBodyUsed) middlewares.push(this.bodyParser(actionMetadata));
+    if (actionMetadata.isAuthorizedUsed) middlewares.push(this.authorization(actionMetadata));
+    if (actionMetadata.isFileUsed || actionMetadata.isFilesUsed) middlewares.push(this.uploads(actionMetadata));
 
-    // This ensures that a request is only processed once. Multiple routes may match a request
-    // e.g. GET /users/me matches both @All(/users/me) and @Get(/users/:id)), only the first matching route should
-    // be called.
-    // The following middleware only starts an action processing if the request has not been processed before.
-    const routeGuard = (context: any, next: () => Promise<any>) => {
-      if (!context.request.routingControllersStarted) {
-        context.request.routingControllersStarted = true;
-        return next();
-      }
-    };
-
-    // finally register action in koa
-    this.router[actionMetadata.type.toLowerCase()](
-      ...[route, routeGuard, ...beforeMiddlewares, ...defaultMiddlewares, routeHandler, ...afterMiddlewares]
+    const uses = [...actionMetadata.controllerMetadata.uses, ...actionMetadata.uses];
+    middlewares.push(
+      ...this.prepareMiddlewares(
+        uses.filter(use => !use.afterAction),
+        actionMetadata,
+      ),
     );
+    middlewares.push((context: RouterContext, next: Next) => executeCallback(actionOf(context, next)));
+    middlewares.push(
+      ...this.prepareMiddlewares(
+        uses.filter(use => use.afterAction),
+        actionMetadata,
+      ),
+    );
+
+    this.routeMethod(actionMetadata.type).call(this.router, route, guardedRoute(middlewares));
   }
 
   /**
    * Registers all routes in the framework.
    */
-  registerRoutes() {
+  registerRoutes(): void {
     this.koa.use(this.router.routes());
     this.koa.use(this.router.allowedMethods());
   }
 
   /**
-   * Gets param from the request.
+   * Ends the requests that an action answered, after the global after middlewares: the routes and middlewares that
+   * the application registers after routing-controllers are for the other requests, as on Express.
    */
-  getParamFromRequest(actionOptions: Action, param: ParamMetadata): any {
-    const context = actionOptions.context;
-    const request: any = actionOptions.request;
+  override registerErrorHandler(): void {
+    const end: Middleware = (context: Context, next: Next) =>
+      startedRequests.has(context.req) ? Promise.resolve() : next();
+    Object.defineProperty(end, 'name', { value: 'routingControllersEnd', writable: true });
+    this.koa.use(end);
+  }
+
+  /**
+   * Whether the request has a body that nothing read.
+   */
+  override isBodyUnread(action: Action): boolean {
+    return hasUnreadBody((action.context as Context).req);
+  }
+
+  /**
+   * Gets param from the request. A named value is an own key of its object: a name such as `constructor` reads nothing
+   * from the prototype of a JSON body, of the state or of a session.
+   */
+  getParamFromRequest(actionOptions: Action, param: ParamMetadata): unknown {
+    const context = actionOptions.context as RouterContext;
+    const request = context.request;
     switch (param.type) {
       case 'body':
-        return request.body;
+        // A request without a body gives {}, as on Express, so that a validated body is never skipped.
+        return request.body ?? {};
 
       case 'body-param':
-        return request.body[param.name];
+        return ownValue(request.body, param.name);
 
       case 'param':
-        return context.params[param.name];
+        return ownValue(context.params, param.name);
 
       case 'params':
         return context.params;
 
       case 'session':
-        return context.session;
+        return (context as { session?: unknown }).session;
 
       case 'session-param':
-        return context.session[param.name];
+        return ownValue(sessionOf(context), param.name);
 
       case 'state':
-        if (param.name) return context.state[param.name];
-        return context.state;
+        // The name of @State() is optional: without it, the whole state.
+        if (param.name === undefined) return context.state;
+        return ownValue(context.state, param.name);
 
       case 'query':
-        return context.query[param.name];
+        return ownValue(context.query, param.name);
 
       case 'queries':
         return context.query;
 
       case 'file':
-        return actionOptions.context.request.file;
+        return (ownValue(uploadedFiles(request), param.name) as unknown[] | undefined)?.[0];
 
       case 'files':
-        return actionOptions.context.request.files;
+        return ownValue(uploadedFiles(request), param.name) ?? [];
 
       case 'header':
-        return context.headers[param.name.toLowerCase()];
+        return ownValue(context.headers, param.name?.toLowerCase());
 
       case 'headers':
         return request.headers;
 
       case 'cookie':
-        if (!context.headers.cookie) return;
-        const cookies = cookie.parse(context.headers.cookie);
-        return cookies[param.name];
+        if (context.headers.cookie === undefined) return undefined;
+        return ownValue(parseCookieHeader(context.headers.cookie), param.name);
 
       case 'cookies':
-        if (!request.headers.cookie) return {};
-        return cookie.parse(request.headers.cookie);
+        if (request.headers.cookie === undefined) return {};
+        return parseCookieHeader(request.headers.cookie);
+
+      default:
+        // The request, the response, the context and the values of custom decorators are read elsewhere.
+        return undefined;
     }
   }
 
   /**
-   * Handles result of successfully executed controller action.
+   * Handles result of successfully executed controller action. With the `responseValidation` option, a result that
+   * goes out as JSON is validated first.
    */
-  handleSuccess(result: any, action: ActionMetadata, options: Action): void {
-    // if the action returned the context or the response object itself, short-circuits
-    if (result && (result === options.response || result === options.context)) {
-      return options.next();
+  handleSuccess(result: unknown, action: ActionMetadata, options: Action): Promise<unknown> {
+    const context = options.context as Context;
+    const next = options.next as Next;
+
+    // The action answered by itself: it returned the context or the response, set the body and returned nothing, or
+    // wrote on the Node.js response. Nothing is left to set, and a NotFoundError for an undefined result would replace
+    // its answer.
+    if (
+      (result !== undefined && result !== null && (result === options.response || result === context)) ||
+      (result === undefined && context.body !== undefined && context.body !== null) ||
+      context.headerSent ||
+      context.respond === false
+    ) {
+      return next();
     }
 
-    // transform result if needed
-    result = this.transformResult(result, action, options);
+    const sent = this.transformResult(result, action, options);
+    const checking = this.checkResponse(sent, action);
+    if (checking !== undefined) return checking.then(() => this.setResult(sent, action, options));
+    return this.setResult(sent, action, options);
+  }
+
+  /**
+   * Sets the result of an action on the context, as `transformResult` gave it, with the status of `resultStatus` and
+   * the headers of the action, then lets the next steps run.
+   */
+  protected setResult(result: unknown, action: ActionMetadata, options: Action): Promise<unknown> {
+    const context = options.context as Context;
+    const next = options.next as Next;
+    const status = resultStatus(result, action, options);
+    let finish: () => Promise<unknown> = next;
 
     if (action.redirect) {
-      // if redirect is set then do it
-      if (typeof result === 'string') {
-        options.response.redirect(result);
-      } else if (result instanceof Object) {
-        options.response.redirect(templateUrl(action.redirect, result));
-      } else {
-        options.response.redirect(action.redirect);
-      }
+      context.redirect(redirectTarget(action.redirect, result));
     } else if (action.renderedTemplate) {
-      // if template is set then render it
-      const renderOptions = result && result instanceof Object ? result : {};
-      const ctxLocals = options.context.locals || {};
-      const oldNext = options.next;
-      options.next = () =>
-        options.context.render(action.renderedTemplate, { ...ctxLocals, ...renderOptions }).then(oldNext);
-    } else if (result === undefined) {
-      // throw NotFoundError on undefined response
-      if (action.undefinedResultCode instanceof Function) {
-        throw new (action.undefinedResultCode as any)(options);
-      } else if (!action.undefinedResultCode) {
-        throw new NotFoundError();
-      }
-    } else if (result === null) {
-      // send null response
-      if (action.nullResultCode instanceof Function) throw new (action.nullResultCode as any)(options);
-
-      options.response.body = null;
-    } else if (result instanceof Uint8Array) {
-      // check if it's binary data (typed array)
-      options.response.body = Buffer.from(result as any);
+      // A renderer such as @koa/ejs or koa-views gives the context its render().
+      const template = action.renderedTemplate;
+      const renderOptions: object = result instanceof Object ? result : {};
+      const view = context as Context & {
+        locals?: object;
+        render(template: string, locals: object): Promise<unknown>;
+      };
+      finish = () => view.render(template, { ...view.locals, ...renderOptions }).then(next);
     } else {
-      // send regular result
-      options.response.body = result;
+      setResultBody(context, result, action);
     }
 
-    // set http status code
-    if (result === undefined && action.undefinedResultCode) {
-      options.response.status = action.undefinedResultCode;
-    } else if (result === null && action.nullResultCode) {
-      options.response.status = action.nullResultCode;
-    } else if (action.successHttpCode) {
-      options.response.status = action.successHttpCode;
-    } else if (options.response.body === null) {
-      options.response.status = 204;
-    }
-
-    // apply http headers
-    Object.keys(action.headers).forEach(name => {
-      options.response.set(name, action.headers[name]);
-    });
-
-    return options.next();
+    // After the body, whose setter changes the status, and after redirect(), which sets a 302.
+    if (status !== undefined) context.status = status;
+    setActionHeaders(context, action);
+    return finish();
   }
 
   /**
-   * Handles result of failed executed controller action.
+   * Handles result of failed executed controller action. With the default error handler off, the error goes on to
+   * the middlewares of the application, as Koa errors do.
    */
-  handleError(error: any, action: ActionMetadata | undefined, options: Action) {
-    return new Promise<void>((resolve, reject) => {
-      if (this.isDefaultErrorHandlingEnabled) {
-        // apply http headers
-        if (action) {
-          Object.keys(action.headers).forEach(name => {
-            options.response.set(name, action.headers[name]);
-          });
-        }
+  handleError(failure: unknown, action: ActionMetadata | undefined, options: Action): Promise<void> {
+    const error = this.errorOf(failure);
+    // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the failure goes on to Koa as the application threw it.
+    if (!this.isDefaultErrorHandlingEnabled) return Promise.reject(error);
+    const context = options.context as Context;
+    // The response is already out: nothing can be added to it. The application hears of the error through
+    // onLateError.
+    if (context.headerSent || context.respond === false) {
+      this.reportLateError(error, options);
+      return Promise.resolve();
+    }
 
-        // send error content
-        if (action && action.isJsonTyped) {
-          options.response.body = this.processJsonError(error);
-        } else {
-          options.response.body = this.processTextError(error);
-        }
+    // The headers of the action describe its successful response, not an error: a Content-Type, a Location or a
+    // Cache-Control of the action would mislabel the error or let caches keep it.
+    if (action !== undefined) for (const name of Object.keys(action.headers)) context.remove(name);
+    this.writeError(this.errorResponse(error, action, options), action, context, options);
+    return Promise.resolve();
+  }
 
-        // set http status
-        if (error instanceof HttpError && error.httpCode) {
-          options.response.status = error.httpCode;
-        } else {
-          options.response.status = 500;
-        }
-
-        return resolve();
-      }
-      return reject(error);
+  /**
+   * Answers on Koa the errors that no action answers: an unmatched request, which Koa would answer with a 404 in
+   * text, and a method that its route does not take, a 405 or a 501 with the methods of the route in Allow from
+   * `allowedMethods()`, as the other errors of the server, with their problem details on a JSON server. Run first, it
+   * sees the response that all the other middlewares leave: one with that status and no body. `createKoaServer` uses
+   * it, and `useKoaServer` does not, since an application of your own may answer these requests itself. To use it
+   * there, create the driver: `const driver = new KoaDriver(app); driver.answerUnmatchedRequests();
+   * createExecutor(driver, options);`.
+   */
+  answerUnmatchedRequests(): void {
+    this.koa.use(async (context: Context, next: Next) => {
+      await next();
+      // A body that is null was set, as the empty body of a 404 of @OnUndefined(). A step that answers on the Node.js
+      // response itself, with `context.respond = false`, may write it later, while Koa's status is still its 404.
+      const answered = context.body !== undefined || context.respond === false || context.headerSent;
+      if (!this.isDefaultErrorHandlingEnabled || answered) return;
+      const error = unmatchedRequestError(context.status, context.response.get('Allow'));
+      if (error !== undefined) await this.handleError(error, undefined, actionOf(context, next));
     });
+  }
+
+  /**
+   * Writes an error response on the context. The type is set before the body: Koa infers HTML from a string body
+   * that starts with '<'. A JSON body is serialized here rather than by Koa, after the error handling: a body that JSON
+   * cannot write, such as one with a cycle, is answered with a generic 500 instead.
+   */
+  private writeError(
+    response: ErrorResponse,
+    action: ActionMetadata | undefined,
+    context: Context,
+    options: Action,
+  ): void {
+    const { contentType, json } = this.errorBodyFormat(response, action, options);
+    const body = json ? jsonText(response.body) : response.body;
+    if (body === undefined) {
+      this.writeError(this.serverErrorResponse(), action, context, options);
+      return;
+    }
+    for (const [name, value] of this.errorResponseHeaders(response)) context.set(name, value);
+    context.status = response.status;
+    // With nosniff, browsers never take an error that quotes the request for HTML.
+    context.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+    if (this.isNegotiatedError(action)) context.vary('Accept');
+    // In UTF-8, as Express writes it, and as Koa writes a string body.
+    context.set('Content-Type', utf8ContentType(contentType));
+    context.body = body;
   }
 
   // -------------------------------------------------------------------------
@@ -332,76 +444,211 @@ export class KoaDriver extends BaseDriver {
   // -------------------------------------------------------------------------
 
   /**
-   * Creates middlewares from the given "use"-s.
+   * Creates middlewares from the given "use"-s. The failure of a middleware, a class or a plain function, is answered
+   * once in the format of the action, as on Express; the failures of the steps after it are theirs, and go on
+   * unchanged.
    */
-  protected prepareMiddlewares(uses: UseMetadata[]) {
-    const middlewareFunctions: Function[] = [];
-    uses.forEach(use => {
-      if (use.middleware.prototype && use.middleware.prototype.use) {
-        // if this is function instance of MiddlewareInterface
-        middlewareFunctions.push(async (context: any, next: (err?: any) => Promise<any>) => {
-          try {
-            return await getFromContainer<KoaMiddlewareInterface>(use.middleware).use(context, next);
-          } catch (error) {
-            return await this.handleError(error, undefined, {
-              request: context.request,
-              response: context.response,
-              context,
-              next,
-            });
-          }
-        });
-      } else {
-        middlewareFunctions.push(use.middleware);
-      }
+  protected prepareMiddlewares(uses: UseMetadata[], actionMetadata: ActionMetadata): RouterMiddleware[] {
+    return uses.map(use => {
+      const prototype = use.middleware.prototype as Partial<KoaMiddlewareInterface> | undefined;
+      const target = use.middleware as ClassConstructor<KoaMiddlewareInterface>;
+      const run: RouterMiddleware =
+        typeof prototype?.use === 'function'
+          ? (context, next) => getFromContainer(target, actionOf(context, next)).use(context, next)
+          : (use.middleware as RouterMiddleware);
+      const middleware = async (context: RouterContext, next: Next): Promise<unknown> => {
+        let downstream: { error: unknown } | undefined;
+        const guardedNext: Next = () =>
+          next().catch((error: unknown) => {
+            downstream = { error };
+            throw error;
+          });
+        try {
+          return await run(context, guardedNext);
+        } catch (error) {
+          // A failure that comes back through next belongs to a later step, which answered it or passed it on.
+          if (downstream !== undefined && downstream.error === error) throw error;
+          // A middleware that runs before the action checks the request: a 4xx status on its errors describes it.
+          const failure = use.afterAction ? error : this.markRequestError(error);
+          await this.handleError(failure, actionMetadata, actionOf(context, guardedNext));
+          return undefined;
+        }
+      };
+      // Named after the class or function, for the stacks and the debugging tools.
+      Object.defineProperty(middleware, 'name', { value: use.middleware.name, writable: true });
+      return middleware;
     });
-    return middlewareFunctions;
   }
 
+  // -------------------------------------------------------------------------
+  // Private Methods
+  // -------------------------------------------------------------------------
+
   /**
-   * Dynamically loads koa module.
+   * Checks the parameters of the action's route, as the router of Express does: a parameter that is not valid
+   * percent-encoding, which @koa/router would keep as written, answers the request with a 400 before any step of the
+   * action runs, in the format of an error that no action answers. A regular expression route gets its parameters,
+   * which @koa/router 15 leaves empty for such routes: the captures, named as Express names them.
    */
-  protected loadKoa() {
-    if (require) {
-      if (!this.koa) {
-        try {
-          this.koa = new (require('koa'))();
-        } catch (e) {
-          throw new Error('koa package was not found installed. Try to install it: npm install koa@next --save');
-        }
+  private routeParams(route: string | RegExp): RouterMiddleware {
+    const names = route instanceof RegExp ? regExpParamNames(route) : undefined;
+    return async (context: RouterContext, next: Next) => {
+      // @koa/router sets the captures before the steps of every route that it matches, though its types make them
+      // optional.
+      const captures = context.captures ?? /* istanbul ignore next */ [];
+      if (!areDecodable(captures)) {
+        await this.handleError(this.markRequestError(undecodableParamError()), undefined, actionOf(context, next));
+        return;
       }
-    } else {
-      throw new Error('Cannot load koa. Try to install all required dependencies.');
-    }
+      if (names !== undefined) context.params = regExpParams(names, captures);
+      await next();
+    };
   }
 
   /**
-   * Dynamically loads @koa/router module.
+   * Parses the body of the action's requests, with the options of the server, then those of the body decorators of
+   * the action: JSON only for a JSON action, as on Express, unless its own options enable other types, and JSON and
+   * forms for the others, as @koa/bodyparser does by default. A body that cannot be parsed, or is too large, is
+   * answered as a 400 or a 413 in the format of the action.
    */
-  private loadRouter() {
-    if (require) {
-      if (!this.router) {
-        try {
-          this.router = new (require('@koa/router'))();
-        } catch (e) {
-          throw new Error(
-            '@koa/router package was not found installed. Try to install it: npm install @koa/router --save'
-          );
-        }
+  private bodyParser(actionMetadata: ActionMetadata): RouterMiddleware {
+    const parse = bodyParser({
+      parsedMethods: PARSED_METHODS,
+      ...this.bodyParserOptions,
+      ...(actionMetadata.isJsonTyped ? JSON_ONLY : undefined),
+      ...actionMetadata.bodyExtraOptions,
+    });
+    return async (context: RouterContext, next: Next) => {
+      try {
+        // Only the parsing is guarded here: the failures of the next steps are theirs.
+        await parse(context, () => Promise.resolve());
+      } catch (error) {
+        await this.handleError(this.requestBodyError(error), actionMetadata, actionOf(context, next));
+        return;
       }
-    } else {
-      throw new Error('Cannot load koa. Try to install all required dependencies.');
-    }
+      await next();
+    };
   }
 
   /**
-   * Dynamically loads @koa/multer module.
+   * Checks the authorization of the action's requests, before any middleware of the action runs.
    */
-  private loadMulter() {
-    try {
-      return require('@koa/multer');
-    } catch (e) {
-      throw new Error('@koa/multer package was not found installed. Try to install it: npm install @koa/multer --save');
-    }
+  private authorization(actionMetadata: ActionMetadata): RouterMiddleware {
+    return async (context: RouterContext, next: Next) => {
+      const action = actionOf(context, next);
+      try {
+        await this.authorize(actionMetadata, action);
+      } catch (error) {
+        await this.handleError(this.markRequestError(error), actionMetadata, action);
+        return;
+      }
+      await next();
+    };
   }
+
+  /**
+   * Receives the files of the action's requests with one @koa/multer middleware for all its upload parameters, so
+   * that each of them gets its field. The `options` of the upload decorators are merged, in the order of the
+   * parameters. An upload over a limit is answered as a 413, any other fault of the upload as a 400.
+   */
+  private uploads(actionMetadata: ActionMetadata): RouterMiddleware {
+    const multer = this.multer as MulterCall;
+    const params = actionMetadata.params.filter(param => param.type === 'file' || param.type === 'files');
+    const upload = multer(uploadOptions(params)).fields(uploadFields(params));
+    return async (context: RouterContext, next: Next) => {
+      try {
+        // Only the upload is guarded here: the failures of the next steps are theirs.
+        await upload(context, () => Promise.resolve());
+      } catch (error) {
+        await this.handleError(this.uploadError(error), actionMetadata, actionOf(context, next));
+        return;
+      }
+      await next();
+    };
+  }
+
+  /**
+   * The route method of the router for an action type.
+   */
+  private routeMethod(type: ActionType): RouteMethod {
+    const method: unknown = Reflect.get(this.router, type.toLowerCase());
+    if (!isRouteMethod(method)) throw new TypeError(`@koa/router has no route method for ${type} actions.`);
+    return method;
+  }
+}
+
+/**
+ * Whether a property of the router, read by the name of an action type, is a function, which the driver calls as the
+ * route method of that type.
+ */
+function isRouteMethod(value: unknown): value is RouteMethod {
+  return typeof value === 'function';
+}
+
+/**
+ * Runs the steps of an action as one middleware, so that an action starts once per request. A request that an earlier
+ * matching route started skips all the steps of this route, and goes on to what comes after the routes, such as the
+ * global after middlewares, as on Express. @koa/router chains the steps of every route that matches a request, so a
+ * guard among the steps could only stop the whole chain.
+ */
+function guardedRoute(steps: readonly RouterMiddleware[]): RouterMiddleware {
+  return (context: RouterContext, next: Next) => {
+    if (startedRequests.has(context.req)) return next() as Promise<unknown>;
+    startedRequests.add(context.req);
+    // As in koa-compose, which @koa/router runs the steps with: each step calls next once, and a step that throws
+    // gives a rejected promise.
+    let reached = -1;
+    const dispatch = (index: number): Promise<unknown> => {
+      if (index <= reached) return Promise.reject(new Error('next() called multiple times'));
+      reached = index;
+      const step = steps[index];
+      if (step === undefined) return next() as Promise<unknown>;
+      try {
+        return Promise.resolve(step(context, () => dispatch(index + 1)));
+      } catch (error) {
+        // The steps of the driver are async functions, which reject rather than throw: this keeps a step that would
+        // throw from bypassing the guards of the middlewares before it.
+        /* istanbul ignore next */
+        // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- a step may throw any value, which goes on as thrown, as in koa-compose.
+        return Promise.reject(error);
+      }
+    };
+    return dispatch(0);
+  };
+}
+
+function actionOf(context: Context, next: Next): Action {
+  return { request: context.request, response: context.response, context, next };
+}
+
+/**
+ * The session of a request, which a session middleware such as koa-session sets.
+ */
+function sessionOf(context: object): Record<string, unknown> {
+  const session = (context as { session?: Record<string, unknown> | null }).session;
+  if (session === undefined || session === null) {
+    throw new TypeError(
+      '@SessionParam() reads the session of the request, which no session middleware set: register one, such as ' +
+        'koa-session, before the routes.',
+    );
+  }
+  return session;
+}
+
+/**
+ * The files @koa/multer received, by field.
+ */
+function uploadedFiles(request: object): Record<string, unknown[] | undefined> | undefined {
+  return (request as { files?: Record<string, unknown[] | undefined> }).files;
+}
+
+/**
+ * The bodyParser option of the server, checked: the options of @koa/bodyparser, an object.
+ */
+function checkedBodyParserOptions(options: unknown): KoaBodyParserOptions {
+  if (options === undefined) return {};
+  if (typeof options !== 'object' || options === null || Array.isArray(options)) {
+    throw new TypeError("The bodyParser option takes the options of @koa/bodyparser, such as { jsonLimit: '2mb' }.");
+  }
+  return options;
 }

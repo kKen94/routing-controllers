@@ -1,15 +1,16 @@
-import { HttpError } from './http-error';
+import { nameErrorClass } from '../utils/error-class.util.js';
+import { HttpError } from './http-error.js';
+import type { HttpErrorOptions } from '../interfaces/http-error-options.interface.js';
 
 /**
- * Exception for 403 HTTP error.
+ * Exception for 403 HTTP error: the client may not do what it asks.
  */
 export class ForbiddenError extends HttpError {
-  name = 'ForbiddenError';
+  static {
+    nameErrorClass(this, 'ForbiddenError');
+  }
 
-  constructor(message?: string) {
-    super(403);
-    Object.setPrototypeOf(this, ForbiddenError.prototype);
-
-    if (message) this.message = message;
+  constructor(message?: string, options?: HttpErrorOptions) {
+    super(403, message, options);
   }
 }

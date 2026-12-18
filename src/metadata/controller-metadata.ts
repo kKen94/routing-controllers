@@ -1,11 +1,14 @@
-import { ActionMetadata } from './action-metadata';
-import { ControllerMetadataArgs } from '../interfaces/metadata-args/controller-metadata-args.interface';
-import { UseMetadata } from './use-metadata';
-import { getFromContainer } from '../container/container';
-import { ControllerOptions } from '../interfaces/decorator-options/controller-options.interface';
-import { ResponseHandlerMetadata } from './response-handler-metadata';
-import { InterceptorMetadata } from './interceptor-metadata';
-import { Action } from '../interfaces/action.interface';
+import type { ActionMetadata } from './action-metadata.js';
+import type { ControllerMetadataArgs } from '../interfaces/metadata-args/controller-metadata-args.interface.js';
+import type { UseMetadata } from './use-metadata.js';
+import { getFromContainer } from '../container/container.js';
+import type { ControllerOptions } from '../interfaces/decorator-options/controller-options.interface.js';
+import type { ResponseHandlerMetadata } from './response-handler-metadata.js';
+import type { InterceptorMetadata } from './interceptor-metadata.js';
+import type { Action } from '../interfaces/action.interface.js';
+import type { AnyClass, ClassConstructor } from '../interfaces/class-constructor.type.js';
+import type { OpenApiMetadataArgs } from '../interfaces/metadata-args/open-api-metadata-args.interface.js';
+import { rolesOf } from '../utils/roles.util.js';
 
 /**
  * Controller metadata.
@@ -18,17 +21,17 @@ export class ControllerMetadata {
   /**
    * Controller actions.
    */
-  actions: ActionMetadata[];
+  declare actions: ActionMetadata[];
 
   /**
    * Indicates object which is used by this controller.
    */
-  target: Function;
+  target: AnyClass;
 
   /**
    * Base route for all actions registered in this controller.
    */
-  route: string;
+  route?: string;
 
   /**
    * Controller type. Can be default or json-typed. Json-typed controllers operate with json requests and responses.
@@ -38,27 +41,33 @@ export class ControllerMetadata {
   /**
    * Options that apply to all controller actions.
    */
-  options: ControllerOptions;
+  options?: ControllerOptions;
 
   /**
    * Middleware "use"-s applied to a whole controller.
    */
-  uses: UseMetadata[];
+  declare uses: UseMetadata[];
 
   /**
    * Middleware "use"-s applied to a whole controller.
    */
-  interceptors: InterceptorMetadata[];
+  declare interceptors: InterceptorMetadata[];
+
+  /**
+   * The `@ResponseSchema()` and `@OpenAPI()` entries of the controller class, which apply to each of its actions and
+   * which `@kken94/routing-controllers/openapi` reads.
+   */
+  declare openApis: OpenApiMetadataArgs[];
 
   /**
    * Indicates if this action uses Authorized decorator.
    */
-  isAuthorizedUsed: boolean;
+  declare isAuthorizedUsed: boolean;
 
   /**
-   * Roles set by @Authorized decorator.
+   * Roles set by the `@Authorized()` decorator.
    */
-  authorizedRoles: any[];
+  declare authorizedRoles: string[];
 
   // -------------------------------------------------------------------------
   // Constructor
@@ -79,8 +88,8 @@ export class ControllerMetadata {
    * Gets instance of the controller.
    * @param action Details around the request session
    */
-  getInstance(action: Action): any {
-    return getFromContainer(this.target, action);
+  getInstance(action: Action): Record<string, unknown> {
+    return getFromContainer(this.target as ClassConstructor<Record<string, unknown>>, action);
   }
 
   // -------------------------------------------------------------------------
@@ -91,9 +100,9 @@ export class ControllerMetadata {
    * Builds everything controller metadata needs.
    * Controller metadata should be used only after its build.
    */
-  build(responseHandlers: ResponseHandlerMetadata[]) {
+  build(responseHandlers: ResponseHandlerMetadata[]): void {
     const authorizedHandler = responseHandlers.find(handler => handler.type === 'authorized' && !handler.method);
-    this.isAuthorizedUsed = !!authorizedHandler;
-    this.authorizedRoles = [].concat((authorizedHandler && authorizedHandler.value) || []);
+    this.isAuthorizedUsed = authorizedHandler !== undefined;
+    this.authorizedRoles = rolesOf(authorizedHandler);
   }
 }

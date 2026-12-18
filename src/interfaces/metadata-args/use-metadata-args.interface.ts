@@ -1,3 +1,5 @@
+import type { AnyClass } from '../class-constructor.type.js';
+
 /**
  * Metadata used to store registered middlewares.
  */
@@ -5,7 +7,7 @@ export interface UseMetadataArgs {
   /**
    * Object class of this "use".
    */
-  target: Function;
+  target: AnyClass;
 
   /**
    * Method to which this "use" is applied.
@@ -16,7 +18,7 @@ export interface UseMetadataArgs {
   /**
    * Middleware to be executed for this "use".
    */
-  middleware: Function;
+  middleware: AnyClass | ((...args: never) => unknown);
 
   /**
    * Indicates if middleware must be executed after routing action is executed.

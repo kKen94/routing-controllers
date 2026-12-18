@@ -1,491 +1,274 @@
-import { Server as HttpServer } from 'http';
-import HttpStatusCodes from 'http-status-codes';
-import { Container, Service } from 'typedi';
-import { Get } from '../../src/decorators/get.decorator';
-import { JsonController } from '../../src/decorators/json-controller.decorator';
-import { createExpressServer, getMetadataArgsStorage } from '../../src/index';
-import { useContainer } from '../../src/utils/container.util';
-import { axios } from '../utilities/axios';
-import DoneCallback = jest.DoneCallback;
+import {
+  Action,
+  AnyClass,
+  Get,
+  Interceptor,
+  InterceptorInterface,
+  IocContainer,
+  JsonController,
+  Middleware,
+  UseBefore,
+  useContainer,
+  UseInterceptor,
+} from '../../src/index';
+import { createExpressServer, ExpressMiddlewareInterface } from '../../src/express';
+import { Listening, listen } from '../utilities/listen';
+import { SERVER_ERROR } from '../utilities/problems';
 
-describe(``, () => {
-  let expressServer: HttpServer;
+// A service that only a container can give: the classes below receive it in their constructor, so that a class
+// created by the library itself, without arguments, fails visibly.
+class GreetingService {
+  greet(name: string): string {
+    return `hello ${name}`;
+  }
+}
 
-  describe('using typedi container should be possible', () => {
-    beforeEach((done: DoneCallback) => {
-      // reset metadata args storage
-      useContainer(Container);
-      getMetadataArgsStorage().reset();
+/**
+ * A container in the style of TypeDI: one instance per class, built with the services its constructor needs. It
+ * records the classes it is asked for, and the action they are asked for.
+ */
+class TestContainer implements IocContainer {
+  readonly requests: { cls: AnyClass; action: Action | undefined }[] = [];
+  private readonly instances = new Map<AnyClass, unknown>();
+  private readonly factories: Map<AnyClass, () => unknown>;
 
-      @Service()
-      class QuestionRepository {
-        findQuestions(): any[] {
-          return [
-            {
-              id: 1,
-              title: 'question #1',
-            },
-            {
-              id: 2,
-              title: 'question #2',
-            },
-          ];
-        }
-      }
+  constructor(factories: Map<AnyClass, () => unknown>) {
+    this.factories = factories;
+  }
 
-      @Service()
-      class PostRepository {
-        findPosts(): any[] {
-          return [
-            {
-              id: 1,
-              title: 'post #1',
-            },
-            {
-              id: 2,
-              title: 'post #2',
-            },
-          ];
-        }
-      }
+  get<T>(cls: new (...args: any[]) => T, action?: Action): T | undefined {
+    this.requests.push({ cls, action });
+    const factory = this.factories.get(cls);
+    if (factory === undefined) return undefined;
+    if (!this.instances.has(cls)) this.instances.set(cls, factory());
+    return this.instances.get(cls) as T;
+  }
+}
 
-      @Service()
-      @JsonController()
-      class TestContainerController {
-        private questionRepository: QuestionRepository = new QuestionRepository();
-        private postRepository: PostRepository = new PostRepository();
+describe('useContainer', () => {
+  let server: Listening | undefined;
 
-        @Get('/questions')
-        questions(): any[] {
-          return this.questionRepository.findQuestions();
-        }
-
-        @Get('/posts')
-        posts(): any[] {
-          return this.postRepository.findPosts();
-        }
-      }
-
-      expressServer = createExpressServer().listen(3001, done);
-    });
-
-    afterEach((done: DoneCallback) => {
-      useContainer(undefined);
-      expressServer.close(done);
-    });
-
-    it('typedi container', async () => {
-      expect.assertions(4);
-      let response;
-
-      try {
-        response = await axios.get('/questions');
-        expect(response.status).toEqual(HttpStatusCodes.OK);
-        expect(response.data).toEqual([
-          {
-            id: 1,
-            title: 'question #1',
-          },
-          {
-            id: 2,
-            title: 'question #2',
-          },
-        ]);
-
-        response = await axios.get('/posts');
-        expect(response.status).toEqual(HttpStatusCodes.OK);
-        expect(response.data).toEqual([
-          {
-            id: 1,
-            title: 'post #1',
-          },
-          {
-            id: 2,
-            title: 'post #2',
-          },
-        ]);
-      } catch (err) {
-        console.log(err);
-      }
-    });
+  afterEach(async () => {
+    useContainer(undefined);
+    await server?.close();
+    server = undefined;
   });
 
-  describe('using custom container should be possible', () => {
-    beforeEach((done: DoneCallback) => {
-      const fakeContainer = {
-        services: [] as any,
+  async function start(
+    controllers: AnyClass[],
+    options: { middlewares?: AnyClass[]; interceptors?: AnyClass[] } = {},
+  ): Promise<void> {
+    server = await listen(createExpressServer({ controllers, ...options }));
+  }
 
-        get(service: any): any {
-          if (!this.services[service.name]) {
-            this.services[service.name] = new service();
-          }
+  /**
+   * Sends a GET request to the server of the test.
+   */
+  function get(path: string, headers?: Record<string, string>): Promise<Response> {
+    if (server === undefined) throw new Error('The test starts its server first.');
+    return fetch(`${server.url}${path}`, { headers });
+  }
 
-          return this.services[service.name];
-        },
-      };
+  it('creates controllers, middlewares and interceptors through the container, with constructor injection', async () => {
+    const greeting = new GreetingService();
 
-      class QuestionRepository {
-        findQuestions(): any[] {
-          return [
-            {
-              id: 1,
-              title: 'question #1',
-            },
-            {
-              id: 2,
-              title: 'question #2',
-            },
-          ];
-        }
+    @Middleware({ type: 'before' })
+    class GlobalMiddleware implements ExpressMiddlewareInterface {
+      private readonly service: GreetingService;
+
+      constructor(service: GreetingService) {
+        this.service = service;
       }
 
-      class PostRepository {
-        findPosts(): any[] {
-          return [
-            {
-              id: 1,
-              title: 'post #1',
-            },
-            {
-              id: 2,
-              title: 'post #2',
-            },
-          ];
-        }
+      use(request: any, response: any, next: (error?: unknown) => void): void {
+        response.setHeader('x-global', this.service.greet('global'));
+        next();
+      }
+    }
+
+    class ActionMiddleware implements ExpressMiddlewareInterface {
+      private readonly service: GreetingService;
+
+      constructor(service: GreetingService) {
+        this.service = service;
       }
 
-      // reset metadata args storage
-      useContainer(fakeContainer);
-      getMetadataArgsStorage().reset();
+      use(request: any, response: any, next: (error?: unknown) => void): void {
+        response.setHeader('x-action', this.service.greet('action'));
+        next();
+      }
+    }
 
-      @JsonController()
-      class TestContainerController {
-        private questionRepository: QuestionRepository = new QuestionRepository();
-        private postRepository: PostRepository = new PostRepository();
+    @Interceptor()
+    class GlobalInterceptor implements InterceptorInterface {
+      private readonly service: GreetingService;
 
-        @Get('/questions')
-        questions(): any[] {
-          return this.questionRepository.findQuestions();
-        }
-
-        @Get('/posts')
-        posts(): any[] {
-          return this.postRepository.findPosts();
-        }
+      constructor(service: GreetingService) {
+        this.service = service;
       }
 
-      expressServer = createExpressServer().listen(3001, done);
+      intercept(action: Action, result: any): any {
+        return { ...result, global: this.service.greet('interceptor') };
+      }
+    }
+
+    class ActionInterceptor implements InterceptorInterface {
+      private readonly service: GreetingService;
+
+      constructor(service: GreetingService) {
+        this.service = service;
+      }
+
+      intercept(action: Action, result: any): any {
+        return { ...result, local: this.service.greet('local') };
+      }
+    }
+
+    @JsonController()
+    class GreetingController {
+      private readonly service: GreetingService;
+
+      constructor(service: GreetingService) {
+        this.service = service;
+      }
+
+      @Get('/greet')
+      @UseBefore(ActionMiddleware)
+      @UseInterceptor(ActionInterceptor)
+      greet(): { message: string } {
+        return { message: this.service.greet('controller') };
+      }
+    }
+
+    const container = new TestContainer(
+      new Map<AnyClass, () => unknown>([
+        [GreetingController, () => new GreetingController(greeting)],
+        [GlobalMiddleware, () => new GlobalMiddleware(greeting)],
+        [ActionMiddleware, () => new ActionMiddleware(greeting)],
+        [GlobalInterceptor, () => new GlobalInterceptor(greeting)],
+        [ActionInterceptor, () => new ActionInterceptor(greeting)],
+      ]),
+    );
+    useContainer(container);
+    await start([GreetingController], { middlewares: [GlobalMiddleware], interceptors: [GlobalInterceptor] });
+
+    const response = await get('/greet');
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      message: 'hello controller',
+      global: 'hello interceptor',
+      local: 'hello local',
     });
-
-    afterEach((done: DoneCallback) => {
-      useContainer(undefined);
-      expressServer.close(done);
-    });
-
-    it('custom container', async () => {
-      expect.assertions(4);
-      let response;
-
-      try {
-        response = await axios.get('/questions');
-        expect(response.status).toEqual(HttpStatusCodes.OK);
-        expect(response.data).toEqual([
-          {
-            id: 1,
-            title: 'question #1',
-          },
-          {
-            id: 2,
-            title: 'question #2',
-          },
-        ]);
-
-        response = await axios.get('/posts');
-        expect(response.status).toEqual(HttpStatusCodes.OK);
-        expect(response.data).toEqual([
-          {
-            id: 1,
-            title: 'post #1',
-          },
-          {
-            id: 2,
-            title: 'post #2',
-          },
-        ]);
-      } catch (err) {
-        console.log(err);
-      }
-    });
+    expect(response.headers.get('x-global')).toBe('hello global');
+    expect(response.headers.get('x-action')).toBe('hello action');
   });
 
-  describe('using custom container with fallback should be possible', () => {
-    beforeEach((done: DoneCallback) => {
-      const fakeContainer = {
-        services: [] as any,
+  it('asks the container for the controller with the action of each request, so that it can scope instances', async () => {
+    @JsonController()
+    class RequestController {
+      private readonly requestId: string;
 
-        get(service: any): any {
-          return this.services[service.name];
-        },
-      };
-
-      class QuestionRepository {
-        findQuestions(): any[] {
-          return [
-            {
-              id: 1,
-              title: 'question #1',
-            },
-            {
-              id: 2,
-              title: 'question #2',
-            },
-          ];
-        }
+      constructor(requestId: string) {
+        this.requestId = requestId;
       }
 
-      class PostRepository {
-        findPosts(): any[] {
-          return [
-            {
-              id: 1,
-              title: 'post #1',
-            },
-            {
-              id: 2,
-              title: 'post #2',
-            },
-          ];
-        }
+      @Get('/request-id')
+      requestIdOf(): { id: string } {
+        return { id: this.requestId };
       }
+    }
 
-      // reset metadata args storage
-      useContainer(fakeContainer, { fallback: true });
-      getMetadataArgsStorage().reset();
-
-      @JsonController()
-      class TestContainerController {
-        private questionRepository: QuestionRepository = new QuestionRepository();
-        private postRepository: PostRepository = new PostRepository();
-
-        @Get('/questions')
-        questions(): any[] {
-          return this.questionRepository.findQuestions();
-        }
-
-        @Get('/posts')
-        posts(): any[] {
-          return this.postRepository.findPosts();
-        }
-      }
-
-      @JsonController()
-      class SecondTestContainerController {
-        @Get('/photos')
-        photos(): any[] {
-          return [
-            {
-              id: 1,
-              title: 'photo #1',
-            },
-            {
-              id: 2,
-              title: 'photo #2',
-            },
-          ];
-        }
-      }
-
-      expressServer = createExpressServer().listen(3001, done);
+    const requests: (Action | undefined)[] = [];
+    useContainer({
+      get<T>(cls: new (...args: any[]) => T, action?: Action): T | undefined {
+        requests.push(action);
+        if ((cls as unknown) !== RequestController) return undefined;
+        const request = action?.request as { headers: Record<string, string | undefined> } | undefined;
+        return new RequestController(request?.headers['x-request-id'] ?? '') as unknown as T;
+      },
     });
+    await start([RequestController]);
 
-    afterEach((done: DoneCallback) => {
-      useContainer(undefined);
-      expressServer.close(done);
-    });
+    const first = await get('/request-id', { 'x-request-id': 'first' });
+    const second = await get('/request-id', { 'x-request-id': 'second' });
 
-    it('custom container with fallback', async () => {
-      expect.assertions(6);
-      let response;
-
-      try {
-        response = await axios.get('/questions');
-        expect(response.status).toEqual(HttpStatusCodes.OK);
-        expect(response.data).toEqual([
-          {
-            id: 1,
-            title: 'question #1',
-          },
-          {
-            id: 2,
-            title: 'question #2',
-          },
-        ]);
-
-        response = await axios.get('/posts');
-        expect(response.status).toEqual(HttpStatusCodes.OK);
-        expect(response.data).toEqual([
-          {
-            id: 1,
-            title: 'post #1',
-          },
-          {
-            id: 2,
-            title: 'post #2',
-          },
-        ]);
-
-        response = await axios.get('/photos');
-        expect(response.status).toEqual(HttpStatusCodes.OK);
-        expect(response.data).toEqual([
-          {
-            id: 1,
-            title: 'photo #1',
-          },
-          {
-            id: 2,
-            title: 'photo #2',
-          },
-        ]);
-      } catch (err) {
-        console.log(err);
-      }
-    });
+    expect(await first.json()).toEqual({ id: 'first' });
+    expect(await second.json()).toEqual({ id: 'second' });
+    expect(requests).toHaveLength(2);
+    const request = requests[1]?.request as { headers: Record<string, string | undefined> } | undefined;
+    expect(request?.headers['x-request-id']).toBe('second');
   });
 
-  describe('using custom container with fallback and fallback on throw error should be possible', () => {
-    beforeEach((done: DoneCallback) => {
-      const fakeContainer = {
-        services: [] as any,
+  it('creates the instance itself, once, when the container returns undefined or null', async () => {
+    let created = 0;
 
-        get(service: any): any {
-          if (!this.services[service.name]) throw new Error(`Provider was not found for ${service.name}`);
-
-          return this.services[service.name];
-        },
-      };
-
-      class QuestionRepository {
-        findQuestions(): any[] {
-          return [
-            {
-              id: 1,
-              title: 'question #1',
-            },
-            {
-              id: 2,
-              title: 'question #2',
-            },
-          ];
-        }
-      }
-      class PostRepository {
-        findPosts(): any[] {
-          return [
-            {
-              id: 1,
-              title: 'post #1',
-            },
-            {
-              id: 2,
-              title: 'post #2',
-            },
-          ];
-        }
+    @JsonController()
+    class PlainController {
+      constructor() {
+        created++;
       }
 
-      // reset metadata args storage
-      useContainer(fakeContainer, { fallback: true, fallbackOnErrors: true });
-      getMetadataArgsStorage().reset();
+      @Get('/plain')
+      plain(): { ok: boolean } {
+        return { ok: true };
+      }
+    }
 
-      @JsonController()
-      class TestContainerController {
-        private questionRepository: QuestionRepository = new QuestionRepository();
-        private postRepository: PostRepository = new PostRepository();
+    const answers: unknown[] = [undefined, null];
+    useContainer({ get: () => answers.shift() as undefined });
+    await start([PlainController]);
 
-        @Get('/questions')
-        questions(): any[] {
-          return this.questionRepository.findQuestions();
-        }
+    expect(await (await get('/plain')).json()).toEqual({ ok: true });
+    expect(await (await get('/plain')).json()).toEqual({ ok: true });
+    expect(created).toBe(1);
+  });
 
-        @Get('/posts')
-        posts(): any[] {
-          return this.postRepository.findPosts();
-        }
+  it('fails the request when the container throws, unless fallbackOnErrors is set', async () => {
+    @JsonController()
+    class ThrowingController {
+      @Get('/throwing')
+      throwing(): { ok: boolean } {
+        return { ok: true };
+      }
+    }
+
+    const throwing: IocContainer = {
+      get() {
+        throw new Error('not a provider');
+      },
+    };
+    useContainer(throwing);
+    await start([ThrowingController]);
+
+    const failure = await get('/throwing');
+    expect(failure.status).toBe(500);
+    expect(await failure.json()).toEqual(SERVER_ERROR);
+
+    useContainer(throwing, { fallbackOnErrors: true });
+    expect(await (await get('/throwing')).json()).toEqual({ ok: true });
+  });
+
+  it('goes back to its own instances after useContainer(undefined)', async () => {
+    @JsonController()
+    class ResetController {
+      private readonly label: string;
+
+      constructor(label: string = 'own') {
+        this.label = label;
       }
 
-      @JsonController()
-      class SecondTestContainerController {
-        @Get('/photos')
-        photos(): any[] {
-          return [
-            {
-              id: 1,
-              title: 'photo #1',
-            },
-            {
-              id: 2,
-              title: 'photo #2',
-            },
-          ];
-        }
+      @Get('/reset')
+      reset(): { label: string } {
+        return { label: this.label };
       }
+    }
 
-      // fakeContainer.services['TestContainerController'] = new TestContainerController(questionRepository, postRepository);
-      expressServer = createExpressServer().listen(3001, done);
-    });
+    useContainer({ get: <T>() => new ResetController('container') as unknown as T });
+    await start([ResetController]);
+    expect(await (await get('/reset')).json()).toEqual({ label: 'container' });
 
-    afterEach((done: DoneCallback) => {
-      useContainer(undefined);
-      expressServer.close(done);
-    });
-
-    it('custom container with fallback and fallback on throw error', async () => {
-      expect.assertions(6);
-      let response;
-
-      try {
-        response = await axios.get('/questions');
-        expect(response.status).toEqual(HttpStatusCodes.OK);
-        expect(response.data).toEqual([
-          {
-            id: 1,
-            title: 'question #1',
-          },
-          {
-            id: 2,
-            title: 'question #2',
-          },
-        ]);
-
-        response = await axios.get('/posts');
-        expect(response.status).toEqual(HttpStatusCodes.OK);
-        expect(response.data).toEqual([
-          {
-            id: 1,
-            title: 'post #1',
-          },
-          {
-            id: 2,
-            title: 'post #2',
-          },
-        ]);
-
-        response = await axios.get('/photos');
-        expect(response.status).toEqual(HttpStatusCodes.OK);
-        expect(response.data).toEqual([
-          {
-            id: 1,
-            title: 'photo #1',
-          },
-          {
-            id: 2,
-            title: 'photo #2',
-          },
-        ]);
-      } catch (err) {
-        // Handle Error Here
-        console.error(err);
-      }
-    });
+    useContainer(undefined);
+    expect(await (await get('/reset')).json()).toEqual({ label: 'own' });
   });
 });

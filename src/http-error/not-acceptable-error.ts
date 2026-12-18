@@ -1,15 +1,16 @@
-import { HttpError } from './http-error';
+import { nameErrorClass } from '../utils/error-class.util.js';
+import { HttpError } from './http-error.js';
+import type { HttpErrorOptions } from '../interfaces/http-error-options.interface.js';
 
 /**
- * Exception for 406 HTTP error.
+ * Exception for 406 HTTP error: no response matches what the request accepts.
  */
 export class NotAcceptableError extends HttpError {
-  name = 'NotAcceptableError';
+  static {
+    nameErrorClass(this, 'NotAcceptableError');
+  }
 
-  constructor(message?: string) {
-    super(406);
-    Object.setPrototypeOf(this, NotAcceptableError.prototype);
-
-    if (message) this.message = message;
+  constructor(message?: string, options?: HttpErrorOptions) {
+    super(406, message, options);
   }
 }

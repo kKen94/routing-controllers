@@ -1,4 +1,5 @@
-import { UseMetadataArgs } from '../interfaces/metadata-args/use-metadata-args.interface';
+import type { AnyClass } from '../interfaces/class-constructor.type.js';
+import type { UseMetadataArgs } from '../interfaces/metadata-args/use-metadata-args.interface.js';
 
 /**
  * "Use middleware" metadata.
@@ -11,17 +12,17 @@ export class UseMetadata {
   /**
    * Object class of the middleware class.
    */
-  target: Function;
+  target: AnyClass;
 
   /**
    * Method used by this "use".
    */
-  method: string;
+  method?: string;
 
   /**
    * Middleware to be executed by this "use".
    */
-  middleware: Function;
+  middleware: AnyClass | ((...args: never) => unknown);
 
   /**
    * Indicates if middleware must be executed after routing action is executed.

@@ -1,206 +1,168 @@
-import express from 'express';
-import { Server as HttpServer } from 'http';
-import HttpStatusCodes from 'http-status-codes';
+import type { NextFunction, Request, Response } from 'express';
+import { BodyParam } from '../../src/decorators/body-param.decorator';
 import { Get } from '../../src/decorators/get.decorator';
-import { Post } from '../../src/decorators/post.decorator';
 import { JsonController } from '../../src/decorators/json-controller.decorator';
 import { Middleware } from '../../src/decorators/middleware.decorator';
+import { Post } from '../../src/decorators/post.decorator';
 import { UseAfter } from '../../src/decorators/use-after.decorator';
-import { BodyParam } from '../../src/decorators/body-param.decorator';
-import { ExpressErrorMiddlewareInterface } from '../../src/express/interfaces/express-error-middleware.interface';
+import type { ExpressErrorMiddlewareInterface } from '../../src/express/interfaces/express-error-middleware.interface';
 import { HttpError } from '../../src/http-error/http-error';
 import { NotFoundError } from '../../src/http-error/not-found-error';
 import { UnprocessableEntityError } from '../../src/http-error/unprocessable-entity-error';
-import { createExpressServer, getMetadataArgsStorage } from '../../src/index';
-import { axios } from '../utilities/axios';
-import DoneCallback = jest.DoneCallback;
+import { createExpressServer } from '../../src/express';
+import { serve } from '../utilities/listen';
+import { jsonRequest } from '../utilities/requests';
 
-describe(``, () => {
-  let expressServer: HttpServer;
+describe('express error handling', () => {
+  let errorHandlerCalled: boolean | undefined;
+  let errorHandledSpecifically: boolean | undefined;
 
-  describe('express error handling', () => {
-    let errorHandlerCalled: boolean;
-    let errorHandledSpecifically: boolean;
+  @Middleware({ type: 'after' })
+  class AllErrorsHandler implements ExpressErrorMiddlewareInterface {
+    error(error: HttpError, request: Request, response: Response, next: NextFunction): void {
+      errorHandlerCalled = true;
+      // ERROR HANDLED GLOBALLY
+      next(error);
+    }
+  }
 
-    beforeEach(() => {
-      errorHandlerCalled = undefined;
-      errorHandledSpecifically = undefined;
-    });
+  class SpecificErrorHandler implements ExpressErrorMiddlewareInterface {
+    error(error: HttpError, request: Request, response: Response, next: NextFunction): void {
+      errorHandledSpecifically = true;
+      // ERROR HANDLED SPECIFICALLY
+      next(error);
+    }
+  }
 
-    beforeAll((done: DoneCallback) => {
-      getMetadataArgsStorage().reset();
+  class SoftErrorHandler implements ExpressErrorMiddlewareInterface {
+    error(error: HttpError, request: Request, response: Response): void {
+      // The error is answered here, before the default error handler: nothing goes on to the other handlers.
+      response.status(200).json({ files: [] });
+    }
+  }
 
-      @Middleware({ type: 'after' })
-      class AllErrorsHandler implements ExpressErrorMiddlewareInterface {
-        error(error: HttpError, request: express.Request, response: express.Response, next: express.NextFunction): any {
-          errorHandlerCalled = true;
-          // ERROR HANDLED GLOBALLY
-          next(error);
-        }
-      }
+  class ToJsonError extends HttpError {
+    public publicData: string;
+    public secretData: string;
 
-      class SpecificErrorHandler implements ExpressErrorMiddlewareInterface {
-        error(error: HttpError, request: express.Request, response: express.Response, next: express.NextFunction): any {
-          errorHandledSpecifically = true;
-          // ERROR HANDLED SPECIFICALLY
-          next(error);
-        }
-      }
+    constructor(httpCode: number, publicMsg?: string, privateMsg?: string) {
+      super(httpCode);
+      // The pattern of earlier versions, which user code may still have: it keeps working.
+      Object.setPrototypeOf(this, ToJsonError.prototype);
+      this.publicData = publicMsg || 'public';
+      this.secretData = privateMsg || 'secret';
+    }
 
-      class SoftErrorHandler implements ExpressErrorMiddlewareInterface {
-        error(error: HttpError, request: express.Request, response: express.Response, next: express.NextFunction): any {
-          // ERROR WAS IGNORED
-          next();
-        }
-      }
+    toJSON(): unknown {
+      return {
+        status: this.httpCode,
+        publicData: `${this.publicData} (${this.httpCode})`,
+      };
+    }
+  }
 
-      class ToJsonError extends HttpError {
-        public publicData: string;
-        public secretData: string;
+  @JsonController()
+  class ExpressErrorHandlerController {
+    @Get('/blogs')
+    blogs(): unknown {
+      return {
+        id: 1,
+        title: 'About me',
+      };
+    }
 
-        constructor(httpCode: number, publicMsg?: string, privateMsg?: string) {
-          super(httpCode);
-          Object.setPrototypeOf(this, ToJsonError.prototype);
-          this.publicData = publicMsg || 'public';
-          this.secretData = privateMsg || 'secret';
-        }
+    @Get('/posts')
+    posts(): never {
+      throw new Error('System error, cannot retrieve posts');
+    }
 
-        toJSON(): any {
-          return {
-            status: this.httpCode,
-            publicData: `${this.publicData} (${this.httpCode})`,
-          };
-        }
-      }
+    @Get('/videos')
+    videos(): never {
+      throw new NotFoundError('Videos were not found.');
+    }
 
-      @JsonController()
-      class ExpressErrorHandlerController {
-        @Get('/blogs')
-        blogs(): any {
-          return {
-            id: 1,
-            title: 'About me',
-          };
-        }
+    @Get('/questions')
+    @UseAfter(SpecificErrorHandler)
+    questions(): never {
+      throw new Error('Something is wrong... Cannot load questions');
+    }
 
-        @Get('/posts')
-        posts(): never {
-          throw new Error('System error, cannot retrieve posts');
-        }
+    @Get('/files')
+    @UseAfter(SoftErrorHandler)
+    files(): never {
+      throw new Error('Something is wrong... Cannot load files');
+    }
 
-        @Get('/videos')
-        videos(): never {
-          throw new NotFoundError('Videos were not found.');
-        }
+    @Get('/photos')
+    photos(): string {
+      return '1234';
+    }
 
-        @Get('/questions')
-        @UseAfter(SpecificErrorHandler)
-        questions(): never {
-          throw new Error('Something is wrong... Cannot load questions');
-        }
+    @Get('/stories')
+    stories(): never {
+      throw new ToJsonError(503, 'sorry, try it again later', 'impatient user');
+    }
 
-        @Get('/files')
-        @UseAfter(SoftErrorHandler)
-        files(): never {
-          throw new Error('Something is wrong... Cannot load files');
-        }
+    @Post('/videos')
+    createVideo(@BodyParam('meta') meta: string): never {
+      throw new UnprocessableEntityError(`Meta is an array of strings, not ${typeof meta}.`);
+    }
+  }
 
-        @Get('/photos')
-        photos(): string {
-          return '1234';
-        }
+  const server = serve(() =>
+    createExpressServer({ controllers: [ExpressErrorHandlerController], middlewares: [AllErrorsHandler] }),
+  );
 
-        @Get('/stories')
-        stories(): never {
-          throw new ToJsonError(503, 'sorry, try it again later', 'impatient user');
-        }
+  beforeEach(() => {
+    errorHandlerCalled = undefined;
+    errorHandledSpecifically = undefined;
+  });
 
-        @Post('/videos')
-        createVideo(@BodyParam('meta') meta: string): never {
-          throw new UnprocessableEntityError('Meta is an array of strings.');
-        }
-      }
+  it('should not call global error handler middleware if there was no errors', async () => {
+    const response = await fetch(`${server.url}/blogs`);
+    expect(errorHandlerCalled).toBeUndefined();
+    expect(response.status).toBe(200);
+  });
 
-      expressServer = createExpressServer().listen(3001, done);
-    });
+  it('should call global error handler middleware', async () => {
+    const response = await fetch(`${server.url}/posts`);
+    expect(errorHandlerCalled).toBe(true);
+    expect(errorHandledSpecifically).toBeUndefined();
+    expect(response.status).toBe(500);
+  });
 
-    afterAll((done: DoneCallback) => {
-      expressServer.close(done);
-    });
+  it('should call global error handler middleware for an HttpError', async () => {
+    const response = await fetch(`${server.url}/videos`);
+    expect(errorHandlerCalled).toBe(true);
+    expect(errorHandledSpecifically).toBeUndefined();
+    expect(response.status).toBe(404);
+  });
 
-    it('should not call global error handler middleware if there was no errors', async () => {
-      expect.assertions(2);
-      const response = await axios.get('/blogs');
-      expect(errorHandlerCalled).toBeFalsy();
-      expect(response.status).toEqual(HttpStatusCodes.OK);
-    });
+  it('should call error handler middleware if used', async () => {
+    const response = await fetch(`${server.url}/questions`);
+    expect(errorHandlerCalled).toBe(true);
+    expect(errorHandledSpecifically).toBe(true);
+    expect(response.status).toBe(500);
+  });
 
-    it('should call global error handler middleware', async () => {
-      expect.assertions(3);
-      try {
-        await axios.get('/posts');
-      } catch (error) {
-        expect(errorHandlerCalled).toBeTruthy();
-        expect(errorHandledSpecifically).toBeFalsy();
-        expect(error.response.status).toEqual(HttpStatusCodes.INTERNAL_SERVER_ERROR);
-      }
-    });
+  it('lets an error middleware of the action answer the error, before the default error handler', async () => {
+    const response = await fetch(`${server.url}/files`);
+    expect(errorHandlerCalled).toBeUndefined();
+    expect(errorHandledSpecifically).toBeUndefined();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ files: [] });
+  });
 
-    it('should call global error handler middleware', async () => {
-      expect.assertions(3);
-      try {
-        await axios.get('/videos');
-      } catch (error) {
-        expect(errorHandlerCalled).toBeTruthy();
-        expect(errorHandledSpecifically).toBeFalsy();
-        expect(error.response.status).toEqual(HttpStatusCodes.NOT_FOUND);
-      }
-    });
+  it('should process JsonErrors by their toJSON method if it exists', async () => {
+    const response = await fetch(`${server.url}/stories`);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ status: 503, publicData: 'sorry, try it again later (503)' });
+  });
 
-    it('should call error handler middleware if used', async () => {
-      expect.assertions(3);
-      try {
-        await axios.get('/questions');
-      } catch (error) {
-        expect(errorHandlerCalled).toBeTruthy();
-        expect(errorHandledSpecifically).toBeTruthy();
-        expect(error.response.status).toEqual(HttpStatusCodes.INTERNAL_SERVER_ERROR);
-      }
-    });
-
-    it('should not execute next middleware if soft error handled specifically and stopped error bubbling', async () => {
-      expect.assertions(3);
-      try {
-        await axios.get('/files');
-      } catch (error) {
-        expect(errorHandlerCalled).toBeFalsy();
-        expect(errorHandledSpecifically).toBeFalsy();
-        expect(error.response.status).toEqual(HttpStatusCodes.INTERNAL_SERVER_ERROR);
-      }
-    });
-
-    it('should process JsonErrors by their toJSON method if it exists', async () => {
-      expect.assertions(4);
-      try {
-        await axios.get('/stories');
-      } catch (error) {
-        expect(error.response.status).toEqual(HttpStatusCodes.SERVICE_UNAVAILABLE);
-        expect(error.response.data.status).toEqual(HttpStatusCodes.SERVICE_UNAVAILABLE);
-        expect(error.response.data.publicData).toEqual('sorry, try it again later (503)');
-        expect(error.response.data.secretData).toBeUndefined();
-      }
-    });
-
-    it('should call global error handler middleware for validation params', async () => {
-      expect.assertions(3);
-
-      try {
-        await axios.post('/videos', { meta: 'new' });
-      } catch (error) {
-        expect(errorHandlerCalled).toBeTruthy();
-        expect(error.response.status).toEqual(HttpStatusCodes.UNPROCESSABLE_ENTITY);
-        expect(error.response.data.message).toEqual('Meta is an array of strings.');
-      }
-    });
+  it('should call global error handler middleware for validation params', async () => {
+    const response = await fetch(`${server.url}/videos`, jsonRequest({ meta: 'new' }));
+    expect(errorHandlerCalled).toBe(true);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toHaveProperty('detail', 'Meta is an array of strings, not string.');
   });
 });

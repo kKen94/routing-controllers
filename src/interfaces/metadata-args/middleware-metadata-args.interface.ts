@@ -1,3 +1,5 @@
+import type { AnyClass } from '../class-constructor.type.js';
+
 /**
  * Metadata used to store registered middlewares.
  */
@@ -5,7 +7,7 @@ export interface MiddlewareMetadataArgs {
   /**
    * Object class of the middleware class.
    */
-  target: Function;
+  target: AnyClass;
 
   /**
    * Indicates if this middleware is global, thous applied to all routes.

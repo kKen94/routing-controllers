@@ -3,6 +3,11 @@ tabWidth: 2
 useTabs: false
 semi: true
 singleQuote: true
-trailingComma: es5
+trailingComma: all
 bracketSpacing: true
 arrowParens: avoid
+overrides:
+  # Prose wraps at the print width, so that a changed sentence shows as a changed line in a diff.
+  - files: '*.md'
+    options:
+      proseWrap: always
