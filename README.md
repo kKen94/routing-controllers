@@ -1612,7 +1612,7 @@ them.
 ### Standard Schema
 
 A parameter can be validated by any [Standard Schema](https://standardschema.dev) validator, such as those of zod,
-valibot or ArkType, instead of a class:
+valibot or ArkType, instead of a class (the declarations of zod 4 need TypeScript 5.4 or later):
 
 ```typescript
 import { Body, JsonController, Post } from '@kken94/routing-controllers';
@@ -2393,10 +2393,10 @@ README, compiled against the build.
 CI runs the same checks and, besides them, the dependency audit, the tests on Node.js 22.12.0 and on the newest 22, 24
 and 26, the type checks and the tests with the lowest version of each peer dependency, whose audit fails on any advisory
 of moderate severity or more, and a clean install of the packed package that checks the README examples and every entry
-with TypeScript 5.2.2, 6.0 and 7, and loads it and creates a server with each driver on Node.js 22.12.0, Bun and Deno,
-and actionlint and zizmor on `.github/workflows`. `npm run test:mutation` runs the mutation tests of Stryker, which CI
-also runs once a month; they only report. The git hooks, the release steps and what each check expects are in
-[CONTRIBUTING.md](CONTRIBUTING.md).
+with TypeScript 5.2.2 (all but the zod example), 6.0 and 7, and loads it and creates a server with each driver on
+Node.js 22.12.0, Bun and Deno, and actionlint and zizmor on `.github/workflows`. `npm run test:mutation` runs the
+mutation tests of Stryker, which CI also runs once a month; they only report. The git hooks, the release steps and what
+each check expects are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 The tests in `test/functional` start real servers on free ports, most of them on both drivers; `test/unit` holds the
 tests of single modules, `test/openapi` those of the OpenAPI entry, and `test/types` the checks of the public types. The

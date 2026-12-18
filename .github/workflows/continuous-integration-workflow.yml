@@ -160,7 +160,8 @@ jobs:
   floors:
     # Installs the packed package in an empty project, as an application does, with its peer dependencies, and checks
     # the oldest versions the README supports, TypeScript 5.2 and Node.js 22.12.0, next to the newest releases of
-    # TypeScript 6.0 and 7.
+    # TypeScript 6.0 and 7. With TypeScript 5.2 it leaves out the README examples of the libraries whose declarations
+    # need a newer one, such as zod 4 (tsconfig.floor.json).
     name: Clean install and floors
     runs-on: ubuntu-26.04
     timeout-minutes: 10
@@ -182,7 +183,9 @@ jobs:
           for typescript in typescript@5.2.2 typescript@6.0 typescript@7; do
             npm install --no-save --ignore-scripts --no-audit --no-fund "$typescript"
             npx --no -- tsc --version
-            npx --no -- tsc -p tsconfig.experimental.json
+            config=tsconfig.experimental.json
+            if [ "$typescript" = typescript@5.2.2 ]; then config=tsconfig.floor.json; fi
+            npx --no -- tsc -p "$config"
           done
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

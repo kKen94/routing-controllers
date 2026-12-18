@@ -493,8 +493,8 @@ A misconfiguration that 0.x found per request, or never, stops the server when i
   in a random order and in a time zone behind UTC, use `fetch`, and cover both drivers where the scenario allows. CI
   runs them on Node.js 22.12.0 and on the newest 22, 24 and 26, in UTC, and with the lowest versions of the peer
   dependencies. CI also installs the packed package in an empty project, compiles the README examples against it with
-  TypeScript 5.2, 6.0 and 7, and loads every entry and creates a server with each driver on Node.js 22.12.0, Bun and
-  Deno.
+  TypeScript 5.2 (all but the zod example, whose declarations need TypeScript 5.4), 6.0 and 7, and loads every entry and
+  creates a server with each driver on Node.js 22.12.0, Bun and Deno.
 - Commits run secretlint, Prettier and ESLint on the staged files, and commitlint on the message. CI also audits the
   production dependencies, their licenses and the lowest versions of the peer dependencies, checks the TSDoc comments
   with TypeDoc and the unused code with Knip, keeps the tarball within a size budget, and lints the GitHub Actions files
