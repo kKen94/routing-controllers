@@ -1,11 +1,11 @@
 import express from 'express';
 import { Server as HttpServer } from 'http';
 import HttpStatusCodes from 'http-status-codes';
-import { Get } from '../../src/decorator/Get';
-import { JsonController } from '../../src/decorator/JsonController';
-import { Middleware } from '../../src/decorator/Middleware';
-import { ExpressErrorMiddlewareInterface } from '../../src/driver/express/ExpressErrorMiddlewareInterface';
-import { NotFoundError } from '../../src/http-error/NotFoundError';
+import { Get } from '../../src/decorators/get.decorator';
+import { JsonController } from '../../src/decorators/json-controller.decorator';
+import { Middleware } from '../../src/decorators/middleware.decorator';
+import { ExpressErrorMiddlewareInterface } from '../../src/express/interfaces/express-error-middleware.interface';
+import { NotFoundError } from '../../src/http-error/not-found-error';
 import { createExpressServer, getMetadataArgsStorage, HttpError } from '../../src/index';
 import { axios } from '../utilities/axios';
 import DoneCallback = jest.DoneCallback;

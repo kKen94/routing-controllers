@@ -1,11 +1,11 @@
 import { Expose } from 'class-transformer';
 import { defaultMetadataStorage } from 'class-transformer/cjs/storage';
-import { Get } from '../../src/decorator/Get';
-import { JsonController } from '../../src/decorator/JsonController';
-import { QueryParam } from '../../src/decorator/QueryParam';
-import { ResponseClassTransformOptions } from '../../src/decorator/ResponseClassTransformOptions';
+import { Get } from '../../src/decorators/get.decorator';
+import { JsonController } from '../../src/decorators/json-controller.decorator';
+import { QueryParam } from '../../src/decorators/query-param.decorator';
+import { ResponseClassTransformOptions } from '../../src/decorators/response-class-transform-options.decorator';
 import { createExpressServer, getMetadataArgsStorage } from '../../src/index';
-import { RoutingControllersOptions } from '../../src/RoutingControllersOptions';
+import { RoutingControllersOptions } from '../../src/interfaces/routing-controllers-options.interface';
 import { axios } from '../utilities/axios';
 
 describe('', () => {

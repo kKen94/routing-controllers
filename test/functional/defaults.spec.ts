@@ -1,9 +1,9 @@
 import { Server as HttpServer } from 'http';
 import HttpStatusCodes from 'http-status-codes';
-import { Controller } from '../../src/decorator/Controller';
-import { Get } from '../../src/decorator/Get';
-import { OnUndefined } from '../../src/decorator/OnUndefined';
-import { QueryParam } from '../../src/decorator/QueryParam';
+import { Controller } from '../../src/decorators/controller.decorator';
+import { Get } from '../../src/decorators/get.decorator';
+import { OnUndefined } from '../../src/decorators/on-undefined.decorator';
+import { QueryParam } from '../../src/decorators/query-param.decorator';
 import { createExpressServer, getMetadataArgsStorage } from '../../src/index';
 import { axios } from '../utilities/axios';
 import DoneCallback = jest.DoneCallback;

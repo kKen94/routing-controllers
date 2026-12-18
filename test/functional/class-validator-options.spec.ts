@@ -4,9 +4,9 @@ import { Length } from 'class-validator';
 import { Server as HttpServer } from 'http';
 import HttpStatusCodes from 'http-status-codes';
 import qs from 'qs';
-import { Get } from '../../src/decorator/Get';
-import { JsonController } from '../../src/decorator/JsonController';
-import { QueryParam } from '../../src/decorator/QueryParam';
+import { Get } from '../../src/decorators/get.decorator';
+import { JsonController } from '../../src/decorators/json-controller.decorator';
+import { QueryParam } from '../../src/decorators/query-param.decorator';
 import {
   createExpressServer,
   getMetadataArgsStorage,

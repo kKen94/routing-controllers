@@ -1,5 +1,5 @@
-import { HttpError } from '../../src/http-error/HttpError';
-import { BadRequestError } from '../../src/http-error/BadRequestError';
+import { HttpError } from '../../src/http-error/http-error';
+import { BadRequestError } from '../../src/http-error/bad-request-error';
 
 describe('HttpError', () => {
   it('should be instance of HttpError and Error', () => {

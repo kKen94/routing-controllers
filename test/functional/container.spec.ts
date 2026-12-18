@@ -1,10 +1,10 @@
 import { Server as HttpServer } from 'http';
 import HttpStatusCodes from 'http-status-codes';
 import { Container, Service } from 'typedi';
-import { Get } from '../../src/decorator/Get';
-import { JsonController } from '../../src/decorator/JsonController';
+import { Get } from '../../src/decorators/get.decorator';
+import { JsonController } from '../../src/decorators/json-controller.decorator';
 import { createExpressServer, getMetadataArgsStorage } from '../../src/index';
-import { useContainer } from '../../src/util/container';
+import { useContainer } from '../../src/utils/container.util';
 import { axios } from '../utilities/axios';
 import DoneCallback = jest.DoneCallback;
 

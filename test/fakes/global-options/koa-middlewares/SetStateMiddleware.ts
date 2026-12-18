@@ -1,4 +1,4 @@
-import { ExpressMiddlewareInterface } from '../../../../src/driver/express/ExpressMiddlewareInterface';
+import { ExpressMiddlewareInterface } from '../../../../src/express/interfaces/express-middleware.interface';
 import { User } from '../User';
 
 export class SetStateMiddleware implements ExpressMiddlewareInterface {

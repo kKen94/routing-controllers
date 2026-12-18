@@ -1,12 +1,12 @@
 import HttpStatusCodes from 'http-status-codes';
-import { Delete } from '../../src/decorator/Delete';
-import { Get } from '../../src/decorator/Get';
-import { Head } from '../../src/decorator/Head';
-import { JsonController } from '../../src/decorator/JsonController';
-import { Method } from '../../src/decorator/Method';
-import { Patch } from '../../src/decorator/Patch';
-import { Post } from '../../src/decorator/Post';
-import { Put } from '../../src/decorator/Put';
+import { Delete } from '../../src/decorators/delete.decorator';
+import { Get } from '../../src/decorators/get.decorator';
+import { Head } from '../../src/decorators/head.decorator';
+import { JsonController } from '../../src/decorators/json-controller.decorator';
+import { Method } from '../../src/decorators/method.decorator';
+import { Patch } from '../../src/decorators/patch.decorator';
+import { Post } from '../../src/decorators/post.decorator';
+import { Put } from '../../src/decorators/put.decorator';
 import { createExpressServer, getMetadataArgsStorage } from '../../src/index';
 import { axios } from '../utilities/axios';
 

@@ -1,4 +1,4 @@
-import { MetadataBuilder } from '../../src/metadata-builder/MetadataBuilder';
+import { MetadataBuilder } from '../../src/metadata-builder/metadata-builder';
 import { Controller, getMetadataArgsStorage, Post } from '../../src';
 
 const expect = require('chakram').expect;

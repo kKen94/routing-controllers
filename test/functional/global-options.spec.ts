@@ -1,8 +1,8 @@
 import { Server as HttpServer } from 'http';
 import HttpStatusCodes from 'http-status-codes';
-import { Body } from '../../src/decorator/Body';
-import { JsonController } from '../../src/decorator/JsonController';
-import { Post } from '../../src/decorator/Post';
+import { Body } from '../../src/decorators/body.decorator';
+import { JsonController } from '../../src/decorators/json-controller.decorator';
+import { Post } from '../../src/decorators/post.decorator';
 import { createExpressServer, getMetadataArgsStorage } from '../../src/index';
 import { axios } from '../utilities/axios';
 import DoneCallback = jest.DoneCallback;

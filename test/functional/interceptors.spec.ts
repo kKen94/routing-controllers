@@ -1,12 +1,12 @@
 import { Server as HttpServer } from 'http';
 import HttpStatusCodes from 'http-status-codes';
-import { Action } from '../../src/Action';
-import { Controller } from '../../src/decorator/Controller';
-import { Get } from '../../src/decorator/Get';
-import { Interceptor } from '../../src/decorator/Interceptor';
-import { UseInterceptor } from '../../src/decorator/UseInterceptor';
+import { Action } from '../../src/interfaces/action.interface';
+import { Controller } from '../../src/decorators/controller.decorator';
+import { Get } from '../../src/decorators/get.decorator';
+import { Interceptor } from '../../src/decorators/interceptor.decorator';
+import { UseInterceptor } from '../../src/decorators/use-interceptor.decorator';
 import { createExpressServer, getMetadataArgsStorage } from '../../src/index';
-import { InterceptorInterface } from '../../src/InterceptorInterface';
+import { InterceptorInterface } from '../../src/interfaces/interceptor.interface';
 import { axios } from '../utilities/axios';
 import DoneCallback = jest.DoneCallback;
 

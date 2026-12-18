@@ -1,10 +1,10 @@
 import express from 'express';
 import { Server as HttpServer } from 'http';
 import HttpStatusCodes from 'http-status-codes';
-import { Controller } from '../../src/decorator/Controller';
-import { Get } from '../../src/decorator/Get';
-import { Middleware } from '../../src/decorator/Middleware';
-import { ExpressMiddlewareInterface } from '../../src/driver/express/ExpressMiddlewareInterface';
+import { Controller } from '../../src/decorators/controller.decorator';
+import { Get } from '../../src/decorators/get.decorator';
+import { Middleware } from '../../src/decorators/middleware.decorator';
+import { ExpressMiddlewareInterface } from '../../src/express/interfaces/express-middleware.interface';
 import { createExpressServer, getMetadataArgsStorage } from '../../src/index';
 import { axios } from '../utilities/axios';
 import DoneCallback = jest.DoneCallback;
