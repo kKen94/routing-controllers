@@ -1,49 +1,266 @@
 name: CI
-on: [push, pull_request]
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+  schedule:
+    # Every Monday, so that a new advisory against a dependency or a peer floor, or a new release of Node.js or
+    # TypeScript that breaks the package, fails a job even in a week without changes. GitHub turns a schedule off after
+    # 60 days without activity in the repository.
+    - cron: '23 4 * * 1'
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   checks:
     name: Linters
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-node@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 'lts/*'
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
       - run: npm ci --ignore-scripts
       - run: npm run prettier:check
       - run: npm run lint:check
-  tests:
-    name: Tests
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        node-version: ['lts/*', 'current']
-      fail-fast: false
+      - run: npm run lint:secrets
+      - run: npm run knip
+      - run: npm run check:actions
+      - run: npm run check:changelog
+      - run: npm run typecheck
+      - run: npm run docs
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v3
-      - name: Setting up Node.js (v${{ matrix.node-version }}.x)
-        uses: actions/setup-node@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: ${{ matrix.node-version }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts
+      # A high or critical advisory against a package that npm installs together with this one fails the job.
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm audit signatures
+      - run: npm run check:licenses
+      # The advisories against the development tools are listed without failing the job: they reach no user.
+      - name: npm audit (all dependencies, report only)
+        run: npm audit || true
+  tests:
+    name: Tests (Node.js ${{ matrix.node }})
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # 22.12.0 is the oldest version that package.json supports, tested as it is. The majors take their newest
+        # release on purpose (check-latest), so that a Node.js release that breaks the library shows at once.
+        node: ['22.12.0', '22', '24', '26']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # npm installs with the Node.js of .nvmrc: devEngines makes it refuse Node.js 22.12.0.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          check-latest: ${{ matrix.node != '22.12.0' }}
+      # node --run runs the script of package.json without npm, the same way on every version.
+      - run: node --run test:ci
+  tests-utc:
+    # jest.config.js runs the tests in America/St_Johns unless TZ says otherwise: this job runs them in UTC, the zone
+    # of most servers.
+    name: Tests in UTC
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
       - run: npm ci --ignore-scripts
       - run: npm run test:ci
-      - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v3
-        if: ${{ matrix.node-version == 'current' }}
-        with:
-          file: ./coverage/clover.xml
-          token: ${{ secrets.CODECOV_TOKEN }}
-          commit: ${{ github.sha }}
-          branch: ${{ github.ref }}
+        env:
+          TZ: UTC
   build:
     name: Build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-node@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 'lts/*'
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
       - run: npm ci --ignore-scripts
-      - run: npm run build:es2015
-      - run: npm run build:cjs
-      - run: npm run build:types
+      - run: npm run build
+      - run: npm run check:package
+  peer-floors:
+    # The lowest versions that the peer ranges of package.json admit, which scripts/peer-floors.mjs reads: the package is
+    # type-checked and tested with them, and they are audited, so that each floor stays at a release without a known
+    # advisory.
+    name: Peer floors
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts
+      # The list goes through a file, so that a failure of the script fails the step, and the loop reads it in any
+      # version of bash.
+      - name: Install the peer floors
+        run: | # zizmor: ignore[adhoc-packages] the lowest versions of the peer ranges, installed on purpose
+          node scripts/peer-floors.mjs > "$RUNNER_TEMP/peer-floors.txt"
+          floors=()
+          while IFS= read -r floor; do floors+=("$floor"); done < "$RUNNER_TEMP/peer-floors.txt"
+          npm install --no-save --ignore-scripts --no-audit --no-fund "${floors[@]}"
+      - run: npm run typecheck
+      - run: npm run test:ci
+      # A project that depends on exactly the floors: an advisory of moderate severity or more against one of them, or
+      # against what it installs, fails the job.
+      - name: Audit the peer floors
+        run: | # zizmor: ignore[adhoc-packages] the lowest versions of the peer ranges, resolved on purpose
+          floors=()
+          while IFS= read -r floor; do floors+=("$floor"); done < "$RUNNER_TEMP/peer-floors.txt"
+          project="$RUNNER_TEMP/peer-floors"
+          mkdir -p "$project"
+          echo '{ "name": "peer-floors", "private": true }' > "$project/package.json"
+          npm install --prefix "$project" --package-lock-only --save-exact --ignore-scripts --no-audit --no-fund \
+            "${floors[@]}"
+          npm audit --prefix "$project" --audit-level=moderate
+  floors:
+    # Installs the packed package in an empty project, as an application does, with its peer dependencies, and checks
+    # the oldest versions the README supports, TypeScript 5.2 and Node.js 22.12.0, next to the newest releases of
+    # TypeScript 6.0 and 7.
+    name: Clean install and floors
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: node scripts/create-consumer.mjs "$RUNNER_TEMP/consumer"
+      - name: Type-check the README examples and every entry with TypeScript 5.2.2, 6.0 and 7
+        working-directory: ${{ runner.temp }}/consumer
+        run: | # zizmor: ignore[adhoc-packages] the supported versions of TypeScript, installed on purpose
+          for typescript in typescript@5.2.2 typescript@6.0 typescript@7; do
+            npm install --no-save --ignore-scripts --no-audit --no-fund "$typescript"
+            npx --no -- tsc --version
+            npx --no -- tsc -p tsconfig.experimental.json
+          done
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.12.0
+      - name: Import and require every entry on Node.js 22.12.0
+        working-directory: ${{ runner.temp }}/consumer
+        run: |
+          node smoke.mjs
+          node smoke.cjs
+  runtimes:
+    # Bun and Deno install npm packages too: this job loads the package on both, and creates a server with each driver.
+    name: Bun and Deno
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: node scripts/create-consumer.mjs "$RUNNER_TEMP/consumer"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+          no-cache: true
+      - name: Import and require every entry on Bun
+        working-directory: ${{ runner.temp }}/consumer
+        run: |
+          bun smoke.mjs
+          bun smoke.cjs
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: 2.9.9
+      # Express and Koa read NODE_ENV, and their debug module DEBUG, when an application is created.
+      - name: Import and require every entry on Deno
+        working-directory: ${{ runner.temp }}/consumer
+        run: |
+          deno run --allow-read --allow-env smoke.mjs
+          deno run --allow-read --allow-env smoke.cjs
+  actions-lint:
+    name: GitHub Actions lint
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      ACTIONLINT_VERSION: 1.7.12
+      ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+      ZIZMOR_VERSION: 1.33.1
+      ZIZMOR_SHA256: 3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The release archives of the two tools, at the versions above, checked against their SHA-256 before use.
+      - name: Install actionlint and zizmor
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/actionlint.tar.gz" \
+            "https://github.com/rhysd/actionlint/releases/download/v$ACTIONLINT_VERSION/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP/bin" actionlint
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/zizmor.tar.gz" \
+            "https://github.com/zizmorcore/zizmor/releases/download/v$ZIZMOR_VERSION/zizmor-x86_64-unknown-linux-gnu.tar.gz"
+          echo "$ZIZMOR_SHA256  $RUNNER_TEMP/zizmor.tar.gz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/zizmor.tar.gz" -C "$RUNNER_TEMP/bin" zizmor
+      # actionlint also runs shellcheck, which the runner image has, on every run block.
+      - name: actionlint
+        run: |
+          "$RUNNER_TEMP/bin/actionlint"
+      - name: zizmor
+        env:
+          # Online audits: impostor commits, known vulnerable actions and version comments that do not match.
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          "$RUNNER_TEMP/bin/zizmor" --format=github .
