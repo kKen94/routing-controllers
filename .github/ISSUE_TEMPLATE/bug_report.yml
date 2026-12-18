@@ -1,0 +1,55 @@
+name: Bug report
+description: Something does not work as the documentation says.
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please search the [open and closed issues](https://github.com/kKen94/routing-controllers/issues?q=is%3Aissue) first.
+        Report security vulnerabilities privately, as described in [SECURITY.md](https://github.com/kKen94/routing-controllers/blob/develop/SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: '@kken94/routing-controllers version'
+      description: The installed version, from `npm ls @kken94/routing-controllers` or your lockfile.
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: dropdown
+    id: driver
+    attributes:
+      label: Driver
+      options:
+        - Express
+        - Koa
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Node.js version, the framework and its modules with their versions, TypeScript version or the compiler that builds your code (such as tsx or swc), and the `target` and `module` of your tsconfig.
+      placeholder: Node.js 24.11.0, express 5.1.0, multer 2.5.0, TypeScript 6.0.3, target ES2022, module nodenext
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: The smallest code that shows the problem, with the controllers, the server options and the request sent, such as a curl command. A link to a repository also works.
+      render: ts
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happens instead, with the status and body of the response, or the full error message and stack trace if the server fails to start.
+    validations:
+      required: true

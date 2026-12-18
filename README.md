@@ -1,1604 +1,2414 @@
 # routing-controllers
 
-![Build Status](https://github.com/typestack/routing-controllers/workflows/CI/badge.svg)
-[![codecov](https://codecov.io/gh/typestack/routing-controllers/branch/develop/graph/badge.svg)](https://codecov.io/gh/typestack/routing-controllers)
-[![npm version](https://badge.fury.io/js/routing-controllers.svg)](https://badge.fury.io/js/routing-controllers)
-[![Dependency Status](https://david-dm.org/typestack/routing-controllers.svg)](https://david-dm.org/typestack/routing-controllers)
+[![CI](https://github.com/kKen94/routing-controllers/actions/workflows/continuous-integration-workflow.yml/badge.svg)](https://github.com/kKen94/routing-controllers/actions/workflows/continuous-integration-workflow.yml)
+[![npm version](https://img.shields.io/npm/v/@kken94/routing-controllers)](https://www.npmjs.com/package/@kken94/routing-controllers)
 
-English | [中文](./docs/lang/chinese/README.md)
+Write the routes of an Express or Koa application as classes, with decorators on their methods and parameters. The
+parameters arrive converted and validated, and what the methods return becomes the response.
 
-Allows to create controller classes with methods as actions that handle requests.
-You can use routing-controllers with [express.js][1] or [koa.js][2].
+> This is a maintained fork of [typestack/routing-controllers](https://github.com/typestack/routing-controllers), from
+> its release 0.11.3. Version 1.0.0 brings it to current TypeScript and Node.js: Express 5 and Koa 3, ESM and CommonJS
+> builds, a request pipeline where each error has one owner, validation that no setting skips silently, and OpenAPI 3.1
+> generation, folded in from [routing-controllers-openapi](https://github.com/epiphone/routing-controllers-openapi). See
+> the [changelog](https://github.com/kKen94/routing-controllers/blob/main/CHANGELOG.md) for the changes, and the
+> [migration guide](https://github.com/kKen94/routing-controllers/blob/main/MIGRATION.md) for the steps from 0.11.
+>
+> It is published on npm as [`@kken94/routing-controllers`](https://www.npmjs.com/package/@kken94/routing-controllers).
+> The original work is by the
+> [TypeStack contributors](https://github.com/typestack/routing-controllers/graphs/contributors), and the OpenAPI
+> generation by Aleksi Pekkala and the contributors of routing-controllers-openapi.
 
-# Table of Contents
+## Table of contents
 
+- [What is routing-controllers](#what-is-routing-controllers)
 - [Installation](#installation)
-- [Example of usage](#example-of-usage)
-- [More examples](#more-examples)
-  - [Working with json](#working-with-json)
-  - [Return promises](#return-promises)
-  - [Using Request and Response objects](#using-request-and-response-objects)
-  - [Pre-configure express/koa](#pre-configure-expresskoa)
-  - [Load all controllers from the given directory](#load-all-controllers-from-the-given-directory)
-  - [Prefix all controllers routes](#prefix-all-controllers-routes)
-  - [Prefix controller with base route](#prefix-controller-with-base-route)
-  - [Inject routing parameters](#inject-routing-parameters)
-  - [Inject query parameters](#inject-query-parameters)
-  - [Inject request body](#inject-request-body)
-  - [Inject request body parameters](#inject-request-body-parameters)
-  - [Inject request header parameters](#inject-request-header-parameters)
-  - [Inject cookie parameters](#inject-cookie-parameters)
-  - [Inject session object](#inject-session-object)
-  - [Inject state object](#inject-state-object)
-  - [Inject uploaded file](#inject-uploaded-file)
-  - [Make parameter required](#make-parameter-required)
-  - [Convert parameters to objects](#convert-parameters-to-objects)
-  - [Set custom ContentType](#set-custom-contenttype)
-  - [Set Location](#set-location)
-  - [Set Redirect](#set-redirect)
-  - [Set custom HTTP code](#set-custom-http-code)
-  - [Controlling empty responses](#controlling-empty-responses)
-  - [Set custom headers](#set-custom-headers)
-  - [Render templates](#render-templates)
-  - [Throw HTTP errors](#throw-http-errors)
-  - [Enable CORS](#enable-cors)
-  - [Default settings](#default-settings)
-  - [Selectively disabling request/response transform](#selectively-disable-requestresponse-transforming)
-- [Using middlewares](#using-middlewares)
-  - [Use exist middleware](#use-exist-middleware)
-  - [Creating your own express middleware](#creating-your-own-express-middleware)
-  - [Creating your own koa middleware](#creating-your-own-koa-middleware)
+  - [Requirements](#requirements)
+  - [Decorators and reflect-metadata](#decorators-and-reflect-metadata)
+  - [Compilers and runtimes](#compilers-and-runtimes)
+  - [Entry points](#entry-points)
+- [Creating a server](#creating-a-server)
+  - [Express](#express)
+  - [Koa](#koa)
+  - [Options](#options)
+  - [CORS](#cors)
+  - [In production](#in-production)
+- [Controllers](#controllers)
+  - [Routes](#routes)
+  - [Route order and the prefix](#route-order-and-the-prefix)
+  - [The request and the response](#the-request-and-the-response)
+- [Parameters](#parameters)
+  - [Types and conversion](#types-and-conversion)
+  - [The type option](#the-type-option)
+  - [Required parameters](#required-parameters)
+  - [Query strings](#query-strings)
+  - [Request bodies](#request-bodies)
+  - [Uploads](#uploads)
+  - [Sessions and state](#sessions-and-state)
+- [Responses](#responses)
+  - [Status codes](#status-codes)
+  - [Headers, redirects and templates](#headers-redirects-and-templates)
+  - [Streams and binary data](#streams-and-binary-data)
+- [Middlewares](#middlewares)
   - [Global middlewares](#global-middlewares)
-  - [Error handlers](#error-handlers)
-  - [Loading middlewares and controllers from directories](#loading-middlewares-and-controllers-from-directories)
-- [Using interceptors](#using-interceptors)
-  - [Interceptor function](#interceptor-function)
-  - [Interceptor classes](#interceptor-classes)
-  - [Global interceptors](#global-interceptors)
-- [Creating instances of classes from action params](#creating-instances-of-classes-from-action-params)
-- [Controller inheritance](#controller-inheritance)
-- [Auto validating action params](#auto-validating-action-params)
-- [Using authorization features](#using-authorization-features)
-  - [@Authorized decorator](#authorized-decorator)
-  - [@CurrentUser decorator](#currentuser-decorator)
-- [Using DI container](#using-di-container)
+  - [Middlewares of controllers and actions](#middlewares-of-controllers-and-actions)
+  - [The order of a request](#the-order-of-a-request)
+- [Interceptors](#interceptors)
+- [Errors](#errors)
+  - [HTTP errors](#http-errors)
+  - [Error responses](#error-responses)
+  - [Errors that no action answers](#errors-that-no-action-answers)
+  - [Development mode](#development-mode)
+  - [Shaping error responses](#shaping-error-responses)
+  - [Errors after the response started](#errors-after-the-response-started)
+  - [Error middlewares](#error-middlewares)
+  - [Startup errors](#startup-errors)
+- [Validation](#validation)
+  - [Validation errors](#validation-errors)
+  - [What validation never skips](#what-validation-never-skips)
+  - [Standard Schema](#standard-schema)
+  - [Validating responses](#validating-responses)
+- [Transforming parameters and results](#transforming-parameters-and-results)
+- [Authorization](#authorization)
+  - [The current user](#the-current-user)
+- [Inheritance](#inheritance)
+- [Using a service container](#using-a-service-container)
 - [Custom parameter decorators](#custom-parameter-decorators)
-- [Decorators Reference](#decorators-reference)
-  - [Controller Decorators](#controller-decorators)
-  - [Controller Method Decorators](#controller-method-decorators)
-  - [Method Parameter Decorators](#method-parameter-decorators)
-  - [Middleware And Interceptor Decorators](#middleware-and-interceptor-decorators)
-  - [Other Decorators](#other-decorators)
-- [Samples](#samples)
+- [OpenAPI](#openapi)
+  - [OpenAPI options](#openapi-options)
+  - [Merge rules](#merge-rules)
+  - [Response schemas](#response-schemas)
+  - [Converting to OpenAPI 3.0](#converting-to-openapi-30)
+  - [OpenAPI limits](#openapi-limits)
+- [Differences between the drivers](#differences-between-the-drivers)
+- [Extension points](#extension-points)
+  - [The action of a request](#the-action-of-a-request)
+  - [Drivers](#drivers)
+  - [Metadata](#metadata)
+- [Decorators reference](#decorators-reference)
+- [Development](#development)
 - [Release notes](#release-notes)
+
+## What is routing-controllers
+
+A controller is a class whose methods answer requests. Decorators give each method its route, and each parameter its
+value from the request:
+
+```typescript
+import 'reflect-metadata';
+import { IsEmail, Length } from '@kken94/class-validator';
+import { Body, Get, HttpCode, JsonController, NotFoundError, Param, Post } from '@kken94/routing-controllers';
+import { createExpressServer } from '@kken94/routing-controllers/express';
+
+class NewUser {
+  @Length(1, 50)
+  name!: string;
+
+  @IsEmail()
+  email!: string;
+}
+
+interface User {
+  id: number;
+  name: string;
+  email: string;
+}
+
+@JsonController('/users')
+class UserController {
+  private readonly users = new Map<number, User>();
+
+  @Get('/:id')
+  getOne(@Param('id') id: number): User {
+    const user = this.users.get(id);
+    if (user === undefined) throw new NotFoundError('There is no such user.');
+    return user;
+  }
+
+  @Post('/')
+  @HttpCode(201)
+  create(@Body() input: NewUser): User {
+    const user = { id: this.users.size + 1, name: input.name, email: input.email };
+    this.users.set(user.id, user);
+    return user;
+  }
+}
+
+createExpressServer({ controllers: [UserController] }).listen(3000);
+```
+
+`GET /users/1` converts `1` to a number and answers with the user as JSON. `POST /users` builds a `NewUser` from the
+body and validates it with `@kken94/class-validator`, so the action only ever sees a valid one. A body with
+`"email": "ada"` gets a 400 that says what failed, in the problem details of
+[RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html):
+
+```json
+{
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Request body is invalid: email (isEmail)",
+  "name": "ParamValidationError",
+  "errors": [
+    {
+      "property": "email",
+      "value": "ada",
+      "children": [],
+      "constraints": { "isEmail": "email must be an email" }
+    }
+  ]
+}
+```
 
 ## Installation
 
-1. Install module:
+```bash
+npm install @kken94/routing-controllers @kken94/class-transformer @kken94/class-validator reflect-metadata
+```
 
-   `npm install routing-controllers`
+Then the framework, with its types:
 
-2. `reflect-metadata` shim is required:
+```bash
+# Express
+npm install express
+npm install --save-dev @types/express
 
-   `npm install reflect-metadata`
+# Koa
+npm install koa @koa/router @koa/bodyparser
+npm install --save-dev @types/koa
+```
 
-   and make sure to import it before you use routing-controllers:
+The other modules are needed only by the features that use them:
+
+| Feature                                       | Express                              | Koa                                      |
+| --------------------------------------------- | ------------------------------------ | ---------------------------------------- |
+| [Uploads](#uploads)                           | `multer`, with `@types/multer`       | `@koa/multer`, with `@types/koa__multer` |
+| [CORS](#cors)                                 | `cors`, with `@types/cors`           | `@koa/cors`, with `@types/koa__cors`     |
+| [Sessions](#sessions-and-state)               | `express-session`, with its `@types` | `koa-session`                            |
+| [Templates](#headers-redirects-and-templates) | a view engine set with `app.set()`   | a renderer such as `@koa/ejs`            |
+
+multer, @koa/multer, cors, @koa/cors and express-session are optional peer dependencies, which set the versions the
+package works with, and so are @types/express 5 and @types/koa 3, whose types the declarations of the driver entries
+name: npm refuses @types/express 4 (ERESOLVE). The other type packages, koa-session and the renderers are dependencies
+of the application alone. npm installs none of them by itself, and the package loads none of them by name: the
+application imports them and passes them through the [options](#options).
+
+Coming from routing-controllers 0.11, change your imports from `routing-controllers` to `@kken94/routing-controllers`,
+and those of class-transformer and class-validator to the `@kken94/` packages: the
+[migration guide](https://github.com/kKen94/routing-controllers/blob/main/MIGRATION.md) lists the other changes. The
+features of routing-controllers-openapi are part of this package, in [`@kken94/routing-controllers/openapi`](#openapi).
+
+Your classes must import their decorators from `@kken94/class-validator` and `@kken94/class-transformer`. The original
+`class-validator` and `class-transformer` keep their rules in stores of their own, which this package does not read: a
+class decorated through them is not validated, and the server stops at startup because the class has no rules.
+
+### Requirements
+
+- Node.js 22.12 or later. The code targets ES2022.
+- TypeScript 5.2 or later, for the type declarations, with the decorator settings below.
+- Express 5, or Koa 3 with @koa/router 15.7 and @koa/bodyparser 6.
+
+Each peer range starts above the known security advisories of its package: @koa/router 15.7.1, koa 3.1.2 and multer
+2.5.0 are the releases that fix the latest ones. npm installs the dependencies of the framework with it, so keep them
+patched too: Express 5.1 accepts body-parser from 2.2, and the latest advisory of body-parser is fixed in 2.4.0 (October
+2026). `npm audit` in your application lists what needs an update.
+
+The package has an ESM build for `import` and a CommonJS build for `require`. Both keep the metadata of the decorators
+and the container in one place on `globalThis`, as plain data that each build reads with code of its own, and they share
+the identity of the error classes, so an application that loads both builds still has one library: a controller
+decorated through one build is served by the other, and `instanceof` recognizes the errors of either build. Two installs
+of 1.x share them in the same way: see [Metadata](#metadata).
+
+### Decorators and reflect-metadata
+
+The decorators are those of TypeScript's `experimentalDecorators`, with the types that `emitDecoratorMetadata` records,
+which tell routing-controllers the type of each parameter:
+
+```json
+{
+  "compilerOptions": {
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true
+  }
+}
+```
+
+The recorded types are read through reflect-metadata. Make it the first import of the file that starts your application,
+before any module that declares a controller:
 
 ```typescript
 import 'reflect-metadata';
 ```
 
-3. Install framework:
+or load it before the application with `node --import reflect-metadata`. routing-controllers never imports it itself.
 
-   **a. If you want to use routing-controllers with _express.js_, then install it and all required dependencies:**
+When it is missing, or loaded after the controllers, the types are unknown, and the server stops at startup with an
+error that names each parameter concerned and the fix:
 
-   `npm install express body-parser multer`
+```text
+ParamConfigurationError: 1 parameter of the controllers cannot be handled:
+- PostController.list, parameter 0 (@QueryParam('page')): reflect-metadata is not loaded, so the type of the parameter is unknown: install it and make `import 'reflect-metadata'` the first import of the entry file, or give the decorator `{ type }`.
+```
 
-   Optionally you can also install their typings:
+The same happens with a compiler that does not emit decorator metadata: enable it, or give each such parameter its
+[type](#the-type-option). A decorator applied as a standard decorator, without `experimentalDecorators`, throws a
+`TypeError` that names the setting.
 
-   `npm install -D @types/express @types/body-parser @types/multer`
+The classes that `@QueryParams()`, `@HeaderParams()`, `@CookieParams()` and `@Params()` read need the recorded types of
+their properties too, since the strings of the request are converted to them. A module of such a class evaluated before
+reflect-metadata, while the controllers come after it, records no type for its properties. When the class has rules of
+class-validator, the server then stops at startup and names the class. The `type` option of the parameter names the
+class, and cannot give the types of its properties.
 
-   **b. If you want to use routing-controllers with _koa 2_, then install it and all required dependencies:**
+### Compilers and runtimes
 
-   `npm install koa @koa/router koa-bodyparser @koa/multer`
+Decorators run in the JavaScript that a compiler emits for them, and the compilers differ:
 
-   Optionally you can also install their typings:
+- `tsc` compiles `experimentalDecorators` and records the declared types with `emitDecoratorMetadata`. swc does both
+  with its `legacyDecorator` and `decoratorMetadata` settings.
+- esbuild, and the tools built on it such as tsx, compile `experimentalDecorators` but record no declared types: give
+  each parameter its [type](#the-type-option), which the startup check asks for. The properties of the classes of
+  `@QueryParams()` and the like then receive the strings of the request unconverted.
+- The type stripping of Node.js, which runs `.ts` files without compiling them, cannot run decorators: a decorated class
+  is a syntax error there.
 
-   `npm install -D @types/koa @types/koa-bodyparser`
+routing-controllers needs `experimentalDecorators`: parameter decorators have no counterpart among the standard
+decorators, which follow the TC39 proposals for decorators and for decorator metadata, at Stage 2.7 in December 2026.
 
-4. Install peer dependencies:
+### Entry points
 
-`npm install class-transformer class-validator`
+| Import                                | What it holds                                                                                                                                        |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@kken94/routing-controllers`         | The decorators, the errors, `useContainer`, `createParamDecorator`, the metadata and the driver API (`BaseDriver`, `createServer`, `createExecutor`) |
+| `@kken94/routing-controllers/express` | `createExpressServer`, `useExpressServer`, `createExpressRouter`, `ExpressDriver`, `notFoundHandler` and the Express interfaces                      |
+| `@kken94/routing-controllers/koa`     | `createKoaServer`, `useKoaServer`, `KoaDriver` and `KoaMiddlewareInterface`                                                                          |
+| `@kken94/routing-controllers/openapi` | `routingControllersToSpec`, `@OpenAPI` and `@ResponseSchema`                                                                                         |
 
-In prior versions, these were direct dependencies, but now they are peer dependencies so you can choose when to upgrade and accept breaking changes.
+The root entry loads no framework, and each driver entry loads its own framework only, so an Express application never
+loads Koa. The OpenAPI entry loads no framework.
 
-5. Its important to set these options in `tsconfig.json` file of your project:
+## Creating a server
 
-   ```json
-   {
-     "emitDecoratorMetadata": true,
-     "experimentalDecorators": true
-   }
-   ```
+### Express
 
-## Example of usage
-
-1. Create a file `UserController.ts`
-
-   ```typescript
-   import 'reflect-metadata';
-   import { Controller, Param, Body, Get, Post, Put, Delete } from 'routing-controllers';
-
-   @Controller()
-   export class UserController {
-     @Get('/users')
-     getAll() {
-       return 'This action returns all users';
-     }
-
-     @Get('/users/:id')
-     getOne(@Param('id') id: number) {
-       return 'This action returns user #' + id;
-     }
-
-     @Post('/users')
-     post(@Body() user: any) {
-       return 'Saving user...';
-     }
-
-     @Put('/users/:id')
-     put(@Param('id') id: number, @Body() user: any) {
-       return 'Updating a user...';
-     }
-
-     @Delete('/users/:id')
-     remove(@Param('id') id: number) {
-       return 'Removing user...';
-     }
-   }
-   ```
-
-   This class will register routes specified in method decorators in your server framework (express.js or koa).
-
-2. Create a file `app.ts`
-
-   ```typescript
-   // this shim is required
-   import { createExpressServer } from 'routing-controllers';
-   import { UserController } from './UserController';
-
-   // creates express app, registers all controller routes and returns you express app instance
-   const app = createExpressServer({
-     controllers: [UserController], // we specify controllers we want to use
-   });
-
-   // run express application on port 3000
-   app.listen(3000);
-   ```
-
-   > if you are koa user you just need to use `createKoaServer` instead of `createExpressServer`
-
-3. Open in browser `http://localhost:3000/users`. You will see `This action returns all users` in your browser.
-   If you open `http://localhost:3000/users/1` you will see `This action returns user #1`.
-
-## More examples
-
-#### Working with json
-
-If you are designing a REST API where your endpoints always receive and return JSON then
-you can use `@JsonController` decorator instead of `@Controller`.
-This will guarantee you that data returned by your controller actions always be transformed to JSON
-and `Content-Type` header will be always set to `application/json`.
-It will also guarantee `application/json` header is understood from the requests and the body parsed as JSON:
+`createExpressServer` creates an Express application with your controllers:
 
 ```typescript
-import { JsonController, Param, Body, Get, Post, Put, Delete } from 'routing-controllers';
+import 'reflect-metadata';
+import { createExpressServer } from '@kken94/routing-controllers/express';
+import { UserController } from './user-controller.js';
 
-@JsonController()
-export class UserController {
-  @Get('/users')
-  getAll() {
-    return userRepository.findAll();
+const app = createExpressServer({
+  routePrefix: '/api',
+  controllers: [UserController],
+});
+app.listen(3000);
+```
+
+`useExpressServer` adds them to an application you created, after the middlewares and settings you registered on it:
+
+```typescript
+import 'reflect-metadata';
+import express from 'express';
+import { useExpressServer } from '@kken94/routing-controllers/express';
+import { UserController } from './user-controller.js';
+
+const app = express();
+app.set('trust proxy', 1);
+useExpressServer(app, { controllers: [UserController] });
+app.listen(3000);
+```
+
+Both return the Express application, typed as such. The application that `createExpressServer` creates does not send the
+`X-Powered-By: Express` header, which only tells every client what the server runs; `app.enable('x-powered-by')` turns
+it back on. `useExpressServer` leaves the settings of your application as they are: call `app.disable('x-powered-by')`
+on it yourself.
+
+`createExpressRouter` creates an Express router, for an application to mount among its own routes and middlewares
+([typestack/routing-controllers#1352](https://github.com/typestack/routing-controllers/issues/1352)):
+
+```typescript
+import 'reflect-metadata';
+import express from 'express';
+import { createExpressRouter, notFoundHandler } from '@kken94/routing-controllers/express';
+import { MemberController } from './member-controller.js';
+import { UserController } from './user-controller.js';
+
+const app = express();
+app.use('/api', createExpressRouter({ controllers: [UserController] }));
+// The actions read :tenantId with @Param('tenantId'): the router merges the parameters of its mount path.
+app.use('/tenants/:tenantId', createExpressRouter({ controllers: [MemberController] }));
+// The problem details of a 404 for the requests that nothing answered: see Errors that no action answers.
+app.use(notFoundHandler());
+app.listen(3000);
+```
+
+A request that an action answers ends in the router, after the global `after` middlewares: the routes and middlewares
+the application registers after it, such as the 404 handler above, see only the other requests. The router answers the
+errors of its own steps, while those of the application's middlewares before it never reach it. `useExpressServer` also
+takes a router of your own, such as one made with `express.Router({ caseSensitive: true })`.
+
+### Koa
+
+`createKoaServer` and `useKoaServer` do the same for Koa:
+
+```typescript
+import 'reflect-metadata';
+import Koa from 'koa';
+import { useKoaServer } from '@kken94/routing-controllers/koa';
+import { UserController } from './user-controller.js';
+
+const app = new Koa();
+useKoaServer(app, { routePrefix: '/api', controllers: [UserController] });
+app.listen(3000);
+```
+
+The `routePrefix` mounts them under a path of the application. As on Express, a request that an action answers ends
+after the global `after` middlewares, and the other requests go on to the middlewares the application registers after
+`useKoaServer`.
+
+### Options
+
+| Option                   | Default | Description                                                                                                                            |
+| ------------------------ | ------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `controllers`            | none    | The controller classes, in the order their routes are registered.                                                                      |
+| `middlewares`            | none    | The global middleware classes, decorated with `@Middleware()`.                                                                         |
+| `interceptors`           | none    | The global interceptor classes, decorated with `@Interceptor()`.                                                                       |
+| `routePrefix`            | none    | A path in front of every route and global middleware, such as `/api`.                                                                  |
+| `validation`             | `true`  | Validates the class parameters; an object gives the options of `@kken94/class-validator`.                                              |
+| `responseValidation`     | `false` | Validates the JSON results against their `@ResponseSchema()`: see [Validating responses](#validating-responses).                       |
+| `classTransformer`       | `true`  | Builds class instances from requests and turns results into plain objects with `@kken94/class-transformer`.                            |
+| `plainToInstanceOptions` | none    | The options of `plainToInstance`, for parameters.                                                                                      |
+| `instanceToPlainOptions` | none    | The options of `instanceToPlain`, for results.                                                                                         |
+| `authorizationChecker`   | none    | Decides whether a request may run an action with `@Authorized()`.                                                                      |
+| `currentUserChecker`     | none    | Gives the user of a request, for `@CurrentUser()`.                                                                                     |
+| `defaultErrorHandler`    | `true`  | Turns the default error responses on or off.                                                                                           |
+| `errorFormatter`         | none    | Shapes the error responses: see [Shaping error responses](#shaping-error-responses).                                                   |
+| `authorizationChallenge` | none    | The `WWW-Authenticate` of the 401 responses without one, such as `Bearer realm="api"`.                                                 |
+| `onLateError`            | none    | Receives the errors that come after the response started: see [Errors after the response started](#errors-after-the-response-started). |
+| `development`            | `false` | Adds the stack, and the name and message of other errors, to error responses. NODE_ENV does not change it.                             |
+| `defaults`               | none    | `nullResultCode`, `undefinedResultCode`, and `paramOptions.required`, the default of every parameter.                                  |
+| `cors`                   | none    | A CORS middleware: see [CORS](#cors).                                                                                                  |
+| `multer`                 | none    | multer on Express, @koa/multer on Koa: see [Uploads](#uploads).                                                                        |
+| `bodyParser`             | none    | The options of the body parsers, such as their limits: see [Request bodies](#request-bodies).                                          |
+
+Only the classes you list are registered: an omitted or empty list registers none, and decorating a class does not
+register it. Lists hold classes, not paths: a string, such as a glob pattern of earlier versions, stops the server at
+startup. List the classes themselves, imported from their modules.
+
+### CORS
+
+Pass a CORS middleware, which runs before every route and middleware:
+
+```typescript
+import cors from 'cors';
+import { createExpressServer } from '@kken94/routing-controllers/express';
+
+const app = createExpressServer({
+  cors: cors({ origin: 'https://example.com' }),
+  controllers: [UserController],
+});
+```
+
+```typescript
+import koaCors from '@koa/cors';
+import { createKoaServer } from '@kken94/routing-controllers/koa';
+
+const app = createKoaServer({
+  cors: koaCors({ origin: 'https://example.com' }),
+  controllers: [UserController],
+});
+```
+
+`cors: true` and option objects of earlier versions stop the server at startup with this fix.
+
+### In production
+
+- Keep `development` off, its default: it adds the stacks, and the messages of the errors that are not HTTP errors, to
+  the error responses.
+- With `useExpressServer`, run with `NODE_ENV=production`, or add an error middleware of your own after it: the errors
+  that Express raises before an action starts reach the handler of Express, which otherwise answers with a stack trace
+  ([Error middlewares](#error-middlewares)).
+- Turn off `X-Powered-By` on an application that you give to `useExpressServer`, as `createExpressServer` does.
+- Log the name, the message and the status of errors, and the method and the path of requests: whole errors, URLs and
+  headers can carry credentials ([Shaping error responses](#shaping-error-responses)).
+- Return redirect targets that you checked ([Headers, redirects and templates](#headers-redirects-and-templates)).
+
+## Controllers
+
+`@JsonController()` declares a controller whose actions answer JSON: results are serialized, request bodies are parsed
+as JSON, and only JSON ([Request bodies](#request-bodies)), and errors are answered as JSON. `@Controller()` declares
+one whose results are sent as the framework sends them: a string as HTML on Express, an object as JSON. Both take a base
+route for their actions.
+
+```typescript
+import {
+  Body,
+  Delete,
+  Get,
+  JsonController,
+  OnUndefined,
+  Param,
+  Patch,
+  Post,
+  QueryParam,
+} from '@kken94/routing-controllers';
+
+@JsonController('/posts')
+export class PostController {
+  @Get('/')
+  list(@QueryParam('page') page?: number) {
+    return posts.list(page ?? 1);
   }
 
-  @Get('/users/:id')
+  @Get('/:id')
   getOne(@Param('id') id: number) {
-    return userRepository.findById(id);
+    return posts.find(id);
   }
 
-  @Post('/users')
-  post(@Body() user: User) {
-    return userRepository.insert(user);
+  @Post('/')
+  create(@Body() post: NewPost) {
+    return posts.create(post);
+  }
+
+  @Patch('/:id')
+  update(@Param('id') id: number, @Body() changes: PostChanges) {
+    return posts.update(id, changes);
+  }
+
+  @Delete('/:id')
+  @OnUndefined(204)
+  async remove(@Param('id') id: number): Promise<void> {
+    await posts.remove(id);
   }
 }
 ```
 
-#### Return promises
+An action may return a value or a promise of one. A controller is created once and serves every request, unless a
+[container](#using-a-service-container) gives its instances.
 
-You can return a promise in the controller, and it will wait until promise resolved and return promise result in a response body.
+### Routes
+
+`@Get`, `@Post`, `@Put`, `@Patch`, `@Delete` and `@Head` take a route, `@All` answers every method, and
+`@Method('options', '/path')` any other method. Routes follow the syntax of path-to-regexp 8, which Express 5 and
+@koa/router 15 share:
+
+| Route          | Matches                                                                         |
+| -------------- | ------------------------------------------------------------------------------- |
+| `/users/:id`   | `/users/42`, with the parameter `id`                                            |
+| `/files/*path` | `/files/a/b.txt`: a wildcard of one or more segments, with the parameter `path` |
+| `/users{/:id}` | `/users` and `/users/42`: braces make a part optional                           |
+
+`@Param()` is required by default, so the parameter of an optional part needs `@Param('id', { required: false })`. The
+value of a wildcard differs between the drivers: Express gives the list of its segments, `['a', 'b.txt']`, and Koa the
+matched path, `'a/b.txt'`. Route parameters are percent-decoded: one that is not valid percent-encoding, such as
+`/users/%E0%A4%A`, gets a 400 on both drivers, before any step of the action runs.
+
+Patterns inside a route, such as `/:id(\\d+)`, are not part of this syntax. Use a regular expression route instead:
+
+<!-- not compiled: an action, shown without its controller class -->
 
 ```typescript
-import { JsonController, Param, Body, Get, Post, Put, Delete } from 'routing-controllers';
+@Get(/^\/(?<id>\d+)$/)
+getOne(@Param('id') id: number) {
+  return posts.find(id);
+}
+```
 
-@JsonController()
-export class UserController {
-  @Get('/users')
-  getAll() {
-    return userRepository.findAll();
-  }
+A regular expression route gives its named groups as parameters by name, and the other groups by position, from
+`@Param('0')`. It is composed with the prefix and the base route of the controller: its own `^` and `$` anchors are
+dropped, and its flags kept, except `g` and `y`, which every regular expression route loses, with or without a prefix:
+with them, each match would start where the match of another request ended, and the route would answer one request and
+miss the next.
 
-  @Get('/users/:id')
-  getOne(@Param('id') id: number) {
-    return userRepository.findById(id);
-  }
+### Route order and the prefix
 
-  @Post('/users')
-  post(@Body() user: User) {
-    return userRepository.insert(user);
-  }
+Routes are registered in the order of the `controllers` list, then in the order of the actions in each class. When two
+routes match a request, the first one answers it, and the second never runs: the request goes on to the `after`
+middlewares, as any other. Put a controller with `/users/me` before one with `/users/:id`.
 
-  @Put('/users/:id')
-  put(@Param('id') id: number, @Body() user: User) {
-    return userRepository.updateById(id, user);
-  }
+`routePrefix` is normalized once: `api/v1`, `/api/v1/` and `/api//v1` all mean `/api/v1`. It applies to every route and
+to the global middlewares, on both drivers. It must be a plain path: route parameters, wildcards and patterns stop the
+server at startup.
 
-  @Delete('/users/:id')
-  remove(@Param('id') id: number) {
-    return userRepository.removeById(id);
+The global middlewares run for every path under the prefix that the router would match. Both routers ignore letter case
+by default, so `/API/users` reaches the routes of `/api` and runs their global middlewares, an authentication guard
+included. With a case-sensitive router (the `case sensitive routing` setting of Express, or `sensitive: true` of
+@koa/router), the prefix is compared case-sensitively too. A regular expression route with the `i` flag matches its
+prefix in any letter case even then, while the global middlewares run only for the prefix as written: keep guards on
+such routes in `@UseBefore()` or `@Authorized()`.
+
+A base route without any slash gets its leading one: the routes of `@Controller('articles')` are those of
+`@Controller('/articles')`, under the prefix too. The route of an action is appended to the base route as written, and
+must start with a slash, or with an optional part that does, such as `{/:id}`: `@Get('list')` in
+`@JsonController('/articles')` would answer `/articleslist`, and stops the server at startup, as it stops
+`routingControllersToSpec`, with a `TypeError` that names the controller, the action and the fix. So a base route must
+not end with a slash: `@Get('/list')` in `@JsonController('/articles/')` would answer `/articles//list`, and stops the
+server at startup in the same way. Write `@JsonController('/articles')`, and `@JsonController()` for routes at the root,
+rather than `@JsonController('/')`. The empty route, `@Get('')` or `@Get()`, is the base route itself, and a regular
+expression route is composed as written. A route that still does not start with a slash once the base route is in front
+of it, such as any route of `@Controller('api/articles')`, stops the server at startup, and `routingControllersToSpec`,
+with a `TypeError` that names the action: no request would reach it, and under a prefix it would be glued to the prefix,
+as `/apiapi/articles`, where the global middlewares of the prefix never run. An optional part that starts with a slash
+counts there too: `@Get('{/:id}')` in `@JsonController()` answers `/` and `/42`.
+
+### The request and the response
+
+`@Req()` and `@Res()` give the request and the response of the framework, and `@Ctx()` the context on Koa:
+
+```typescript
+import type { Request, Response } from 'express';
+import { Controller, Get, Req, Res } from '@kken94/routing-controllers';
+
+@Controller('/files')
+export class FileController {
+  @Get('/report')
+  report(@Req() request: Request, @Res() response: Response) {
+    return response.attachment('report.csv').send(buildReport(request.query));
   }
 }
 ```
 
-#### Using Request and Response objects
+An action that answers by itself, through the response, is left alone once it has answered. On Express, the headers must
+be sent when the action returns, or when the promise it returns settles; it may then return anything. On Koa, the action
+returns the context or the response, or sets the body and returns nothing.
 
-You can use framework's request and response objects directly. If you want to handle the response by yourself,
-just make sure you return the response object itself from the action.
+An Express answer that finishes later, such as `response.sendFile()`, must be awaited. Otherwise the action ends before
+anything is sent, and the request gets a 404
+([typestack/routing-controllers#611](https://github.com/typestack/routing-controllers/issues/611)):
 
 ```typescript
-import { Controller, Req, Res, Get } from 'routing-controllers';
+import type { Response } from 'express';
+import { Controller, Get, Res } from '@kken94/routing-controllers';
 
-@Controller()
-export class UserController {
-  @Get('/users')
-  getAllUsers(@Req() request: any, @Res() response: any) {
-    return response.send('Hello response!');
-  }
-
-  @Get('/posts')
-  getAllPosts(@Req() request: any, @Res() response: any) {
-    // some response functions don't return the response object,
-    // so it needs to be returned explicitly
-    response.redirect('/users');
-
+@Controller('/docs')
+export class ManualController {
+  @Get('/manual')
+  async manual(@Res() response: Response) {
+    await new Promise<void>((resolve, reject) => {
+      response.sendFile('/srv/docs/manual.pdf', error => (error ? reject(error) : resolve()));
+    });
     return response;
   }
 }
 ```
 
-`@Req()` decorator injects you a `Request` object, and `@Res()` decorator injects you a `Response` object.
-If you have installed typings, you can use their types:
+## Parameters
+
+| Decorator                  | Value                                                              |
+| -------------------------- | ------------------------------------------------------------------ |
+| `@Param('id')`             | A route parameter.                                                 |
+| `@Params()`                | All route parameters, as an object or a class.                     |
+| `@QueryParam('page')`      | A query string parameter.                                          |
+| `@QueryParams()`           | The query string, as an object or a class.                         |
+| `@HeaderParam('x-tenant')` | A request header, by name in any case.                             |
+| `@HeaderParams()`          | The request headers.                                               |
+| `@CookieParam('theme')`    | A cookie.                                                          |
+| `@CookieParams()`          | The cookies.                                                       |
+| `@Body()`                  | The request body.                                                  |
+| `@BodyParam('name')`       | A property of the request body.                                    |
+| `@UploadedFile('avatar')`  | The file of a multipart field.                                     |
+| `@UploadedFiles('photos')` | The files of a multipart field.                                    |
+| `@Session()`               | The session, which a session middleware sets.                      |
+| `@SessionParam('cart')`    | A property of the session.                                         |
+| `@State()`                 | Koa's `ctx.state`, or one of its properties with `@State('user')`. |
+| `@CurrentUser()`           | The user that the `currentUserChecker` option gives.               |
+| `@Req()`, `@Res()`         | The request and the response of the framework.                     |
+| `@Ctx()`                   | Koa's context.                                                     |
+
+The decorators that read a value also take options: `required`, `type`, `isArray`, `parse` (JSON), `validate`,
+`transform` (class-transformer options) and `schema` (a validator of [Standard Schema](#standard-schema)). `@Body()` and
+`@BodyParam()` also take `options`, those of the body parser of the action ([Request bodies](#request-bodies)). A named
+parameter, such as `@BodyParam('name')` or `@QueryParam('page')`, reads an own property of its object: a name that the
+prototype of the object answers, such as `constructor` or `toString`, has no value, so that a required one is missing
+rather than given a function.
+
+### Types and conversion
+
+Values from the route, the query string, headers and cookies are strings. Each is converted to the declared type of its
+parameter:
+
+| Declared type                | Conversion                                                                                                                                     |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `string`                     | none                                                                                                                                           |
+| `number`                     | a finite decimal number, such as `42`, `-1.5` or `2.5e3`; anything else, such as `''`, `' 1'`, `0x10` or `Infinity`, gets a 400                |
+| `boolean`                    | `'true'` and `'1'` are true, and `''` in the query string, as in `?debug`; `'false'` and `'0'` are false; anything else gets a 400             |
+| `Date`                       | a date-time of RFC 3339 with an offset, such as `2026-12-16T10:00:00Z`; anything else, a date alone included, gets a 400                       |
+| an array, such as `string[]` | a single value becomes a list of one, repeated values a list; the items stay strings unless the [`type`](#the-type-option) option gives theirs |
+| a class                      | an instance built with class-transformer, then [validated](#validation): see below                                                             |
+
+A number and a date are read as class-transformer reads them, strictly: a value that `Number()` or `new Date()` would
+read some other way, such as a blank string as 0, `0x10` as 16, or `Dec 25 2026` in the time zone of the server, is
+refused rather than guessed. A date-time of RFC 3339 names one instant on every server, and its fields must be a real
+date and time: `2026-02-30T10:00:00Z` gets a 400. A date alone, such as `2026-12-16`, names no instant: declare such a
+parameter as a `string`.
+
+A `string`, `number`, `boolean` or `Date` parameter takes one value. A list, such as a repeated query parameter, or an
+object, such as `{ "$ne": null }` in a JSON body or `?role[$ne]=admin` under the extended query parser of Express, gets
+a 400 `ParamNormalizationError`, so that `limit > 100` checks a number and a string parameter holds a string. Declare
+the parameter as an array, or give it `isArray: true`, to take a list.
+
+A JSON body gives its values with their JSON types. A `@BodyParam()` of one of these types takes a JSON value of its
+declared type, or a string that converts to it as above; a `Date` also takes a number of milliseconds. Any other value
+gets the same 400: `{ "name": 123 }` for a `string`, `1` for a `boolean`, or `true` for a `number`, so that a string
+parameter never receives a number, which code such as `Buffer.from()` or a password hash would reject with a 500. The
+items of a typed list, such as `@BodyParam('ids', { type: Number, isArray: true })`, are checked the same way, `null`
+included.
+
+The items of an array from the route, the query string, a header or a cookie are strings: an object or a list among
+them, such as `?ids[0][$ne]=x` under the extended query parser, gets the same 400. The items of an array from a JSON
+body, such as `@BodyParam('ids') ids: string[]`, are not checked: they keep their JSON types, objects included. Give the
+`type` option, such as `{ type: String }`, or a class, to have them checked.
+
+A class-typed `@QueryParam`, `@HeaderParam` or `@CookieParam` is parsed as JSON first. For `@QueryParams()`,
+`@HeaderParams()`, `@CookieParams()` and `@Params()` of a class, each string is converted to the declared type of its
+property, in a copy: the request objects are never changed. A property that TypeScript records as `Object`, such as an
+interface, `any`, a union with `undefined` or `null` under `strict`, or a generic type such as `keyof T`, is parsed as
+JSON: declare it with a concrete type, such as `string`, to receive the string.
 
 ```typescript
-import { Request, Response } from 'express';
-import { Controller, Req, Res, Get } from 'routing-controllers';
+import { IsInt, IsOptional, IsString, Max, Min } from '@kken94/class-validator';
+import { Get, JsonController, QueryParams } from '@kken94/routing-controllers';
 
-@Controller()
-export class UserController {
-  @Get('/users')
-  getAll(@Req() request: Request, @Res() response: Response) {
-    return response.send('Hello response!');
+class PostQuery {
+  @IsOptional()
+  @IsString()
+  search?: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit!: number;
+}
+
+@JsonController('/posts')
+export class PostSearchController {
+  @Get('/search')
+  search(@QueryParams() query: PostQuery) {
+    return posts.search(query.search, query.limit);
   }
 }
 ```
 
-> note: koa users can also use `@Ctx() context` to inject koa's Context object.
+`GET /posts/search?limit=20` gives a `PostQuery` whose `limit` is the number 20.
 
-#### Pre-configure express/koa
+### The type option
 
-If you have, or if you want to create and configure express app separately,
-you can use `useExpressServer` instead of `createExpressServer` function:
+TypeScript records the type of a parameter as written, which is not always the type you mean. The `type` option says
+which:
+
+<!-- not compiled: actions, shown without their controller class -->
 
 ```typescript
-import { useExpressServer } from 'routing-controllers';
+@Post('/batch')
+createMany(@Body({ type: NewPost }) items: NewPost[]) {
+  return items.map(item => posts.create(item));
+}
 
-let express = require('express'); // or you can import it if you have installed typings
-let app = express(); // your created express server
-// app.use() // you can configure it the way you want
-useExpressServer(app, {
-  // register created express server in routing-controllers
-  controllers: [UserController], // and configure it the way you need (controllers, validation, etc.)
-});
-app.listen(3000); // run your express server
+@Get('/by-tags')
+byTags(@QueryParam('tag', { type: String, isArray: true }) tags: string[]) {
+  return posts.withTags(tags);
+}
 ```
 
-> koa users must use `useKoaServer` instead of `useExpressServer`
+A parameter declared as an array whose `type` is a class is an array of that class: each item is built and validated.
+With a type such as `String` or `Number`, `isArray: true` says that the parameter is a list of it: a single value, such
+as `?ids=1` or `{ "ids": 1 }` in a JSON body, becomes a list of one, and each item is converted, so `?ids=1&ids=2` gives
+`[1, 2]` to `@QueryParam('ids', { type: Number, isArray: true }) ids: number[]`.
 
-#### Load all controllers from the given directory
+The startup check tells you when a type is needed. TypeScript records `Object` for an interface, `any`, `unknown`, and a
+union with `undefined` or `null` under `strict`: write `page?: number` rather than `page: number | undefined`. A class
+imported with `import type` is recorded as `Function`: import it as a value.
 
-You can load all controllers from directories, by specifying array of directories in options of
-`createExpressServer` or `useExpressServer`:
+### Required parameters
+
+`required: true` answers a 400 when the value is missing:
+
+<!-- not compiled: an action, shown without its controller class -->
 
 ```typescript
-import { createExpressServer } from 'routing-controllers';
-import path from 'path';
+@Get('/')
+list(@QueryParam('page', { required: true }) page: number) {
+  return posts.list(page);
+}
+```
+
+A value is missing when it is `undefined`, `null` or `''`. For `@Body()`, `@QueryParams()`, `@HeaderParams()`,
+`@Params()` and `@CookieParams()`, an empty object `{}` is missing too, since the frameworks give one when the request
+has none; for `@UploadedFiles()`, an empty list. `@Param()`, `@Session()` and `@State()` are required unless their
+options say otherwise, and `defaults: { paramOptions: { required: true } }` makes every other parameter required.
+
+The check runs on the value as the request gives it, before conversion and validation, so a class with default values
+does not hide a missing body. It applies to every kind of parameter, those of
+[custom decorators](#custom-parameter-decorators) included.
+
+### Query strings
+
+Both drivers parse query strings without nesting: `?filter[name]=Ada` gives the key `filter[name]`, not an object, and a
+repeated key gives a list. On Express, the extended parser gives nested objects: set it on your application before
+adding the controllers.
+
+```typescript
+import express from 'express';
+import { useExpressServer } from '@kken94/routing-controllers/express';
+
+const app = express();
+app.set('query parser', 'extended');
+useExpressServer(app, { controllers: [PostController] });
+```
+
+### Request bodies
+
+`@Body()` and `@BodyParam()` read the body that the driver parses for the actions that use them, whatever the method of
+the request. A JSON action, one with a JSON `@ContentType()` or, without one, of a `@JsonController()`, parses JSON
+bodies only, on both drivers: those of `application/json`, `application/json-patch+json`, `application/vnd.api+json`,
+`application/csp-report`, `application/reports+json` and `application/scim+json`, the JSON media types of
+@koa/bodyparser. A body of another media type, such as a form, a text or `application/merge-patch+json`, gets a 415
+(`UnsupportedMediaTypeError`), rather than reaching the action as no body. Any page can post a form to your server, with
+the cookies of its user, so a JSON action takes forms only where you opt in: with
+`@Body({ options: { enableTypes: ['json', 'form'] } })` on Koa, and with a middleware that parses them, such as
+`@UseBefore(express.urlencoded({ extended: false }))`, on Express. A body that a middleware already read, before
+routing-controllers or in a `@UseBefore()`, is taken as that middleware left it, the multipart body of an action with
+uploads included. A request without a body, such as a `POST` with `Content-Length: 0`, is not concerned. The other
+actions parse text bodies on Express, and JSON and form bodies on Koa.
+
+Each parser has its limits, which differ between the drivers: express.json() and express.text() take bodies up to 100kb,
+and @koa/bodyparser JSON up to 1mb and forms up to 56kb. A larger body gets a 413 (`PayloadTooLargeError`), in the
+format of the action. The `bodyParser` option of the server sets the options of the parsers for every action, and the
+`options` of `@Body()` and `@BodyParam()` for one action, over those of the server; the options of the body decorators
+of an action are merged in the order of its parameters:
+
+```typescript
+import { Body, JsonController, Post } from '@kken94/routing-controllers';
+import { createExpressServer } from '@kken94/routing-controllers/express';
+
+@JsonController('/posts')
+export class PostImportController {
+  // On Koa: @Body({ options: { jsonLimit: '5mb' } }).
+  @Post('/bulk')
+  bulk(@Body({ options: { limit: '5mb' } }) post: NewPost) {
+    return posts.create(post);
+  }
+}
+
+const app = createExpressServer({
+  controllers: [PostImportController, PostController],
+  // On Koa: bodyParser: { jsonLimit: '1mb', formLimit: '100kb' }.
+  bodyParser: { json: { limit: '1mb' }, text: { limit: '1mb' } },
+});
+app.listen(3000);
+```
+
+On Express, `bodyParser` holds the options of each parser: `json` for the JSON actions, `text` for the others. On Koa,
+it holds the options of @koa/bodyparser, such as `jsonLimit`, `formLimit`, `textLimit` and `enableTypes`; a JSON action
+still parses JSON only, whatever `enableTypes` the server gives, so that forms stay opt-in, action by action. A body
+that a parser of the application already read, registered before routing-controllers, is taken as that parser left it,
+within its own limits.
+
+A body that cannot be parsed gets a 400 (`BadRequestError`) in the format of the action, on both drivers: malformed
+JSON, or a compressed body (`Content-Encoding: gzip`, `deflate` or `br`) that cannot be decompressed, such as a corrupt
+or truncated one. A body in an encoding that the parser does not support gets a 415.
+
+### Uploads
+
+Pass multer, which the Express driver calls for the actions with uploads:
+
+```typescript
+import multer from 'multer';
+import { JsonController, Post, UploadedFile, UploadedFiles } from '@kken94/routing-controllers';
+import { createExpressServer } from '@kken94/routing-controllers/express';
+
+@JsonController('/profile')
+class ProfileController {
+  @Post('/avatar')
+  avatar(@UploadedFile('avatar', { required: true }) avatar: Express.Multer.File) {
+    return { name: avatar.originalname, size: avatar.size };
+  }
+
+  @Post('/photos')
+  photos(@UploadedFiles('photos') photos: Express.Multer.File[]) {
+    return { count: photos.length };
+  }
+}
+
+createExpressServer({ controllers: [ProfileController], multer });
+```
+
+On Koa, pass @koa/multer the same way: `import multer from '@koa/multer'`, then `createKoaServer({ ..., multer })`. An
+action with uploads stops the server at startup when the option is missing.
+
+Uploads have limits by default: 10 MiB per file, one file per `@UploadedFile()` and ten per `@UploadedFiles()`, 100
+fields that are not files, and as many parts as files and fields together. A request over a limit gets a 413
+(`PayloadTooLargeError`), and the other errors of multer, such as a file in an unexpected field, a 400. A multipart body
+that cannot be read, such as one that ends before its closing boundary or a content type without a boundary, is a 400
+too (`BadRequestError`).
+
+The names of the fields have limits too, since multer builds objects and lists from them: they nest 5 levels deep at
+most (`fieldNestingDepth`, `a[b][c]` has 2), and their array indexes go up to 100 (`fieldArrayIndexLimit`). Without
+them, a field such as `tags[4294967294]` makes a list of four billion places, which blocks the process for a minute when
+the application walks it, as validation does. A field name over these limits gets a 400 (`BadRequestError`).
+
+Change a limit for one parameter in its `options`, which go to multer, and lift it with `Infinity`:
+
+<!-- not compiled: an action, shown without its controller class -->
+
+```typescript
+@Post('/video')
+video(@UploadedFile('video', { options: { limits: { fileSize: 500 * 1024 * 1024 } } }) video: Express.Multer.File) {
+  return { size: video.size };
+}
+```
+
+`limits` may also be a function of the request, as multer allows: the defaults apply to what it returns.
+
+To change them for every action, wrap the multer you pass. Its options already hold the limits of the action, so what
+the wrapper sets wins:
+
+```typescript
+import multer from 'multer';
+import { createExpressServer } from '@kken94/routing-controllers/express';
 
 createExpressServer({
-  controllers: [path.join(__dirname + '/controllers/*.js')],
-}).listen(3000); // register controllers routes in our express application
-```
-
-> koa users must use `createKoaServer` instead of `createExpressServer`
-
-#### Prefix all controllers routes
-
-If you want to prefix all your routes, e.g. `/api` you can use `routePrefix` option:
-
-```typescript
-import { createExpressServer } from 'routing-controllers';
-import { UserController } from './controller/UserController';
-
-createExpressServer({
-  routePrefix: '/api',
-  controllers: [UserController],
-}).listen(3000);
-```
-
-> koa users must use `createKoaServer` instead of `createExpressServer`
-
-#### Prefix controller with base route
-
-You can prefix all specific controller's actions with base route:
-
-```typescript
-@Controller('/users')
-export class UserController {
-  // ...
-}
-```
-
-#### Inject routing parameters
-
-You can use `@Param` decorator to inject parameters in your controller actions:
-
-```typescript
-@Get("/users/:id")
-getOne(@Param("id") id: number) { // id will be automatically casted to "number" because it has type number
-}
-```
-
-If you want to inject all parameters use `@Params()` decorator.
-
-#### Inject query parameters
-
-To inject query parameters, use `@QueryParam` decorator:
-
-```typescript
-@Get("/users")
-getUsers(@QueryParam("limit") limit: number) {
-}
-```
-
-You can use `isArray` option to get a query param array. This will cast the query param :
-
-```typescript
-@Get("/users/by-multiple-ids")
-getUsers(@QueryParam("ids", { isArray: true}) ids: string[]) {
-}
-```
-
-`GET /users/by-multiple-ids?ids=a` → `ids = ['a']`
-`GET /users/by-multiple-ids?ids=a&ids=b` → `ids = ['a', 'b']`
-
-You can combine use `isArray` option with `type` option to get a query param array of one type. This will cast the query param :
-
-```typescript
-@Get("/users/by-multiple-ids")
-getUsers(@QueryParam("ids", { isArray: true, type: Number}) ids: number[]) {
-}
-```
-
-`GET /users/by-multiple-ids?ids=1` → `ids = [1]`
-`GET /users/by-multiple-ids?ids=1&ids=3.5` → `ids = [1, 3.5]`
-
-If you want to inject all query parameters use `@QueryParams()` decorator.
-The biggest benefit of this approach is that you can perform validation of the params.
-
-```typescript
-enum Roles {
-    Admin = "admin",
-    User = "user",
-    Guest = "guest",
-}
-
-class GetUsersQuery {
-
-    @IsPositive()
-    limit: number;
-
-    @IsAlpha()
-    city: string;
-
-    @IsEnum(Roles)
-    role: Roles;
-
-    @IsBoolean()
-    isActive: boolean;
-
-    @IsArray()
-    @IsNumber(undefined, { each: true })
-    @Type(() => Number)
-    ids: number[];
-}
-
-@Get("/users")
-getUsers(@QueryParams() query: GetUsersQuery) {
-    // here you can access query.role, query.limit
-    // and others valid query parameters
-    // query.ids will be an array, of numbers, even with one element
-}
-```
-
-#### Inject request body
-
-To inject request body, use `@Body` decorator:
-
-```typescript
-@Post("/users")
-saveUser(@Body() user: User) {
-}
-```
-
-If you specify a class type to parameter that is decorated with `@Body()`,
-routing-controllers will use [class-transformer][4] to create instance of the given class type from the data received in request body.
-To disable this behaviour you need to specify a `{ classTransformer: false }` in RoutingControllerOptions when creating a server.
-
-#### Inject request body parameters
-
-To inject request body parameter, use `@BodyParam` decorator:
-
-```typescript
-@Post("/users")
-saveUser(@BodyParam("name") userName: string) {
-}
-```
-
-#### Inject request header parameters
-
-To inject request header parameter, use `@HeaderParam` decorator:
-
-```typescript
-@Post("/users")
-saveUser(@HeaderParam("authorization") token: string) {
-}
-```
-
-If you want to inject all header parameters use `@HeaderParams()` decorator.
-
-#### Inject cookie parameters
-
-To get a cookie parameter, use `@CookieParam` decorator:
-
-```typescript
-@Get("/users")
-getUsers(@CookieParam("username") username: string) {
-}
-```
-
-If you want to inject all header parameters use `@CookieParams()` decorator.
-
-#### Inject session object
-
-To inject a session value, use `@SessionParam` decorator:
-
-```typescript
-@Get("/login")
-savePost(@SessionParam("user") user: User, @Body() post: Post) {}
-```
-
-If you want to inject the main session object, use `@Session()` without any parameters.
-
-```typescript
-@Get("/login")
-savePost(@Session() session: any, @Body() post: Post) {}
-```
-
-The parameter marked with `@Session` decorator is required by default. If your action param is optional, you have to mark it as not required:
-
-```typescript
-action(@Session("user", { required: false }) user: User) {}
-```
-
-Express uses [express-session][5] / Koa uses [koa-session][6] or [koa-generic-session][7] to handle session, so firstly you have to install it manually to use `@Session` decorator.
-
-#### Inject state object
-
-To inject a state parameter use `@State` decorator:
-
-```typescript
-@Get("/login")
-savePost(@State("user") user: User, @Body() post: Post) {
-}
-```
-
-If you want to inject the whole state object use `@State()` without any parameters.
-This feature is only supported by Koa.
-
-#### Inject uploaded file
-
-To inject uploaded file, use `@UploadedFile` decorator:
-
-```typescript
-@Post("/files")
-saveFile(@UploadedFile("fileName") file: any) {
-}
-```
-
-You can also specify uploading options to multer this way:
-
-```typescript
-// to keep code clean better to extract this function into separate file
-export const fileUploadOptions = () => ({
-    storage: multer.diskStorage({
-        destination: (req: any, file: any, cb: any) => { ...
-        },
-        filename: (req: any, file: any, cb: any) => { ...
-        }
-    }),
-    fileFilter: (req: any, file: any, cb: any) => { ...
-    },
-    limits: {
-        fieldNameSize: 255,
-        fileSize: 1024 * 1024 * 2
-    }
+  controllers: [ProfileController],
+  multer: (options?: multer.Options) =>
+    multer({ ...options, limits: { ...options?.limits, fileSize: 50 * 1024 * 1024 } }),
 });
-
-// use options this way:
-@Post("/files")
-saveFile(@UploadedFile("fileName", { options: fileUploadOptions }) file: any) {
-}
 ```
 
-To inject all uploaded files use `@UploadedFiles` decorator instead.
-Routing-controllers uses [multer][3] to handle file uploads.
-You can install multer's file definitions via typings, and use `files: File[]` type instead of `any[]`.
+Files are kept in memory, as multer does by default. For large files, give a disk storage in `options`, such as
+`{ storage: multer.diskStorage({ destination: '/tmp/uploads' }) }`.
 
-#### Make parameter required
+### Sessions and state
 
-To make any parameter required, simply pass a `required: true` flag in its options:
+`@Session()` and `@SessionParam()` read the session that a session middleware sets: express-session on Express,
+koa-session on Koa. Register it before the controllers:
 
 ```typescript
-@Post("/users")
-save(@Body({ required: true }) user: any) {
-    // your method will not be executed if user is not sent in a request
-}
+import express from 'express';
+import session from 'express-session';
+import { useExpressServer } from '@kken94/routing-controllers/express';
+
+const secret = process.env.SESSION_SECRET;
+if (secret === undefined) throw new Error('SESSION_SECRET is not set.');
+
+const app = express();
+app.use(session({ secret, resave: false, saveUninitialized: false }));
+useExpressServer(app, { controllers: [CartController] });
 ```
 
-Same you can do with all other parameters `@QueryParam`, `@BodyParam` and others.
-If user request does not contain required parameter routing-controllers will throw an error.
-
-#### Convert parameters to objects
-
-If you specify a class type to parameter that is decorated with parameter decorator,
-routing-controllers will use [class-transformer][4] to create instance of that class type.
-More info about this feature is available [here](#creating-instances-of-classes-from-action-params).
-
-#### Set custom ContentType
-
-You can specify a custom ContentType header:
-
 ```typescript
-@Get("/users")
-@ContentType("text/csv")
-getUsers() {
-    // ...
-}
+import Koa from 'koa';
+import session from 'koa-session';
+import { useKoaServer } from '@kken94/routing-controllers/koa';
+
+const key = process.env.SESSION_KEY;
+if (key === undefined) throw new Error('SESSION_KEY is not set.');
+
+const app = new Koa();
+app.keys = [key];
+app.use(session(app));
+useKoaServer(app, { controllers: [CartController] });
 ```
 
-#### Set Location
+Without a session middleware, `@SessionParam()` answers a 500 whose error names the fix.
 
-You can set a Location header for any action:
+`@State()` reads Koa's `ctx.state`. Express has no state: `@State()` on an Express server stops it at startup.
 
-```typescript
-@Get("/users")
-@Location("http://github.com")
-getUsers() {
-    // ...
-}
-```
+The session and the state hold what your server put there, such as the user that an authentication middleware found:
+they are not validated unless the parameter asks for it with `validate`, as in `@State('user', { validate: true })`. A
+value that is already an instance of the class of the parameter, such as a user that a cache shares between requests, is
+then validated as it is: it is never built anew, and never whitelisted, so that the validation cannot delete its
+properties. The errors of their 400s leave out the values, which belong to the server. A validated `@Session()` class
+needs `validate: { forbidNonWhitelisted: false }` under a server that forbids what the classes do not declare: the
+session has fields of its own, such as `cookie`, which the whitelist then strips from the instance that the action
+receives ([What validation never skips](#what-validation-never-skips)).
 
-#### Set Redirect
+## Responses
 
-You can set a Redirect header for any action:
+What an action returns becomes the body of the response: objects as JSON, class instances first turned into plain
+objects with [class-transformer](#transforming-parameters-and-results). A `@JsonController()` sends a string as a JSON
+string; a `@Controller()` sends it as text.
 
-```typescript
-@Get("/users")
-@Redirect("http://github.com")
-getUsers() {
-    // ...
-}
-```
+### Status codes
 
-You can override the Redirect header by returning a string value:
+A result gets a 200, `null` a 204, and `undefined` a 404 (`NotFoundError`). Decorators change them:
 
-```typescript
-@Get("/users")
-@Redirect("http://github.com")
-getUsers() {
-    return "https://www.google.com";
-}
-```
-
-You can use template to generate the Redirect header:
+<!-- not compiled: actions, shown without their controller class -->
 
 ```typescript
-@Get("/users")
-@Redirect("http://github.com/:owner/:repo")
-getUsers() {
-    return {
-        owner: "typestack",
-        repo: "routing-controllers"
-    };
-}
-```
-
-#### Set custom HTTP code
-
-You can explicitly set a returned HTTP code for any action:
-
-```typescript
+@Post('/')
 @HttpCode(201)
-@Post("/users")
-saveUser(@Body() user: User) {
-    // ...
+create(@Body() post: NewPost) {
+  return posts.create(post);
 }
-```
 
-#### Controlling empty responses
+@Get('/:id')
+@OnUndefined(PostNotFoundError)
+getOne(@Param('id') id: number) {
+  return posts.find(id);
+}
 
-If your controller returns `void` or `Promise<void>` or `undefined` it will throw you 404 error.
-To prevent this if you need to specify what status code you want to return using `@OnUndefined` decorator.
-
-```typescript
-@Delete("/users/:id")
+@Delete('/:id')
 @OnUndefined(204)
-async remove(@Param("id") id: number): Promise<void> {
-    return userRepository.removeById(id);
+async remove(@Param('id') id: number): Promise<void> {
+  await posts.remove(id);
 }
 ```
 
-`@OnUndefined` is also useful when you return some object which can or cannot be undefined.
-In this example `findOneById` returns undefined in the case if user with given id was not found.
-This action will return 404 in the case if user was not found, and regular 200 in the case if it was found.
+`@OnNull` and `@OnUndefined` take a status code, or an error class to throw.
+`defaults: { nullResultCode, undefinedResultCode }` sets them for every action. Status codes outside the integers 100 to
+999 throw a `TypeError` when the decorator is applied.
+
+`@HttpCode()` gives the status of a result that is neither `null` nor `undefined`: `null` keeps its 204, or the status
+of `@OnNull()` or of the default, whatever `@HttpCode()` says. A JSON action sends `null` as the JSON `null` when its
+status has a body, such as the 404 of `@OnNull(404)`; `undefined`, and `null` from another action, are sent with an
+empty body.
+
+A redirect gets the 3xx status of its `@HttpCode()`, else a 302, and a page of `@Render()` the status of its
+`@HttpCode()`, else a 200: the statuses of `@OnNull()`, `@OnUndefined()` and their defaults are for the other actions,
+so that a redirect or a page whose action returns nothing is still sent. Their error classes are thrown for every
+action: `@OnUndefined(NotFoundError)` answers a redirect whose action found nothing with a 404. Both drivers follow
+these rules.
+
+### Headers, redirects and templates
+
+<!-- not compiled: actions, shown without their controller class -->
 
 ```typescript
-@Get("/users/:id")
-@OnUndefined(404)
-getOne(@Param("id") id: number) {
-    return userRepository.findOneById(id);
+@Get('/export')
+@ContentType('text/csv')
+@Header('Cache-Control', 'no-cache')
+export() {
+  return posts.toCsv();
+}
+
+@Post('/')
+@HttpCode(201)
+@Location('/posts/latest')
+create(@Body() post: NewPost) {
+  return posts.create(post);
+}
+
+@Get('/:id/source')
+@Redirect('https://git.example.com/posts/:repository/:id')
+source(@Param('id') id: number) {
+  return { repository: 'blog', id };
 }
 ```
 
-You can also specify error class you want to use if it returned undefined:
-
-```typescript
-import { HttpError } from 'routing-controllers';
-
-export class UserNotFoundError extends HttpError {
-  constructor() {
-    super(404, 'User not found!');
-  }
-}
-```
-
-```typescript
-@Get("/users/:id")
-@OnUndefined(UserNotFoundError)
-saveUser(@Param("id") id: number) {
-    return userRepository.findOneById(id);
-}
-```
-
-If controller action returns `null` you can use `@OnNull` decorator instead.
-
-#### Set custom headers
-
-You can set any custom header in a response:
-
-```typescript
-@Get("/users/:id")
-@Header("Cache-Control", "none")
-getOne(@Param("id") id: number) {
-    // ...
-}
-```
-
-#### Render templates
-
-If you are using server-side rendering you can render any template:
-
-```typescript
-@Get("/users/:id")
-@Render("index.html")
-getOne() {
-    return {
-        param1: "these params are used",
-        param2: "in templating engine"
-    };
-}
-```
-
-To use rendering ability make sure to configure express / koa properly.
-To use rendering ability with Koa you will need to use a rendering 3rd party such as [@koa/ejs](https://github.com/koajs/ejs),
-@koa/ejs is the only render middleware that has been tested.
-
-See [the koa render test file](./test/functional/koa-render-decorator.spec.ts) as an example.
-
-#### Throw HTTP errors
-
-If you want to return errors with specific error codes, there is an easy way:
-
-```typescript
-@Get("/users/:id")
-getOne(@Param("id") id: number) {
-
-    const user = this.userRepository.findOneById(id);
-    if (!user)
-        throw new NotFoundError(`User was not found.`); // message is optional
-
-    return user;
-}
-```
-
-Now, when user won't be found with requested id, response will be with http status code 404 and following content:
-
-```json
-{
-  "name": "NotFoundError",
-  "message": "User was not found."
-}
-```
-
-There are set of prepared errors you can use:
-
-- HttpError
-- BadRequestError
-- ForbiddenError
-- InternalServerError
-- MethodNotAllowedError
-- NotAcceptableError
-- NotFoundError
-- UnauthorizedError
-- UnprocessableEntityError
-
-You can also create and use your own errors by extending `HttpError` class.
-To define the data returned to the client, you could define a toJSON method in your error.
-
-```typescript
-class DbError extends HttpError {
-  public operationName: string;
-  public args: any[];
-
-  constructor(operationName: string, args: any[] = []) {
-    super(500);
-    Object.setPrototypeOf(this, DbError.prototype);
-    this.operationName = operationName;
-    this.args = args; // can be used for internal logging
-  }
-
-  toJSON() {
-    return {
-      status: this.httpCode,
-      failedOperation: this.operationName,
-    };
-  }
-}
-```
-
-#### Enable CORS
-
-Since CORS is a feature that is used almost in any web-api application,
-you can enable it in routing-controllers options.
-
-```typescript
-import { createExpressServer } from 'routing-controllers';
-import { UserController } from './UserController';
-
-const app = createExpressServer({
-  cors: true,
-  controllers: [UserController],
-});
-
-app.listen(3000);
-```
-
-To use cors you need to install its module.
-For express its `npm i cors`, for koa its `npm i @koa/cors`.
-You can pass cors options as well:
-
-```typescript
-import { createExpressServer } from 'routing-controllers';
-import { UserController } from './UserController';
-
-const app = createExpressServer({
-  cors: {
-    // options from cors documentation
-  },
-  controllers: [UserController],
-});
-
-app.listen(3000);
-```
-
-#### Default settings
-
-You can override default status code in routing-controllers options.
-
-```typescript
-import { createExpressServer } from 'routing-controllers';
-import { UserController } from './UserController';
-
-const app = createExpressServer({
-  defaults: {
-    //with this option, null will return 404 by default
-    nullResultCode: 404,
-
-    //with this option, void or Promise<void> will return 204 by default
-    undefinedResultCode: 204,
-
-    paramOptions: {
-      //with this option, argument will be required by default
-      required: true,
-    },
-  },
-});
-
-app.listen(3000);
-```
-
-#### Selectively disable request/response transform
-
-To disable `class-transformer` on a per-controller or per-route basis, use the `transformRequest` and `transformResponse` options on your controller and route decorators:
-
-```typescript
-@Controller("/users", {transformRequest: false, transformResponse: false})
-export class UserController {
-
-    @Get("/", {transformResponse: true}) {
-        // route option overrides controller option
-    }
-}
-```
-
-## Using middlewares
-
-You can use any existing express / koa middleware, or create your own.
-To create your middlewares there is a `@Middleware` decorator,
-and to use already exist middlewares there are `@UseBefore` and `@UseAfter` decorators.
-
-### Use existing middleware
-
-There are multiple ways to use middleware.
-For example, lets try to use [compression](https://github.com/expressjs/compression) middleware:
-
-1. Install compression middleware: `npm install compression`
-2. To use middleware per-action:
-
-   ```typescript
-   import { Controller, Get, UseBefore } from "routing-controllers";
-   let compression = require("compression");
-
-   // ...
-
-   @Get("/users/:id")
-   @UseBefore(compression())
-   getOne(@Param("id") id: number) {
-       // ...
-   }
-   ```
-
-   This way compression middleware will be applied only for `getOne` controller action,
-   and will be executed _before_ action execution.
-   To execute middleware _after_ action use `@UseAfter` decorator instead.
-
-3. To use middleware per-controller:
-
-   ```typescript
-   import { Controller, UseBefore } from 'routing-controllers';
-   let compression = require('compression');
-
-   @Controller()
-   @UseBefore(compression())
-   export class UserController {}
-   ```
-
-   This way compression middleware will be applied for all actions of the `UserController` controller,
-   and will be executed _before_ its action execution. Same way you can use `@UseAfter` decorator here.
-
-4. If you want to use compression module globally for all controllers you can simply register it during bootstrap:
-
-   ```typescript
-   import { createExpressServer } from 'routing-controllers';
-   import { UserController } from './UserController'; // we need to "load" our controller before call createExpressServer. this is required
-   let compression = require('compression');
-   let app = createExpressServer({
-     controllers: [UserController],
-   }); // creates express app, registers all controller routes and returns you express app instance
-   app.use(compression());
-   app.listen(3000); // run express application
-   ```
-
-   Alternatively, you can create a custom [global middleware](#global-middlewares) and simply delegate its execution to the compression module.
-
-### Creating your own express middleware
-
-Here is example of creating middleware for express.js:
-
-1. There are two ways of creating middleware:
-
-   First, you can create a simple middleware function:
-
-   ```typescript
-   export function loggingMiddleware(request: any, response: any, next?: (err?: any) => any): any {
-     console.log('do something...');
-     next();
-   }
-   ```
-
-   Second you can create a class:
-
-   ```typescript
-   import { ExpressMiddlewareInterface } from 'routing-controllers';
-
-   export class MyMiddleware implements ExpressMiddlewareInterface {
-     // interface implementation is optional
-
-     use(request: any, response: any, next?: (err?: any) => any): any {
-       console.log('do something...');
-       next();
-     }
-   }
-   ```
-
-2. Then you can use them this way:
-
-   ```typescript
-   import { Controller, UseBefore } from 'routing-controllers';
-   import { MyMiddleware } from './MyMiddleware';
-   import { loggingMiddleware } from './loggingMiddleware';
-
-   @Controller()
-   @UseBefore(MyMiddleware)
-   @UseAfter(loggingMiddleware)
-   export class UserController {}
-   ```
-
-   or per-action:
-
-   ```typescript
-   @Get("/users/:id")
-   @UseBefore(MyMiddleware)
-   @UseAfter(loggingMiddleware)
-   getOne(@Param("id") id: number) {
-       // ...
-   }
-   ```
-
-   `@UseBefore` executes middleware before controller action.
-   `@UseAfter` executes middleware after each controller action.
-
-### Creating your own koa middleware
-
-Here is example of creating middleware for koa.js:
-
-1. There are two ways of creating middleware:
-
-   First, you can create a simple middleware function:
-
-   ```typescript
-   export function use(context: any, next: (err?: any) => Promise<any>): Promise<any> {
-     console.log('do something before execution...');
-     return next()
-       .then(() => {
-         console.log('do something after execution');
-       })
-       .catch(error => {
-         console.log('error handling is also here');
-       });
-   }
-   ```
-
-   Second you can create a class:
-
-   ```typescript
-   import { KoaMiddlewareInterface } from 'routing-controllers';
-
-   export class MyMiddleware implements KoaMiddlewareInterface {
-     // interface implementation is optional
-
-     use(context: any, next: (err?: any) => Promise<any>): Promise<any> {
-       console.log('do something before execution...');
-       return next()
-         .then(() => {
-           console.log('do something after execution');
-         })
-         .catch(error => {
-           console.log('error handling is also here');
-         });
-     }
-   }
-   ```
-
-2. Then you can them this way:
-
-   ```typescript
-   import { Controller, UseBefore } from 'routing-controllers';
-   import { MyMiddleware } from './MyMiddleware';
-   import { loggingMiddleware } from './loggingMiddleware';
-
-   @Controller()
-   @UseBefore(MyMiddleware)
-   @UseAfter(loggingMiddleware)
-   export class UserController {}
-   ```
-
-   or per-action:
-
-   ```typescript
-   @Get("/users/:id")
-   @UseBefore(MyMiddleware)
-   @UseAfter(loggingMiddleware)
-   getOne(@Param("id") id: number) {
-       // ...
-   }
-   ```
-
-   `@UseBefore` executes middleware before controller action.
-   `@UseAfter` executes middleware after each controller action.
+The headers of an action apply to its successful responses only, never to its errors.
+
+A redirect has the status 302, or the 3xx status of `@HttpCode()`: `@HttpCode(301)` for a permanent one, or
+`@HttpCode(307)` and `@HttpCode(308)` to have the client send the same method and body again.
+
+`@Redirect()` fills each `:name` of its URL with the value of the same name in the result, URL-encoded, so a value stays
+inside its segment: `../admin` becomes `..%2Fadmin`. An action that returns a string redirects there instead, and one
+that returns nothing to the URL as written. A name without a value is a 500. The result is read after the interceptors,
+so an interceptor that wraps the results, such as `{ payload: result }`, hides the values that the template needs: apply
+such an interceptor to the controllers without redirects.
+
+A string that the action returns is used as written, as the `Location` of the response. Never return one that the
+request gave, such as a `?next=` parameter, without checking it: a link to your server would send its users to any site.
+Compare its origin, `new URL(target, base).origin` with your own URL as `base`, with a list of the origins you allow; a
+check that the target starts with `/` lets `//evil.example` and `/\evil.example` through, which browsers take for other
+hosts. Prefer a template, whose values are URL-encoded inside their segments; a template whose host is a `:name`, such
+as `https://:host/`, still takes the host from the result.
+
+`@Render('template')` renders a template with the result as its locals: on Express through the view engine of the
+application, on Koa through a renderer that gives the context a `render` method, such as @koa/ejs. A template that
+renders nothing is sent as an empty page.
+
+### Streams and binary data
+
+A Node.js stream, a web `ReadableStream`, or a readable stream of another library with the methods and fields of a
+Node.js `Readable`, such as those of readable-stream, is piped to the response, and a `Buffer` or another typed array is
+sent as bytes, without class-transformer. Another object with a `pipe()` method, such as an RxJS Observable, is no
+stream: it goes out as JSON. Set their type with `@ContentType()`: without it, both drivers send them as
+`application/octet-stream`, so that a browser never takes the bytes, such as those of a file a user uploaded, for a page
+of your site. On Express, a stream that fails before its first byte is answered as an error of the action, and one that
+fails later cuts the response and goes to [`onLateError`](#errors-after-the-response-started); the stream is destroyed
+when the client leaves. On Koa, Koa pipes the stream itself, closes the connection when the stream fails, and emits
+`error` on the application.
+
+## Middlewares
 
 ### Global middlewares
 
-Global middlewares run before each request, always.
-To make your middleware global mark it with `@Middleware` decorator and specify if it runs after or before controllers actions.
+A global middleware is a class decorated with `@Middleware()`, listed in the `middlewares` option. `type: 'before'`
+middlewares run before the routes, `type: 'after'` ones after the action has answered:
 
 ```typescript
-import { Middleware, ExpressMiddlewareInterface } from 'routing-controllers';
+import type { NextFunction, Request, Response } from 'express';
+import { Middleware } from '@kken94/routing-controllers';
+import type { ExpressMiddlewareInterface } from '@kken94/routing-controllers/express';
 
 @Middleware({ type: 'before' })
-export class LoggingMiddleware implements ExpressMiddlewareInterface {
-  use(request: any, response: any, next: (err: any) => any): void {
-    console.log('do something...');
+export class RequestLogger implements ExpressMiddlewareInterface {
+  use(request: Request, response: Response, next: NextFunction): void {
+    // The path, not the URL: a query string can carry a token.
+    console.log(request.method, request.path);
     next();
   }
 }
 ```
 
-To enable this middleware, specify it during routing-controllers initialization:
+```typescript
+import type { Context, Next } from 'koa';
+import { Middleware } from '@kken94/routing-controllers';
+import type { KoaMiddlewareInterface } from '@kken94/routing-controllers/koa';
+
+@Middleware({ type: 'before' })
+export class Timing implements KoaMiddlewareInterface {
+  async use(context: Context, next: Next): Promise<void> {
+    const start = performance.now();
+    await next();
+    context.set('Server-Timing', `total;dur=${(performance.now() - start).toFixed(1)}`);
+  }
+}
+```
+
+Middlewares of one type run by descending `priority`, then in the order of the list. With a `routePrefix`, they run for
+the paths under it only. A middleware that throws, or returns a rejected promise, passes its error on once, to the
+[error handling](#errors), on both drivers: an `UnauthorizedError` of an authentication middleware is answered as a 401.
+On Express, an `HttpError` passed to `next` goes the same way; other errors passed to `next` go on to the error
+middlewares as they are.
+
+### Middlewares of controllers and actions
+
+`@UseBefore()` and `@UseAfter()` attach middlewares to a controller or an action. They take middleware classes, which
+need no `@Middleware()` and no listing, or plain middleware functions:
 
 ```typescript
-import { createExpressServer } from 'routing-controllers';
-import { UserController } from './UserController';
-import { LoggingMiddleware } from './LoggingMiddleware';
+import type { NextFunction, Request, Response } from 'express';
+import { Get, JsonController, UseBefore } from '@kken94/routing-controllers';
 
-createExpressServer({
+function noStore(request: Request, response: Response, next: NextFunction): void {
+  response.set('Cache-Control', 'no-store');
+  next();
+}
+
+@JsonController('/reports')
+@UseBefore(noStore)
+export class ReportController {
+  @Get('/')
+  @UseBefore(AuditMiddleware)
+  list() {
+    return reports.list();
+  }
+}
+```
+
+The middlewares of the controller run before those of the action.
+
+### The order of a request
+
+Each request to an action goes through these steps, on both drivers:
+
+1. the global `before` middlewares;
+2. the body parser, for the actions that read the body;
+3. the authorization check, for the actions with `@Authorized()`;
+4. the uploads, for the actions with `@UploadedFile()` or `@UploadedFiles()`;
+5. the `@UseBefore()` middlewares, of the controller then of the action;
+6. the action, with its parameters, then the [interceptors](#interceptors): a JSON action that reads the body first
+   answers a body that nothing read, of a media type that it does not take, with a 415;
+7. the `@UseAfter()` middlewares, then the global `after` middlewares, except on Express after binary data or a stream.
+
+A request that fails the authorization check never reaches the middlewares of the action, nor its uploads. A middleware
+that sets `request.user` for the `authorizationChecker` must therefore be a global `before` middleware, or its work must
+move into the checker: a `@UseBefore()` middleware runs too late.
+
+After the last step, the request ends: the middlewares that the application adds after routing-controllers, such as a
+404 handler, see only the requests that no action answered
+([typestack/routing-controllers#1356](https://github.com/typestack/routing-controllers/issues/1356),
+[typestack/routing-controllers#1510](https://github.com/typestack/routing-controllers/issues/1510)). Global `after`
+middlewares also run for the requests that no action answers, before they go on.
+
+## Interceptors
+
+An interceptor receives the result of an action and returns the result to send:
+
+```typescript
+import type { Action, InterceptorInterface } from '@kken94/routing-controllers';
+import { Interceptor } from '@kken94/routing-controllers';
+
+@Interceptor({ priority: 10 })
+export class EnvelopeInterceptor implements InterceptorInterface {
+  intercept(action: Action, content: unknown) {
+    return { data: content };
+  }
+}
+```
+
+Global interceptors are listed in the `interceptors` option and run for every action, by descending `priority`, then in
+the order of the list. `@UseInterceptor()` attaches interceptors to a controller or an action: classes, or functions of
+the action and the result:
+
+<!-- not compiled: an action, shown without its controller class -->
+
+```typescript
+@Get('/')
+@UseInterceptor((action: Action, content: unknown) => (Array.isArray(content) ? content.slice(0, 100) : content))
+list() {
+  return posts.list(1);
+}
+```
+
+The global interceptors run first, then those of the controller, then those of the action.
+
+## Errors
+
+### HTTP errors
+
+Throw an `HttpError` to answer with its status:
+
+```typescript
+import { Get, JsonController, NotFoundError, Param } from '@kken94/routing-controllers';
+
+@JsonController('/users')
+export class UserLookupController {
+  @Get('/:id')
+  async getOne(@Param('id') id: number) {
+    const user = await users.find(id);
+    if (user === undefined) throw new NotFoundError('There is no such user.');
+    return user;
+  }
+}
+```
+
+| Class                       | Status     |
+| --------------------------- | ---------- |
+| `BadRequestError`           | 400        |
+| `UnauthorizedError`         | 401        |
+| `ForbiddenError`            | 403        |
+| `NotFoundError`             | 404        |
+| `MethodNotAllowedError`     | 405        |
+| `NotAcceptableError`        | 406        |
+| `PayloadTooLargeError`      | 413        |
+| `UnsupportedMediaTypeError` | 415        |
+| `UnprocessableEntityError`  | 422        |
+| `InternalServerError`       | 500        |
+| `HttpError`                 | 400 to 599 |
+
+The status of an `HttpError` is the status of an error, from 400 to 599. One with another code, which would send the
+error as a success, a redirect or an interim response, such as `new HttpError(200)`, gets a 500 instead.
+
+Every constructor takes the message, optional, and its options last: `cause`, as in `ErrorOptions`, and `headers`, which
+its response carries. A 405 says in `Allow` which methods the resource takes, as RFC 9110 requires, and a 401 says in
+`WWW-Authenticate` how to authenticate:
+
+```typescript
+import { MethodNotAllowedError, UnauthorizedError } from '@kken94/routing-controllers';
+
+export function refuseChange(): never {
+  throw new MethodNotAllowedError('Orders are read-only.', { headers: { Allow: 'GET, HEAD' } });
+}
+
+export function refuseAnonymous(): never {
+  throw new UnauthorizedError('A token is required.', { headers: { 'WWW-Authenticate': 'Bearer realm="api"' } });
+}
+```
+
+An error never sets the headers that only the server may write: those that frame the message, such as `Content-Length`,
+`Transfer-Encoding` and `Connection`, and `Content-Type`, `Set-Cookie`, `Proxy-Authenticate` and `Proxy-Authorization`.
+A name or a value that is not valid in a header is left out too, and the error is still answered.
+
+Errors of your own extend these classes:
+
+```typescript
+import { HttpError, type HttpErrorOptions } from '@kken94/routing-controllers';
+
+export class OrderConflictError extends HttpError {
+  readonly orderId: string;
+
+  constructor(orderId: string, options?: HttpErrorOptions) {
+    super(409, 'The order was changed by another request.', options);
+    this.orderId = orderId;
+  }
+
+  toJSON() {
+    return { ...this.toProblemDetails(), type: 'https://example.com/problems/order-conflict', orderId: this.orderId };
+  }
+}
+```
+
+They are plain subclasses: no `Object.setPrototypeOf` is needed, and `instanceof` works. A direct subclass of
+`HttpError` that sets no name is named after its class; a subclass of another error class, such as `NotFoundError`,
+keeps the name of that class unless it sets its own.
+
+The library throws errors of its own, all exported from the root, so that `instanceof` tells them apart:
+
+| Class                                 | Extends               | Status | Thrown when                                                               |
+| ------------------------------------- | --------------------- | ------ | ------------------------------------------------------------------------- |
+| `ParamRequiredError`                  | `BadRequestError`     | 400    | A required parameter is missing.                                          |
+| `ParamNormalizationError`             | `BadRequestError`     | 400    | A value cannot be converted to the type of its parameter.                 |
+| `ParameterParseJsonError`             | `BadRequestError`     | 400    | A value read as JSON is not JSON.                                         |
+| `ParamValidationError`                | `BadRequestError`     | 400    | A value fails its validation.                                             |
+| `ParamSchemaError`                    | `BadRequestError`     | 400    | A value fails the Standard Schema validator of its `schema` option.       |
+| `ParamDepthExceededError`             | `BadRequestError`     | 400    | A value is nested more than `maxDepth` levels deep.                       |
+| `AuthorizationRequiredError`          | `UnauthorizedError`   | 401    | The checker denies an action without roles, or a required user is absent. |
+| `AccessDeniedError`                   | `ForbiddenError`      | 403    | The checker denies an action with roles.                                  |
+| `AuthorizationCheckerNotDefinedError` | `InternalServerError` | 500    | `@Authorized()` without `authorizationChecker`, at startup.               |
+| `CurrentUserCheckerNotDefinedError`   | `InternalServerError` | 500    | `@CurrentUser()` without `currentUserChecker`, on a request.              |
+| `ResponseValidationError`             | `Error`               | 500    | A result that its `@ResponseSchema()` refuses, with `responseValidation`. |
+| `ParamConfigurationError`             | `TypeError`           | none   | Parameters that cannot be handled, at startup.                            |
+
+The errors at startup stop the server before it answers any request ([Startup errors](#startup-errors)). The startup
+checks report a `@CurrentUser()` without `currentUserChecker` in a `ParamConfigurationError`, so that a request meets
+`CurrentUserCheckerNotDefinedError` only when the checker was removed from the driver afterwards. A
+`ResponseValidationError` is a fault of the server, which the client gets as the generic 500
+([Validating responses](#validating-responses)).
+
+### Error responses
+
+The body of an error response is a problem details object of [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html),
+sent as `application/problem+json`. An `HttpError` gives its status, the reason phrase of the status as the `title`, its
+message as the `detail`, and its name:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Not Found",
+  "status": 404,
+  "detail": "There is no such user.",
+  "name": "NotFoundError"
+}
+```
+
+The `type` is `about:blank`, the problem that the status itself describes, unless the class declares its own. The
+`title` is left out for a status without a reason phrase, such as 418 or 499, and the `detail` when the message is empty
+or repeats the title, as in `new NotFoundError('Not Found')`. `name` is a member that routing-controllers adds, as are
+`errors` and `paramName` in the 400 of a parameter that is not valid ([Validation errors](#validation-errors)), and
+`stack` in [development mode](#development-mode). There is no `instance`: an [errorFormatter](#shaping-error-responses)
+can add one.
+
+The other fields of an error stay on the server. A class that sends more, or declares its own type of problem, defines a
+`toJSON()`, as `OrderConflictError` above, and builds it on the problem details that `toProblemDetails()` gives: its
+result is then the whole body. `HttpError` declares no `toJSON()`, so that yours may return any type and needs no
+`override`. An object goes out as `application/problem+json`, anything else, such as a list, as `application/json`.
+
+Anything else that an action or a middleware throws, an `Error` or any other value, gets a 500 that says nothing about
+its cause, since its message and fields can hold what clients must not see:
+
+```json
+{ "type": "about:blank", "title": "Internal Server Error", "status": 500, "name": "InternalServerError" }
+```
+
+A client error keeps its own 4xx status: an error with a `status` or `statusCode` from 400 to 499 that either says its
+message is for the client, with `expose: true` as Koa's `context.throw()` and the http-errors package set it, or was
+raised while the request was checked, before the action ran. That is the case of the errors of a middleware before the
+action, global or of the action, thrown or passed to `next`, of the `authorizationChecker`, of the `currentUserChecker`
+and of a parameter decorator, such as the 401 of express-jwt or passport. The body has the name of the error, and its
+message as the `detail` only when it is exposed, since such a message may quote the request:
+
+```json
+{ "type": "about:blank", "title": "Unauthorized", "status": 401, "name": "UnauthorizedError" }
+```
+
+Any other error of the action keeps the generic 500, whatever status it carries: the error of a request that the action
+sent to another server, such as the one of axios, has the status of that server's answer. Throw an `HttpError` to choose
+the status.
+
+The actions of a `@Controller()` answer errors as text: the message of an `HttpError`, else its name; the message of a
+client error when it is exposed, else the reason phrase of its status, else its name; or `Internal Server Error`. Every
+error response is sent with `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`, and without the headers
+that the action sets for its successes.
+
+The headers of an error go out with it: those of the `headers` option of an `HttpError`, and the `Allow`, `Retry-After`
+and `WWW-Authenticate` of a client error whose message is exposed, such as the one of
+`context.throw(405, { headers: { Allow: 'GET' } })` on Koa, but none of its other headers. A 401 without a
+`WWW-Authenticate` gets the challenge of the `authorizationChallenge` option, such as `'Bearer realm="api"'`, as RFC
+9110 asks of every 401: those of `@Authorized()`, of the `currentUserChecker` and of an `UnauthorizedError` alike.
+
+Messages never quote the request: no URL, query string or value. For example `Query parameter "page" is required.`,
+`Given parameter page is invalid: its value cannot be parsed into number.`, `Authorization is required.` and
+`Access is denied.`.
+
+### Errors that no action answers
+
+Some errors come before any action, or without one: those of the global middlewares that run before the routes, the 400
+of a route parameter that is not valid percent-encoding, and the requests that no route answers. On a server whose
+actions are all JSON, as `@JsonController()` declares them, they are problem details too, and on a server whose actions
+are all text, text. On a server with both, they follow the `Accept` header of the request, with `Vary: Accept`: text
+when it prefers `text/plain`, and problem details otherwise, as RFC 9457 allows.
+
+`createKoaServer` answers the requests that Koa would answer with a 404 in text: a path that no route matches gets a
+404, a method that the route of the path does not take a 405, with the methods it takes in `Allow`, and a method that
+the router does not know, such as `PROPFIND`, a 501. An action that answers a 404 itself, as `@OnUndefined(404)` does,
+keeps its answer. `useKoaServer` leaves these requests to the application, which may answer them itself; to have them
+answered there too, create the driver:
+
+```typescript
+import Koa from 'koa';
+import { createExecutor } from '@kken94/routing-controllers';
+import { KoaDriver } from '@kken94/routing-controllers/koa';
+
+const app = new Koa();
+const driver = new KoaDriver(app);
+// Before the controllers, so that it sees the response that every other middleware leaves.
+driver.answerUnmatchedRequests();
+createExecutor(driver, { controllers: [UserController] });
+app.listen(3000);
+```
+
+On Express, a catch-all 404 inside `createExpressServer` would hide the routes and middlewares that the application
+registers after it. `notFoundHandler()`, from `@kken94/routing-controllers/express`, answers with the problem details of
+a 404 where the application registers it, last. It knows nothing of the actions of the server, so it always answers
+problem details, whatever the actions and the `Accept` header of the request:
+
+```typescript
+import { createExpressServer, notFoundHandler } from '@kken94/routing-controllers/express';
+
+const app = createExpressServer({ controllers: [UserController] });
+// The routes and middlewares of the application.
+app.use(notFoundHandler());
+app.listen(3000);
+```
+
+It takes an `errorFormatter`, as the servers do, and leaves a response already under way to the step that started it.
+
+### Development mode
+
+With `development: true`, JSON error responses also carry the `stack`, text ones are the stack, and errors that are not
+an `HttpError` show their name and message, as `name` and `detail`, never their other fields; an `HttpError` with a code
+that is not the status of an error shows them with its 500. It is off unless set: NODE_ENV does not change it. Never
+turn it on for a server that clients outside development reach.
+
+### Shaping error responses
+
+`errorFormatter` receives the error, the action and the default response, `{ status, body, headers }`, and returns the
+response to send. It is the place to log errors and to change the bodies:
+
+```typescript
+import { randomUUID } from 'node:crypto';
+import { createExpressServer } from '@kken94/routing-controllers/express';
+
+const app = createExpressServer({
   controllers: [UserController],
-  middlewares: [LoggingMiddleware],
-}).listen(3000);
+  errorFormatter: (error, action, response) => {
+    const instance = `urn:uuid:${randomUUID()}`;
+    if (response.status >= 500 && error instanceof Error) logger.error(instance, error.name, error.message);
+    // The problem details of a JSON action, with an instance that the logs can find.
+    if (typeof response.body !== 'object' || response.body === null) return response;
+    return { ...response, body: { ...response.body, instance } };
+  },
+});
 ```
 
-### Error handlers
+Log the status, the name and the message of an error, and the method and the path of its request, rather than the whole
+error or the URL: the fields of an error can hold what the request sent, such as the request itself with its
+`Authorization` header, the errors of class-validator hold the values they refused, and a query string can carry a
+token.
 
-Error handlers are specific only to express.
-Error handlers work same way as middlewares, but implement `ExpressErrorMiddlewareInterface`:
+It must return, synchronously, an object with a status from 400 to 599, and with its headers, if any, in an object. When
+it throws, or returns anything else, the default response is sent. A promise, from an `async` formatter that a cast let
+through, also gets the default response, and its rejection is caught. To log to an asynchronous service, start the call
+in the formatter without awaiting it, and catch its errors. It runs with the default error handler only.
 
-1. Create a class that implements the `ErrorMiddlewareInterface` interface:
+Problem details repeat the status in the body: a formatter that changes the status changes `body.status` too, as in
+`{ ...response, status: 503, body: { ...body, status: 503, title: 'Service Unavailable' } }`.
 
-   ```typescript
-   import { Middleware, ExpressErrorMiddlewareInterface } from 'routing-controllers';
+The headers of its response are sent, except those that frame the message, such as `Content-Length`. Their
+`Content-Type` gives the media type of the body, which is sent as written when it is a string, and as JSON otherwise; a
+`Content-Type` that is not a media type is ignored. The default response has `Content-Type: application/problem+json`
+for problem details: keep its headers, as above, to send problem details, or leave them out. Without a `Content-Type`,
+JSON actions answer the body as `application/json`, and the others send a string body as text and anything else as
+`application/json`.
 
-   @Middleware({ type: 'after' })
-   export class CustomErrorHandler implements ExpressErrorMiddlewareInterface {
-     error(error: any, request: any, response: any, next: (err: any) => any) {
-       console.log('do something...');
-       next();
-     }
-   }
-   ```
+`defaultErrorHandler: false` turns the default responses off. On Express the errors then go to the next error middleware
+of your application. On Koa they are rethrown, to a middleware of yours that catches them: Koa's own handler reads the
+`status` of an error, not the `httpCode` of an `HttpError`, and would answer each of them with a 500.
 
-Custom error handlers are invoked after the default error handler, so you won't be able to change response code or headers.
-To prevent this, you have to disable default error handler by specifying `defaultErrorHandler` option in createExpressServer or useExpressServer:
+### Errors after the response started
+
+An error can come once the status and the headers of the response went out: on Express, the failure of a stream after
+its first byte, or of an `@UseAfter()` middleware after the action answered; on Koa, the failure of a step after an
+action that answered itself, with `context.respond = false`. The response cannot change anymore: the error is not
+answered, and Express closes a response cut short, so that the client sees a failure rather than a short body. The
+`onLateError` option receives these errors, with the action of the request, so that you can log them; the
+`errorFormatter` never sees them:
 
 ```typescript
-createExpressServer({
-  defaultErrorHandler: false, // disable default error handler, only if you have your own error handler
-}).listen(3000);
+import type { Request } from 'express';
+import { createExpressServer } from '@kken94/routing-controllers/express';
+
+const app = createExpressServer({
+  controllers: [UserController],
+  onLateError: (error, action) => {
+    const { method, path } = action.request as Request;
+    logger.error('The response was already under way', method, path, error instanceof Error ? error.name : error);
+  },
+});
 ```
 
-### Loading middlewares, interceptors and controllers from directories
+A handler that throws or rejects is ignored. On Koa, a stream that fails is Koa's: it closes the connection and emits
+`error` on the application, which `app.on('error', ...)` receives. With `defaultErrorHandler: false`, the failure of a
+stream on Express goes to the error middlewares of the application, after its first byte too: check
+`response.headersSent` there.
 
-Also you can load middlewares from directories. Also you can use glob patterns:
+### Error middlewares
 
-```typescript
-import { createExpressServer } from 'routing-controllers';
-import path from 'path';
-
-createExpressServer({
-  controllers: [path.join(__dirname, '/controllers/**/*.js')],
-  middlewares: [path.join(__dirname, '/middlewares/**/*.js')],
-  interceptors: [path.join(__dirname, '/interceptors/**/*.js')],
-}).listen(3000);
-```
-
-## Using interceptors
-
-Interceptors are used to change or replace the data returned to the client.
-You can create your own interceptor class or function and use to all or specific controller or controller action.
-It works pretty much the same as middlewares.
-
-### Interceptor function
-
-The easiest way is to use functions directly passed to `@UseInterceptor` of the action.
+On Express, a global middleware with an `error()` method receives the errors of the actions, before the default error
+handler. It can answer, or pass the error on:
 
 ```typescript
-import { Get, Param, UseInterceptor } from "routing-controllers";
+import type { NextFunction, Request, Response } from 'express';
+import { Middleware } from '@kken94/routing-controllers';
+import type { ExpressErrorMiddlewareInterface } from '@kken94/routing-controllers/express';
 
-// ...
-
-@Get("/users")
-@UseInterceptor(function(action: Action, content: any) {
-    // here you have content returned by this action. you can replace something
-    // in it and return a replaced result. replaced result will be returned to the user
-    return content.replace(/Mike/gi, "Michael");
-})
-getOne(@Param("id") id: number) {
-    return "Hello, I am Mike!"; // client will get a "Hello, I am Michael!" response.
-}
-```
-
-You can use `@UseInterceptor` per-action, or per-controller.
-If its used per-controller then interceptor will apply to all controller actions.
-
-### Interceptor classes
-
-You can also create a class and use it with `@UseInterceptor` decorator:
-
-```typescript
-import { Interceptor, InterceptorInterface, Action } from 'routing-controllers';
-
-export class NameCorrectionInterceptor implements InterceptorInterface {
-  intercept(action: Action, content: any) {
-    return content.replace(/Mike/gi, 'Michael');
+@Middleware({ type: 'after' })
+export class ErrorReporter implements ExpressErrorMiddlewareInterface {
+  error(error: unknown, request: Request, response: Response, next: NextFunction): void {
+    const reason = error instanceof Error ? `${error.name}: ${error.message}` : typeof error;
+    console.error(request.method, request.path, reason);
+    next(error);
   }
 }
 ```
 
-And use it in your controllers this way:
+The default error handler is registered last, answers in the format of the action, and keeps the connection open.
+
+Errors of requests that routing-controllers did not start, such as those of your own routes, pass it untouched.
+
+Express raises some errors before an action starts, such as the 400 of its router for a malformed percent-encoding in a
+path. In an application or router that `createExpressServer` or `createExpressRouter` creates, the default error handler
+answers them, as [errors that no action answers](#errors-that-no-action-answers), without quoting the request. With
+`useExpressServer` they go on to your application: Express's finalhandler answers them with an HTML page that quotes the
+path, and a stack trace unless NODE_ENV is `production`. Run with `NODE_ENV=production`, or add an error middleware of
+your own after `useExpressServer`.
+
+### Startup errors
+
+A server whose configuration cannot work stops when it starts, before it registers any route. The error names what is
+wrong and the fix:
+
+- a `ParamConfigurationError` lists every parameter that cannot be handled: an unknown type, a class-typed `@Param()`, a
+  validated class without rules or with a `@ValidateNested()` property without a class, a validated class with
+  `classTransformer: false`, a `@HeaderParams()`, `@CookieParams()` or validated `@Session()` class with `whitelist` and
+  `forbidNonWhitelisted`, `@CurrentUser()` without `currentUserChecker`, uploads without `multer`, `@State()` on
+  Express, and a `schema` option that is no Standard Schema validator or comes with `type`, `isArray`, `transform` or
+  `validate`;
+- an `AuthorizationCheckerNotDefinedError` when an action has `@Authorized()` and there is no `authorizationChecker`;
+- a `TypeError` for a list that holds anything but classes, a `routePrefix` with route syntax, the route of an action
+  without its leading slash, such as `@Get('list')`, a base route that ends with a slash in front of the route of an
+  action, such as `@Controller('/users/')`, a route that does not start with `/` once the base route of its controller
+  is in front of it, a `cors` or `multer` option that is not a function, a `bodyParser` option that does not hold the
+  options of the parsers of the driver, an `errorFormatter` or `onLateError` that is not a function, an
+  `authorizationChallenge` that is not the value of a header, a `responseValidation` with `whitelist` and without
+  `forbidNonWhitelisted`, and the options of earlier versions `classToPlainTransformOptions`,
+  `plainToClassTransformOptions` and `errorOverridingMap`;
+- a `TypeError` that lists the actions whose responses `responseValidation` would all refuse, or not check: a class of
+  their `@ResponseSchema()` without validation rules, while `forbidUnknownValues` is on, its default, or with a
+  `@ValidateNested()` property without a class.
+
+The decorators check their own arguments when they are applied: a status code out of range, or a decorator in the wrong
+place, throws a `TypeError` while the class is defined.
+
+## Validation
+
+Validation is on by default. A class-typed parameter is built with class-transformer and validated with class-validator
+before the action runs, so the action receives a valid instance:
 
 ```typescript
-import { Get, Param, UseInterceptor } from "routing-controllers";
-import { NameCorrectionInterceptor } from "./NameCorrectionInterceptor";
+import { Type } from '@kken94/class-transformer';
+import { IsEmail, IsString, Length, ValidateNested } from '@kken94/class-validator';
 
-// ...
+class Address {
+  @IsString()
+  street!: string;
 
-@Get("/users")
-@UseInterceptor(NameCorrectionInterceptor)
-getOne(@Param("id") id: number) {
-    return "Hello, I am Mike!"; // client will get a "Hello, I am Michael!" response.
-}
-```
-
-### Global interceptors
-
-You can create interceptors that will affect all controllers in your project by creating interceptor class
-and mark it with `@Interceptor` decorator:
-
-```typescript
-import { Interceptor, InterceptorInterface, Action } from 'routing-controllers';
-
-@Interceptor()
-export class NameCorrectionInterceptor implements InterceptorInterface {
-  intercept(action: Action, content: any) {
-    return content.replace(/Mike/gi, 'Michael');
-  }
-}
-```
-
-## Creating instances of classes from action params
-
-When user sends a json object and you are parsing it, sometimes you want to parse it into object of some class, instead of parsing it into simple literal object.
-You have ability to do this using [class-transformer][4].
-To use it simply specify a `classTransformer: true` option on application bootstrap:
-
-```typescript
-import { createExpressServer } from 'routing-controllers';
-
-createExpressServer({
-  classTransformer: true,
-}).listen(3000);
-```
-
-Now, when you parse your action params, if you have specified a class, routing-controllers will create you a class
-of that instance with the data sent by a user:
-
-```typescript
-export class User {
-  firstName: string;
-  lastName: string;
-
-  getName(): string {
-    return this.lastName + ' ' + this.firstName;
-  }
+  @IsString()
+  city!: string;
 }
 
-@Controller()
-export class UserController {
-  post(@Body() user: User) {
-    console.log('saving user ' + user.getName());
-  }
-}
-```
+export class NewCustomer {
+  @Length(1, 100)
+  name!: string;
 
-If `User` is an interface - then simple literal object will be created.
-If its a class - then instance of this class will be created.
-
-This technique works with `@Body`, `@Param`, `@QueryParam`, `@BodyParam`, and other decorators.
-Learn more about class-transformer and how to handle more complex object constructions [here][4].
-This behaviour is enabled by default.
-If you want to disable it simply pass `classTransformer: false` to createExpressServer method. Alternatively you can disable transforming for [individual controllers or routes](#selectively-disable-requestresponse-transforming).
-
-## Controller Inheritance
-
-Often your application may need to have an option to inherit controller from another to reuse code and avoid duplication.
-A good example of the use is the CRUD operations which can be hidden inside `AbstractBaseController` with the possibility to add new and overload methods, the template method pattern.
-
-```typescript
-@Controller(`/product`)
-class ProductController extends AbstractControllerTemplate {}
-@Controller(`/category`)
-class CategoryController extends AbstractControllerTemplate {}
-abstract class AbstractControllerTemplate {
-  @Post()
-  public create() {}
-
-  @Get()
-  public read() {}
-
-  @Put()
-  public update() {}
-
-  @Delete()
-  public delete() {}
-}
-```
-
-https://en.wikipedia.org/wiki/Template_method_pattern
-
-## Auto validating action params
-
-Sometimes parsing a json object into instance of some class is not enough.
-E.g. `class-transformer` doesn't check whether the property's types are correct, so you can get runtime error if you rely on TypeScript type safe. Also you may want to validate the object to check e.g. whether the password string is long enough or entered e-mail is correct.
-
-It can be done easily thanks to integration with [class-validator][9]. This behaviour is **enabled** by default. If you want to disable it, you need to do it explicitly e.g. by passing `validation: false` option on application bootstrap:
-
-```typescript
-import { createExpressServer } from 'routing-controllers';
-
-createExpressServer({
-  validation: false,
-}).listen(3000);
-```
-
-If you want to turn on the validation only for some params, not globally for every parameter, you can do this locally by setting `validate: true` option in parameter decorator options object:
-
-```typescript
-@Post("/login")
-login(@Body({ validate: true }) user: User) {}
-```
-
-Now you need to define the class which type will be used as type of controller's method param.
-Decorate the properties with appropriate validation decorators.
-
-```typescript
-export class User {
   @IsEmail()
-  email: string;
+  email!: string;
 
-  @MinLength(6)
-  password: string;
+  @ValidateNested()
+  @Type(() => Address)
+  address!: Address;
 }
 ```
 
-If you haven't used class-validator yet, you can learn how to use the decorators and handle more complex object validation [here][9].
-
-Now, if you have specified a class type, your action params will be not only an instance of that class (with the data sent by a user) but they will be validated too, so you don't have to worry about eg. incorrect e-mail or too short password and manual checks every property in controller method body.
+The classes that `PartialType`, `PickType`, `OmitType` and `IntersectionType` of
+[`@kken94/class-validator/mapped-types`](https://github.com/kKen94/class-validator#mapped-types) make work as parameter
+types too, with the rules, the class-transformer decorators and the declared types of the properties they take:
 
 ```typescript
-@Controller()
+import { OmitType, PartialType } from '@kken94/class-validator/mapped-types';
+
+export class CustomerUpdate extends PartialType(NewCustomer) {}
+export class CustomerSummary extends OmitType(NewCustomer, ['address']) {}
+```
+
+The `validation` option gives the options of class-validator for every parameter, and the `validate` option of a
+parameter is merged over them:
+
+```typescript
+import { createExpressServer } from '@kken94/routing-controllers/express';
+
+const app = createExpressServer({
+  controllers: [CustomerController],
+  validation: { whitelist: true, forbidNonWhitelisted: true },
+});
+```
+
+`whitelist` strips the properties that have no rule, and `forbidNonWhitelisted` rejects them. `validate: false` on a
+parameter, or `validation: false` on the server, turns validation off; `validate: true`, or options, on a parameter turn
+it on for that parameter even then. The whitelist strips the instance that class-transformer builds from the request,
+never an object of your application: a value that already is an instance of the class of the parameter, such as a user
+in the session or the state, is validated without `whitelist` and `forbidNonWhitelisted`, and left as it is.
+
+### Validation errors
+
+A value that fails validation gets a 400 `ParamValidationError`, a `BadRequestError`, whose body carries the errors of
+class-validator, as in [the first example](#what-is-routing-controllers):
+
+- `detail` lists at most ten failed properties with their rules, such as
+  `Request body is invalid: email (isEmail), address.city (isString)`;
+- `errors` holds the `ValidationError` objects, with the invalid `value` and without the `target` object;
+  `validation: { validationError: { target: true } }` adds the targets, and `{ value: false }` removes the values. The
+  errors of the headers, the cookies, the session and the state leave out the values, and the targets that hold them,
+  whatever the server's options: they hold credentials, such as an `Authorization` header or a session cookie, and the
+  data of the server. Only the `validate` option of the parameter itself gives them back, with
+  `validationError: { value: true }` or `{ target: true }`;
+- `paramName` names the parameter, when it has a name.
+
+For an array, each invalid item is an error whose `property` is its index. A validator that throws, such as a custom
+rule with a bug, gives a 500, not a 400.
+
+A value nested more deeply than class-transformer builds or class-validator validates, 64 levels unless their `maxDepth`
+option, in `plainToInstanceOptions`, `validation` or the options of the parameter, says otherwise, gets a 400
+`ParamDepthExceededError`, whose `detail` names the limit: such a value is made to exhaust the stack of the server, and
+is no data that an action expects. A result of an action that is nested that deep, such as one that refers to itself, is
+a fault of the server: a 500.
+
+### What validation never skips
+
+routing-controllers 0.x turned class-validator's `forbidUnknownValues` off, which let invalid values through
+([typestack/routing-controllers#518](https://github.com/typestack/routing-controllers/issues/518)). It now stays `true`,
+its default, so a value that is not an instance of the class is rejected. A value that can never be one, such as a
+number or an array where an object is expected, is rejected even with `forbidUnknownValues: false`. What would make
+validation pass anything is a startup error instead, which names the class and the property:
+
+- a validated class without rules, which `forbidUnknownValues` would reject on every request;
+- a `@ValidateNested()` property whose class class-transformer cannot know: add `@Type(() => Address)`;
+- a validated class parameter with `classTransformer: false`, which would never be built.
+
+Arrays of classes are validated item by item, and actions with `transformRequest: false` still validate their
+parameters: they receive the plain value. That value is the request's own, which `whitelist` cannot strip, so
+`whitelist` without `forbidNonWhitelisted` on such an action is a startup error too: the properties without rules would
+reach it.
+
+The other way round, `forbidNonWhitelisted` on a class of `@HeaderParams()`, `@CookieParams()` or a validated
+`@Session()` is a startup error: every request has headers that the class does not declare, such as `Host` and
+`User-Agent`, the browser sends the cookies of the other applications of the domain, and the session middleware gives
+every session fields of its own, such as `cookie` with express-session and `isNew` with koa-session, so that each
+request would get a 400. Set `validate: { forbidNonWhitelisted: false }` on such a parameter: the whitelist then strips
+them.
+
+### Standard Schema
+
+A parameter can be validated by any [Standard Schema](https://standardschema.dev) validator, such as those of zod,
+valibot or ArkType, instead of a class:
+
+```typescript
+import { Body, JsonController, Post } from '@kken94/routing-controllers';
+import { z } from 'zod';
+
+const NewUser = z.object({ email: z.email(), age: z.coerce.number().int().min(18) });
+
+@JsonController('/users')
 export class UserController {
-  @Post('/login')
-  login(@Body() user: User) {
-    console.log(`${user.email} is for 100% sure a valid e-mail address!`);
-    console.log(`${user.password.length} is for 100% sure 6 chars or more!`);
+  @Post()
+  create(@Body({ schema: NewUser }) user: z.infer<typeof NewUser>) {
+    return user;
   }
 }
 ```
 
-If the param doesn't satisfy the requirements defined by class-validator decorators,
-an error will be thrown and captured by routing-controller, so the client will receive 400 Bad Request and JSON with nice detailed [Validation errors](https://github.com/typestack/class-validator#validation-errors) array.
+The schema receives the value as the request has it: strings for route parameters, query parameters, headers and cookies
+(`parse: true` parses JSON first), the parsed body for `@Body()`, the values of the session and the state as they are.
+Its output is what the action receives. It takes the place of the conversions of this library, of class-transformer and
+of class-validator for that parameter, so `type`, `isArray`, `transform` and `validate` cannot be given with it: the
+server does not start. It runs on a missing value too, so that its defaults apply; `required: true` still answers a
+missing value with a 400 first.
 
-If you need special options for validation (groups, skipping missing properties, etc.) or transforming (groups, excluding prefixes, versions, etc.), you can pass them as global config as `validation` in createExpressServer method or as a local `validate` setting for method parameter - `@Body({ validate: localOptions })`.
+A rejected value is a 400 `ParamSchemaError`, whose `detail` lists the paths of the issues, at most ten, and whose
+`errors` lists the issues, each with its `path` and its `message`:
 
-This technique works not only with `@Body` but also with `@Param`, `@QueryParam`, `@BodyParam` and other decorators.
-
-## Using authorization features
-
-Routing-controllers comes with two decorators helping you to organize authorization in your application.
-
-#### `@Authorized` decorator
-
-To make `@Authorized` decorator to work you need to setup special routing-controllers options:
-
-```typescript
-import { createExpressServer, Action } from 'routing-controllers';
-
-createExpressServer({
-  authorizationChecker: async (action: Action, roles: string[]) => {
-    // here you can use request/response objects from action
-    // also if decorator defines roles it needs to access the action
-    // you can use them to provide granular access check
-    // checker must return either boolean (true or false)
-    // either promise that resolves a boolean value
-    // demo code:
-    const token = action.request.headers['authorization'];
-
-    const user = await getEntityManager().findOneByToken(User, token);
-    if (user && !roles.length) return true;
-    if (user && roles.find(role => user.roles.indexOf(role) !== -1)) return true;
-
-    return false;
-  },
-}).listen(3000);
-```
-
-You can use `@Authorized` on controller actions:
-
-```typescript
-@JsonController()
-export class SomeController {
-  @Authorized()
-  @Post('/questions')
-  save(@Body() question: Question) {}
-
-  @Authorized('POST_MODERATOR') // you can specify roles or array of roles
-  @Post('/posts')
-  save(@Body() post: Post) {}
+```json
+{
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Request body is invalid: age",
+  "name": "ParamSchemaError",
+  "errors": [{ "path": ["age"], "message": "Too small: expected number to be >=18" }]
 }
 ```
 
-#### `@CurrentUser` decorator
+For the headers, the cookies, the session and the state the messages are `'is invalid'`, since the message of a library
+may quote the value; the `issues` of the error keep them, for the logs. A validator that throws gives a 500. The OpenAPI
+document describes the parameter with the JSON Schema of the validator when its library provides one, as zod does
+through Standard JSON Schema, and leaves it open otherwise.
 
-To make `@CurrentUser` decorator to work you need to setup special routing-controllers options:
+### Validating responses
+
+With the `responseValidation` option, each result that goes out as JSON is validated against the classes of its
+`@ResponseSchema()`, those that the OpenAPI document gives it
+([typestack/routing-controllers#745](https://github.com/typestack/routing-controllers/issues/745)):
 
 ```typescript
-import { createExpressServer, Action } from 'routing-controllers';
+import { IsEmail, IsInt } from '@kken94/class-validator';
+import { Get, JsonController, Param, ResponseValidationError } from '@kken94/routing-controllers';
+import { createExpressServer } from '@kken94/routing-controllers/express';
+import { ResponseSchema } from '@kken94/routing-controllers/openapi';
 
-createExpressServer({
-  currentUserChecker: async (action: Action) => {
-    // here you can use request/response objects from action
-    // you need to provide a user object that will be injected in controller actions
-    // demo code:
-    const token = action.request.headers['authorization'];
-    return getEntityManager().findOneByToken(User, token);
+class UserResponse {
+  @IsInt()
+  id!: number;
+
+  @IsEmail()
+  email!: string;
+}
+
+@JsonController('/users')
+export class UserController {
+  @Get('/:id')
+  @ResponseSchema(UserResponse)
+  get(@Param('id') id: number) {
+    return users.find(id);
+  }
+}
+
+const app = createExpressServer({
+  controllers: [UserController],
+  // Also refuses the properties that the classes do not declare, such as a password that an entity carries.
+  responseValidation: { whitelist: true, forbidNonWhitelisted: true },
+  errorFormatter: (error, action, response) => {
+    // The message names the properties and their rules, never their values: the errors would log the password.
+    if (error instanceof ResponseValidationError) logger.error(error.message);
+    return response;
   },
-}).listen(3000);
+});
 ```
 
-You can use `@CurrentUser` on controller actions:
+The value checked is the one that goes out: the plain object or array that `instanceToPlain` makes of the result, built
+into an instance of each class. The classes are those of the controller and of the action for the status of the success,
+from `@HttpCode()` or 200: the schemas of that code, or else of its range such as `2XX`, or else of `default`, with
+`isArray` for an array and a JSON media type. A result that matches one of them goes out. One that matches none is a
+fault of the server: the client gets the generic 500, and the `errorFormatter` receives a `ResponseValidationError`,
+with the `errors` of class-validator, whose values are those of the result: log its message, or set
+`validationError: { value: false }` in the option. Schemas named by a string, types such as `String`, errors, binary
+data, streams, redirects and templates are not validated.
+
+The results are validated, never changed. `whitelist` alone would strip nothing from what goes out, while it seems to,
+so it is a startup error: add `forbidNonWhitelisted: true`, as above, to refuse a result with properties that the
+classes do not declare. So is a class that would refuse every result, or not check a property of it: one without
+validation rules, while `forbidUnknownValues`, the default, rejects such values, or one with a `@ValidateNested()`
+property whose class class-transformer cannot know. The error lists the actions, as for
+[parameters](#what-validation-never-skips). To send only what a class declares, use `@Exclude()` and `@Expose()` of
+[class-transformer](#transforming-parameters-and-results).
+
+The option is off by default, since each result is then converted and validated once more: turn it on where the cost is
+acceptable, such as in development and in the tests.
+
+## Transforming parameters and results
+
+class-transformer builds the class instances of the parameters with `plainToInstance`, and turns results into plain
+objects with `instanceToPlain`. Its options apply at every level:
+
+| Where                | Parameters                         | Results                                      |
+| -------------------- | ---------------------------------- | -------------------------------------------- |
+| server               | `plainToInstanceOptions`           | `instanceToPlainOptions`                     |
+| controller or action | `{ transformRequest: false }`      | `{ transformResponse: false }`               |
+| action               |                                    | `@ResponseClassTransformOptions({ groups })` |
+| parameter            | `@Body({ transform: { groups } })` |                                              |
 
 ```typescript
-@JsonController()
-export class QuestionController {
-  @Get('/questions')
-  all(@CurrentUser() user?: User, @Body() question: Question) {}
+import { Exclude, Expose } from '@kken94/class-transformer';
+import { Get, JsonController, Param, ResponseClassTransformOptions } from '@kken94/routing-controllers';
 
-  @Post('/questions')
-  save(@CurrentUser({ required: true }) user: User, @Body() post: Post) {}
+export class Account {
+  id!: number;
+  email!: string;
+
+  @Exclude()
+  passwordHash!: string;
+
+  @Expose({ groups: ['admin'] })
+  lastLogin!: Date;
+}
+
+@JsonController('/accounts')
+export class AccountController {
+  @Get('/:id')
+  @ResponseClassTransformOptions({ groups: ['admin'] })
+  getOne(@Param('id') id: number) {
+    return accounts.find(id);
+  }
 }
 ```
 
-If you mark `@CurrentUser` as `required` and currentUserChecker logic will return empty result,
-then routing-controllers will throw authorization required error.
+`classTransformer: false` turns class-transformer off: parameters are then plain values, and validated class parameters
+stop the server at startup. Streams and typed arrays are never transformed.
 
-## Using DI container
+## Authorization
 
-`routing-controllers` supports a DI container out of the box. You can inject your services into your controllers,
-middlewares and error handlers. Container must be setup during application bootstrap.
-Here is example how to integrate routing-controllers with [typedi](https://github.com/typestack/typedi):
+`@Authorized()` restricts a controller or an action to the requests that the `authorizationChecker` allows:
 
 ```typescript
-import { createExpressServer, useContainer } from 'routing-controllers';
+import type { Request } from 'express';
+import { Authorized, Get, JsonController } from '@kken94/routing-controllers';
+import { createExpressServer } from '@kken94/routing-controllers/express';
+
+@JsonController('/admin')
+@Authorized('admin')
+class AdminController {
+  @Get('/audit')
+  @Authorized(['auditor'])
+  audit() {
+    return audits.list();
+  }
+}
+
+const app = createExpressServer({
+  controllers: [AdminController],
+  authorizationChecker: async (action, roles) => {
+    const user = await userFromToken((action.request as Request).headers.authorization);
+    return user !== undefined && roles.every(role => user.roles.includes(role));
+  },
+});
+```
+
+The checker receives the action and the roles: those of the controller first, then those of the action, here
+`['admin', 'auditor']`. The request of the action is `unknown`, since the library serves either framework: the checker
+casts it to the type of its framework, as `action.request as Request` does above
+([The action of a request](#the-action-of-a-request)). Only `true`, or a promise of `true`, lets the request go on: any
+other value denies it, such as the user that a checker found and returned by mistake, the string `'false'` or `1`, so
+that a checker that returns the wrong thing closes the routes rather than opens them. When it denies a request, an
+action without roles answers a 401 (`AuthorizationRequiredError`), with the `WWW-Authenticate` of the
+`authorizationChallenge` option, and one with roles a 403 (`AccessDeniedError`). It runs after the body parser and
+before the uploads and the `@UseBefore()` middlewares: see [the order of a request](#the-order-of-a-request).
+
+### The current user
+
+`@CurrentUser()` gives the user that the `currentUserChecker` returns for the request:
+
+```typescript
+import type { Request } from 'express';
+import { CurrentUser, Get, JsonController } from '@kken94/routing-controllers';
+import { createExpressServer } from '@kken94/routing-controllers/express';
+
+@JsonController('/me')
+class ProfileController {
+  @Get('/')
+  me(@CurrentUser({ required: true }) user: User) {
+    return user;
+  }
+}
+
+const app = createExpressServer({
+  controllers: [ProfileController],
+  currentUserChecker: action => userFromToken((action.request as Request).headers.authorization),
+});
+```
+
+With `required: true`, a request without a user gets a 401. The `currentUserChecker` runs before the other parameters of
+the action are read and validated, so that such a request gets its 401 rather than the errors of its body, which would
+tell it what the action expects.
+
+## Inheritance
+
+A controller can inherit its actions from a base class, abstract or not:
+
+```typescript
+import { Get, JsonController, Param } from '@kken94/routing-controllers';
+
+abstract class ReadController<T> {
+  protected abstract readonly items: Repository<T>;
+
+  @Get('/')
+  list() {
+    return this.items.list();
+  }
+
+  @Get('/:id')
+  getOne(@Param('id') id: number) {
+    return this.items.find(id);
+  }
+}
+
+@JsonController('/tags')
+export class TagController extends ReadController<Tag> {
+  protected readonly items = tagRepository;
+}
+```
+
+List the controllers only, not their base classes. For an inherited action, each kind of metadata comes from the nearest
+class that declares it: its parameters, its response decorators, its `@UseBefore()` and `@UseAfter()` middlewares, its
+interceptors and its `@Authorized()`. A subclass that overrides a method keeps the route of the base class unless it
+declares one, and a subclass that declares the route again makes a new action. The decorators of a base class itself,
+such as `@UseBefore()` or `@Authorized()`, apply to the actions of its subclasses.
+
+## Using a service container
+
+Controllers, middlewares and interceptors are created once, with `new` and no arguments. A container can create them
+instead, to inject their dependencies:
+
+<!-- not compiled: TypeDI stands for any container here, and this repository does not install it -->
+
+```typescript
+import { useContainer } from '@kken94/routing-controllers';
 import { Container } from 'typedi';
-import path from 'path';
 
-// its important to set container before any operation you do with routing-controllers,
-// including importing controllers
 useContainer(Container);
-
-// create and run server
-createExpressServer({
-  controllers: [path.join(__dirname, '/controllers/*.js')],
-  middlewares: [path.join(__dirname, '/middlewares/*.js')],
-  interceptors: [path.join(__dirname, '/interceptors/*.js')],
-}).listen(3000);
 ```
 
-That's it, now you can inject your services into your controllers:
+The container is any object with a `get(cls, action)` method, and it is asked on each request, with the action of the
+request: `action.request` and `action.response`, and `action.context` on Koa. A container can therefore give each
+request its own instances:
 
 ```typescript
-@Controller()
-@Service()
-export class UsersController {
-  constructor(private userRepository: UserRepository) {}
+import type { Request } from 'express';
+import type { Action, ClassConstructor } from '@kken94/routing-controllers';
+import { useContainer } from '@kken94/routing-controllers';
 
-  // ... controller actions
-}
+useContainer({
+  get<T>(cls: ClassConstructor<T>, action?: Action): T | undefined {
+    if (action === undefined || !requestScoped.has(cls)) return undefined;
+    // The request-scoped classes take the request in their constructor.
+    const RequestScoped = cls as new (request: Request) => T;
+    return new RequestScoped(action.request as Request);
+  },
+});
 ```
 
-Note: As TypeDI@0.9.0 won't create instances for unknown classes, you have to decorate your Controller as a `Service()` as well. See [#642](https://github.com/typestack/routing-controllers/issues/642)
+The library creates the classes with no arguments, so `ClassConstructor` says nothing of the parameters of a
+constructor: a container that passes arguments casts the class to the constructor it calls, as above.
 
-For other IoC providers that don't expose a `get(xxx)` function, you can create an IoC adapter using `IocAdapter` like so:
+When `get` returns `undefined` or `null`, routing-controllers creates the instance itself. When `get` throws, the error
+reaches the request, unless `fallbackOnErrors` is `true`: then routing-controllers creates the instance itself.
+Containers often throw for classes they do not manage, such as TypeDI for classes without `@Service()`:
+
+<!-- not compiled: TypeDI stands for any container here, and this repository does not install it -->
 
 ```typescript
-// inversify-adapter.ts
-import { IocAdapter } from 'routing-controllers';
-import { Container } from 'inversify';
-
-class InversifyAdapter implements IocAdapter {
-  constructor(private readonly container: Container) {}
-
-  get<T>(someClass: ClassConstructor<T>, action?: Action): T {
-    const childContainer = this.container.createChild();
-    childContainer.bind(API_SYMBOLS.ClientIp).toConstantValue(action.context.ip);
-    return childContainer.resolve<T>(someClass);
-  }
-}
+useContainer(Container, { fallbackOnErrors: true });
 ```
 
-And then tell Routing Controllers to use it:
-
-```typescript
-// Somewhere in your app startup
-import { useContainer } from 'routing-controllers';
-import { Container } from 'inversify';
-import { InversifyAdapter } from './inversify-adapter.ts';
-
-const container = new Container();
-const inversifyAdapter = new InversifyAdapter(container);
-useContainer(inversifyAdapter);
-```
+`useContainer(undefined)` goes back to the default.
 
 ## Custom parameter decorators
 
-You can create your own parameter decorators.
-Here is simple example how "session user" can be implemented using custom decorators:
+`createParamDecorator` makes a parameter decorator from a function of the action:
 
 ```typescript
-import { createParamDecorator } from 'routing-controllers';
+import type { IncomingHttpHeaders } from 'node:http';
+import { createParamDecorator, Get, JsonController } from '@kken94/routing-controllers';
 
-export function UserFromSession(options?: { required?: boolean }) {
+export function TenantId() {
   return createParamDecorator({
-    required: options && options.required ? true : false,
-    value: action => {
-      const token = action.request.headers['authorization'];
-      return database.findUserByToken(token);
-    },
+    required: true,
+    value: action => (action.request as { headers: IncomingHttpHeaders }).headers['x-tenant-id'],
   });
 }
-```
 
-And use it in your controller:
-
-```typescript
-@JsonController()
-export class QuestionController {
-  @Post()
-  save(@Body() question: Question, @UserFromSession({ required: true }) user: User) {
-    // here you'll have user authorized and you can safely save your question
-    // in the case if user returned your undefined from the database and "required"
-    // parameter was set, routing-controllers will throw you ParameterRequired error
+@JsonController('/invoices')
+export class InvoiceController {
+  @Get('/')
+  list(@TenantId() tenantId: string) {
+    return invoices.list(tenantId);
   }
 }
 ```
 
-## Decorators Reference
+The function may return a promise. With `required: true`, a missing value gets a 400. The value is passed as it is,
+without conversion or validation. The body is parsed only for the actions that read it with `@Body()` or `@BodyParam()`,
+so a decorator that reads `action.request.body` needs one of them on its action.
 
-#### Controller Decorators
+## OpenAPI
 
-| Signature                            | Example                                              | Description                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| ------------------------------------ | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@Controller(baseRoute: string)`     | `@Controller("/users") class SomeController`         | Class that is marked with this decorator is registered as controller and its annotated methods are registered as actions. Base route is used to concatenate it to all controller action routes.                                                                                                                                                                                                                                                     |
-| `@JsonController(baseRoute: string)` | `@JsonController("/users") class SomeJsonController` | Class that is marked with this decorator is registered as controller and its annotated methods are registered as actions. Difference between @JsonController and @Controller is that @JsonController automatically converts results returned by controller to json objects (using JSON.parse) and response being sent to a client is sent with application/json content-type. Base route is used to concatenate it to all controller action routes. |
+`@kken94/routing-controllers/openapi` writes the OpenAPI 3.1 document of the routes that a server registers. It derives
+from [routing-controllers-openapi](https://github.com/epiphone/routing-controllers-openapi) 5.0.1 by Aleksi Pekkala,
+under the MIT License: see [LICENSE](LICENSE). Its schemas come from
+[`@kken94/class-validator/json-schema`](https://github.com/kKen94/class-validator#json-schema-and-openapi), and its only
+dependency is path-to-regexp 8, the route parser of Express 5 and @koa/router 15.
 
-#### Controller Action Decorators
+`routingControllersToSpec` takes the options of the server, and documents what the server registers from them: the
+listed controllers, their inherited actions, the route prefix and `defaults.paramOptions`:
 
-| Signature                                            | Example                                | Description                                                                                                                                                                                                      | express.js analogue                |
-| ---------------------------------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| `@Get(route: string\|RegExp)`                        | `@Get("/users") all()`                 | Methods marked with this decorator will register a request made with GET HTTP Method to a given route. In action options you can specify if action should response json or regular text response.                | `app.get("/users", all)`           |
-| `@Post(route: string\|RegExp)`                       | `@Post("/users") save()`               | Methods marked with this decorator will register a request made with POST HTTP Method to a given route. In action options you can specify if action should response json or regular text response.               | `app.post("/users", save)`         |
-| `@Put(route: string\|RegExp)`                        | `@Put("/users/:id") update()`          | Methods marked with this decorator will register a request made with PUT HTTP Method to a given route. In action options you can specify if action should response json or regular text response.                | `app.put("/users/:id", update)`    |
-| `@Patch(route: string\|RegExp)`                      | `@Patch("/users/:id") patch()`         | Methods marked with this decorator will register a request made with PATCH HTTP Method to a given route. In action options you can specify if action should response json or regular text response.              | `app.patch("/users/:id", patch)`   |
-| `@Delete(route: string\|RegExp)`                     | `@Delete("/users/:id") delete()`       | Methods marked with this decorator will register a request made with DELETE HTTP Method to a given route. In action options you can specify if action should response json or regular text response.             | `app.delete("/users/:id", delete)` |
-| `@Head(route: string\|RegExp)`                       | `@Head("/users/:id") head()`           | Methods marked with this decorator will register a request made with HEAD HTTP Method to a given route. In action options you can specify if action should response json or regular text response.               | `app.head("/users/:id", head)`     |
-| `@All(route: string\|RegExp)`                        | `@All("/users/me") rewrite()`          | Methods marked with this decorator will register a request made with any HTTP Method to a given route. In action options you can specify if action should response json or regular text response.                | `app.all("/users/me", rewrite)`    |
-| `@Method(methodName: string, route: string\|RegExp)` | `@Method("move", "/users/:id") move()` | Methods marked with this decorator will register a request made with given `methodName` HTTP Method to a given route. In action options you can specify if action should response json or regular text response. | `app.move("/users/:id", move)`     |
+```typescript
+import 'reflect-metadata';
+import { writeFileSync } from 'node:fs';
+import { routingControllersToSpec } from '@kken94/routing-controllers/openapi';
+import { serverOptions } from './server-options.js';
 
-#### Method Parameter Decorators
+const document = routingControllersToSpec(serverOptions, {
+  document: {
+    info: { title: 'Shop', version: '1.2.0' },
+    components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } },
+  },
+  authorized: [{ bearer: [] }],
+});
 
-| Signature                                               | Example                                          | Description                                                                                                                | express.js analogue                |
-| ------------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| `@Req()`                                                | `getAll(@Req() request: Request)`                | Injects a Request object.                                                                                                  | `function (request, response)`     |
-| `@Res()`                                                | `getAll(@Res() response: Response)`              | Injects a Response object.                                                                                                 | `function (request, response)`     |
-| `@Ctx()`                                                | `getAll(@Ctx() context: Context)`                | Injects a Context object (koa-specific)                                                                                    | `function (ctx)` (koa-analogue)    |
-| `@Param(name: string, options?: ParamOptions)`          | `get(@Param("id") id: number)`                   | Injects a router parameter.                                                                                                | `request.params.id`                |
-| `@Params()`                                             | `get(@Params() params: any)`                     | Injects all router parameters.                                                                                             | `request.params`                   |
-| `@QueryParam(name: string, options?: ParamOptions)`     | `get(@QueryParam("id") id: number)`              | Injects a query string parameter.                                                                                          | `request.query.id`                 |
-| `@QueryParams()`                                        | `get(@QueryParams() params: any)`                | Injects all query parameters.                                                                                              | `request.query`                    |
-| `@HeaderParam(name: string, options?: ParamOptions)`    | `get(@HeaderParam("token") token: string)`       | Injects a specific request headers.                                                                                        | `request.headers.token`            |
-| `@HeaderParams()`                                       | `get(@HeaderParams() params: any)`               | Injects all request headers.                                                                                               | `request.headers`                  |
-| `@CookieParam(name: string, options?: ParamOptions)`    | `get(@CookieParam("username") username: string)` | Injects a cookie parameter.                                                                                                | `request.cookie("username")`       |
-| `@CookieParams()`                                       | `get(@CookieParams() params: any)`               | Injects all cookies.                                                                                                       | `request.cookies`                  |
-| `@Session()`                                            | `get(@Session() session: any)`                   | Injects the whole session object.                                                                                          | `request.session`                  |
-| `@SessionParam(name: string)`                           | `get(@SessionParam("user") user: User)`          | Injects an object from session property.                                                                                   | `request.session.user`             |
-| `@State(name?: string)`                                 | `get(@State() session: StateType)`               | Injects an object from the state (or the whole state).                                                                     | `ctx.state` (koa-analogue)         |
-| `@Body(options?: BodyOptions)`                          | `post(@Body() body: any)`                        | Injects a body. In parameter options you can specify body parser middleware options.                                       | `request.body`                     |
-| `@BodyParam(name: string, options?: ParamOptions)`      | `post(@BodyParam("name") name: string)`          | Injects a body parameter.                                                                                                  | `request.body.name`                |
-| `@UploadedFile(name: string, options?: UploadOptions)`  | `post(@UploadedFile("filename") file: any)`      | Injects uploaded file from the response. In parameter options you can specify underlying uploader middleware options.      | `request.file.file` (using multer) |
-| `@UploadedFiles(name: string, options?: UploadOptions)` | `post(@UploadedFiles("filename") files: any[])`  | Injects all uploaded files from the response. In parameter options you can specify underlying uploader middleware options. | `request.files` (using multer)     |
+writeFileSync('openapi.json', JSON.stringify(document, null, 2));
+```
 
-#### Middleware and Interceptor Decorators
+Each action gives an operation, with its parameters, its request body and its response, and the classes they use give
+the component schemas. `@OpenAPI()` changes the operations of a controller or of an action, and `@ResponseSchema()`
+describes a response:
 
-| Signature                                  | Example                                                | Description                                                                      |
-| ------------------------------------------ | ------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| `@Middleware({ type: "before"\|"after" })` | `@Middleware({ type: "before" }) class SomeMiddleware` | Registers a global middleware.                                                   |
-| `@UseBefore()`                             | `@UseBefore(CompressionMiddleware)`                    | Uses given middleware before action is being executed.                           |
-| `@UseAfter()`                              | `@UseAfter(CompressionMiddleware)`                     | Uses given middleware after action is being executed.                            |
-| `@Interceptor()`                           | `@Interceptor() class SomeInterceptor`                 | Registers a global interceptor.                                                  |
-| `@UseInterceptor()`                        | `@UseInterceptor(BadWordsInterceptor)`                 | Intercepts result of the given controller/action and replaces some values of it. |
+```typescript
+import { Get, JsonController, Param } from '@kken94/routing-controllers';
+import { OpenAPI, ResponseSchema } from '@kken94/routing-controllers/openapi';
 
-#### Other Decorators
+@JsonController('/products')
+@OpenAPI({ tags: ['Catalog'] })
+export class ProductController {
+  @Get('/:id')
+  @OpenAPI({ summary: 'Read a product', description: 'Answers 404 when the product does not exist.' })
+  @ResponseSchema(ProductDto)
+  @ResponseSchema(ErrorDto, { statusCode: 404, description: 'No such product' })
+  getOne(@Param('id') id: number): ProductDto {
+    return catalog.find(id);
+  }
+}
+```
 
-| Signature                                                        | Example                                           | Description                                                                                                                                 |
-| ---------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@Authorized(roles?: string\|string[])`                          | `@Authorized("SUPER_ADMIN")` get()                | Checks if user is authorized and has given roles on a given route. `authorizationChecker` should be defined in routing-controllers options. |
-| `@CurrentUser(options?: { required?: boolean })`                 | get(@CurrentUser({ required: true }) user: User)  | Injects currently authorized user. `currentUserChecker` should be defined in routing-controllers options.                                   |
-| `@Header(headerName: string, headerValue: string)`               | `@Header("Cache-Control", "private")` get()       | Allows to explicitly set any HTTP header returned in the response.                                                                          |
-| `@ContentType(contentType: string)`                              | `@ContentType("text/csv")` get()                  | Allows to explicitly set HTTP Content-Type returned in the response.                                                                        |
-| `@Location(url: string)`                                         | `@Location("http://github.com")` get()            | Allows to explicitly set HTTP Location header returned in the response.                                                                     |
-| `@Redirect(url: string)`                                         | `@Redirect("http://github.com")` get()            | Allows to explicitly set HTTP Redirect header returned in the response.                                                                     |
-| `@HttpCode(code: number)`                                        | `@HttpCode(201)` post()                           | Allows to explicitly set HTTP code to be returned in the response.                                                                          |
-| `@OnNull(codeOrError: number\|Error)`                            | `@OnNull(201)` post()                             | Sets a given HTTP code when controller action returned null.                                                                                |
-| `@OnUndefined(codeOrError: number\|Error)`                       | `@OnUndefined(201)` post()                        | Sets a given HTTP code when controller action returned undefined.                                                                           |
-| `@ResponseClassTransformOptions(options: ClassTransformOptions)` | `@ResponseClassTransformOptions({/*...*/})` get() | Sets options to be passed to class-transformer when it used for classToPlain a response result.                                             |
-| `@Render(template: string)`                                      | `@Render("user-list.html")` get()                 | Renders a given html template. Data returned by a controller serve as template variables.                                                   |
+The operationId of an action is `${Controller}.${method}`, here `ProductController.getOne`. Its summary is the method
+name in words (`Get one`), and its tag the class name without `Controller`, unless `@OpenAPI()` says otherwise.
 
-## Samples
+Parameter types come from the same place as for the server: the decorator metadata that reflect-metadata reads, or the
+`type` option. Load reflect-metadata before the module that generates the document, as you do for the server.
 
-- Take a look on [routing-controllers with express](https://github.com/typestack/routing-controllers-express-demo) which is using routing-controllers.
-- Take a look on [routing-controllers with koa](https://github.com/typestack/routing-controllers-koa-demo) which is using routing-controllers.
-- Take a look on [routing-controllers with angular 2](https://github.com/typestack/routing-controllers-angular2-demo) which is using routing-controllers.
-- Take a look on [node-microservice-demo](https://github.com/swimlane/node-microservice-demo) which is using routing-controllers.
-- Take a look on samples in [./sample](https://github.com/typestack/routing-controllers/tree/master/sample) for more examples
-  of usage.
+A parameter with a [schema](#standard-schema) is described by the JSON Schema of its validator, when its library gives
+one through Standard JSON Schema, as zod does, and by an open schema otherwise; the bags, such as `@QueryParams()`, give
+one parameter per property of an object schema. The definitions of such a schema, its `$defs`, join the component
+schemas under their names, with a number added to a name that another schema of the document has, and a schema that
+refers to itself, such as a tree, becomes a component named after its parameter, such as `TreeController.create.body`.
+
+### OpenAPI options
+
+| Option        | Default                    | Description                                                                                                                                                                                                                                                |
+| ------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `document`    | `openapi: '3.1.1'`, `info` | Merged over the generated document with the [merge rules](#merge-rules). Its `components.schemas` replace the generated schemas of the same name.                                                                                                          |
+| `schemas`     | none                       | `classes` to describe besides those the routes use, `classTransformerMetadataStorage`, and the options of the JSON Schema generation: `additionalConverters`, `groups`, `always`, `strictGroups`, `skipMissingProperties`, `inline` and `schemaNameField`. |
+| `operation`   | none                       | A patch applied to every operation, before the `@OpenAPI()` of the controller and of the method.                                                                                                                                                           |
+| `operationId` | `${Controller}.${method}`  | A function of the route that gives the operationId.                                                                                                                                                                                                        |
+| `authorized`  | none                       | The security of the actions with `@Authorized()`: the requirements, or a function of the roles and the route that gives them.                                                                                                                              |
+| `onSkip`      | none                       | Called with each action that the document leaves out, and the reason.                                                                                                                                                                                      |
+
+A patch, in `@OpenAPI()` or `operation`, is an object merged into the operation, or a function that receives the
+operation and its route, `{ action, path, method }`, and returns the new operation:
+
+<!-- not compiled: a decorator, shown without the class it decorates -->
+
+```typescript
+@OpenAPI((operation, route) => ({ ...operation, operationId: `products_${route.method}` }))
+```
+
+The patches apply in this order: the `operation` option, then the `@OpenAPI()` of the controller, then that of the
+method, each in the order written. The `@ResponseSchema()` entries come before them.
+
+The class-transformer metadata of `@kken94/class-transformer` is used by default, so `@Type()` gives the classes of
+nested values and `@Exclude()` and `@Expose()` are followed. With `classTransformer: false` in the server options, it is
+not; `schemas.classTransformerMetadataStorage: null` turns it off too.
+
+### Merge rules
+
+`@OpenAPI()`, the `operation` option and the `document` option merge their objects into the generated ones:
+
+- objects merge key by key;
+- arrays replace, except `parameters`, which merge by `in` and `name`, and the `tags` of the document, which merge by
+  `name`;
+- a `schema` replaces the generated one instead of merging into it, and a parameter patch with `content` replaces a
+  generated `schema`, and the reverse.
+
+<!-- not compiled: an action, shown without its controller class -->
+
+```typescript
+@Get('/')
+@OpenAPI({ parameters: [{ name: 'page', in: 'query', description: 'From 1', schema: { type: 'integer', minimum: 1 } }] })
+list(@QueryParam('page') page?: number) {
+  return catalog.list(page ?? 1);
+}
+```
+
+### Response schemas
+
+`@ResponseSchema(type, options)` takes a class, a built-in type such as `String`, or the name of a schema that the
+`document` option gives. Its options are `statusCode` (the status of the action by default: `@HttpCode()`, else 200),
+`contentType`, `description` (the reason phrase of the status by default) and `isArray`. Several `@ResponseSchema()` of
+one status and media type give a `oneOf`.
+
+Every operation describes the error responses of the default error handler, by range, `4XX` and `5XX`: the problem
+details of a JSON action as `application/problem+json`, with the `ProblemDetails` and `ValidationError` component
+schemas, and the text of the others. An operation that describes a range itself, as
+`@ResponseSchema(ErrorDto, { statusCode: '4XX' })`, or a `default` response, keeps its own. A schema named
+`ProblemDetails` or `ValidationError` in the `document` option, or a class of that name, describes the bodies instead.
+The responses of an `errorFormatter` that changes the bodies are described with `@ResponseSchema()`, or for every
+operation with the `operation` option; a function given to it or to `@OpenAPI()` can remove them.
+
+A class used both as a request body and as a response gets one schema, unless `@Exclude()` or `@Expose()` with
+`toClassOnly` or `toPlainOnly` make the two differ: the response schema then gets the `Output` suffix, as
+`AccountOutput`, and so do the classes that refer to it.
+
+### Converting to OpenAPI 3.0
+
+The document is OpenAPI 3.1. Tools that read only OpenAPI 3.0, such as the REST API import of Amazon API Gateway, need a
+conversion. @apiture/openapi-down-convert does most of it, after a script that rewrites what the converter leaves as it
+is, or stops at:
+
+```bash
+node prepare-openapi-3.0.mjs openapi.json openapi-prepared.json
+npx --package=@apiture/openapi-down-convert@0.14.2 -- openapi-down-convert --input openapi-prepared.json --output openapi-3.0.json
+```
+
+The script rewrites these constructs of OpenAPI 3.1, which the default converters of
+`@kken94/class-validator/json-schema` write:
+
+| Construct                                             | Written by                                                                                       | In OpenAPI 3.0                                                                       |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| `not: { type: 'null' }`                               | `@IsDefined()`, `@IsNotEmpty()`                                                                  | left out: a schema rejects null unless it is `nullable`                              |
+| `'null'` in `type`, and `{ type: 'null' }` in `anyOf` | `@IsOptional()` and `skipMissingProperties`, `@IsEmpty()`, `@IsIn()` and `@Equals()` with `null` | `nullable: true`; a nested class gets `type: 'object'` and its `$ref` in `allOf`     |
+| a list of types                                       | `@IsLatitude()`, `@IsLongitude()`, `@IsIn()` with values of several types                        | `anyOf` with one type each                                                           |
+| `const`                                               | `@Equals()`, `@NotEquals()`, the subtypes of a discriminator in `@Type()`                        | `enum` with one value: the converter leaves `0`, `false`, `''` and `null` as `const` |
+| a number in `exclusiveMinimum` or `exclusiveMaximum`  | `@IsPositive()`, `@IsNegative()`                                                                 | `minimum` or `maximum`, with `exclusiveMinimum: true` or `exclusiveMaximum: true`    |
+| `contentEncoding`                                     | `@IsBase64()`, `@IsBase32()`                                                                     | `format: byte` for base64; left out for the others, at which the converter stops     |
+| `contains`                                            | `@ArrayContains()`                                                                               | left out: OpenAPI 3.0 cannot say that a list holds a value                           |
+
+The converter then turns `examples` into `example`, and leaves out `contentMediaType`, which `@IsJSON()` and the files
+of an upload write (a file keeps its `format: binary`), and `$comment`, `patternProperties`, `propertyNames` and
+`unevaluatedProperties`. It takes a property named after one of these keywords, or named `const`, `$id` or `$schema`,
+for the keyword, and leaves it out of the schema of its class.
+
+```js
+// prepare-openapi-3.0.mjs: node prepare-openapi-3.0.mjs openapi.json openapi-prepared.json
+import { readFileSync, writeFileSync } from 'node:fs';
+
+// The values that are data, not schemas.
+const DATA = new Set(['example', 'examples', 'default', 'const', 'enum']);
+// The objects whose keys are names, such as those of the properties of a schema, not keywords.
+const NAMES = new Set([
+  ...['properties', 'patternProperties', 'dependentSchemas', '$defs', 'schemas', 'paths', 'webhooks', 'pathItems'],
+  ...['responses', 'parameters', 'requestBodies', 'headers', 'content', 'encoding', 'links', 'callbacks'],
+  ...['securitySchemes', 'scopes', 'variables', 'mapping'],
+]);
+const isNullType = schema =>
+  typeof schema === 'object' && schema !== null && Object.keys(schema).length === 1 && schema.type === 'null';
+
+function prepare(value, names = false) {
+  if (Array.isArray(value)) return value.map(item => prepare(item));
+  if (typeof value !== 'object' || value === null) return value;
+  if (names) return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, prepare(item)]));
+  const schema = { ...value };
+  // A schema rejects null unless it is nullable.
+  if (isNullType(schema.not)) delete schema.not;
+  if (Array.isArray(schema.anyOf) && schema.anyOf.some(isNullType)) {
+    const members = schema.anyOf.filter(member => !isNullType(member));
+    delete schema.anyOf;
+    // nullable needs a type beside it, and the schema of a class is an object.
+    if (members.length > 1) schema.anyOf = members;
+    else Object.assign(schema, members[0].$ref === undefined ? members[0] : { type: 'object', allOf: members });
+    schema.nullable = true;
+  }
+  for (const [key, item] of Object.entries(schema)) {
+    if (!DATA.has(key) && !key.startsWith('x-')) schema[key] = prepare(item, NAMES.has(key));
+  }
+  if ('const' in schema) {
+    schema.enum = [schema.const];
+    delete schema.const;
+  }
+  // One type per schema, and nullable for null.
+  if (Array.isArray(schema.type) || schema.type === 'null') {
+    const types = [schema.type].flat();
+    const others = types.filter(type => type !== 'null');
+    if (others.length < types.length) schema.nullable = true;
+    delete schema.type;
+    const anyOf = others.map(type => ({ type }));
+    if (others.length === 1) schema.type = others[0];
+    else if (others.length > 1 && schema.anyOf === undefined) schema.anyOf = anyOf;
+    else if (others.length > 1) schema.allOf = [...(schema.allOf ?? []), { anyOf }];
+  }
+  // Booleans that make minimum and maximum exclusive.
+  if (typeof schema.exclusiveMinimum === 'number') {
+    if (schema.minimum > schema.exclusiveMinimum) delete schema.exclusiveMinimum;
+    else Object.assign(schema, { minimum: schema.exclusiveMinimum, exclusiveMinimum: true });
+  }
+  if (typeof schema.exclusiveMaximum === 'number') {
+    if (schema.maximum < schema.exclusiveMaximum) delete schema.exclusiveMaximum;
+    else Object.assign(schema, { maximum: schema.exclusiveMaximum, exclusiveMaximum: true });
+  }
+  if (schema.contentEncoding === 'base64') schema.format ??= 'byte';
+  delete schema.contentEncoding;
+  delete schema.contains;
+  return schema;
+}
+
+const [input, output] = process.argv.slice(2);
+writeFileSync(output, JSON.stringify(prepare(JSON.parse(readFileSync(input, 'utf8'))), null, 2) + '\n');
+```
+
+API Gateway reads its models as JSON Schema draft 4, which has no `const` and no `examples` either: the script turns
+every `const` into `enum`, and the converter `examples` into `example`. Tools that need Swagger 2.0 take it from the 3.0
+document, through a converter from 3.0 to 2.0.
+
+### OpenAPI limits
+
+- Interfaces, `any` and `unknown` describe nothing: give such parameters a `type`, and such responses a
+  `@ResponseSchema()`.
+- Regular expression routes, `@All()` and methods outside the eight of OpenAPI are left out, and reported to `onSkip`.
+- A wildcard such as `*path` is one parameter, though it matches several segments. Optional parts give one path for each
+  combination, where every parameter is required.
+- Express and @koa/router match paths in any case by default, while OpenAPI paths are case-sensitive: two actions on
+  `/Users` and `/users` are two paths in the document, though one of them never answers.
+- A `@Body()` of a `@Controller()` is described as `application/json`, though Express parses it as text. Describe it
+  with `@OpenAPI({ requestBody })`.
+- `@ValidateNested()` alone does not make a property required, in the schema or in validation: add `@IsDefined()`.
+- `@Header('Content-Type', ...)` does not change the media type of the document: `@ContentType()` does.
+- A route `/` under a base route gives a path with a trailing slash, such as `/users/`, as the server registers it.
+- Summaries and tags split names into words by case: `getHTTPResponse` becomes `Get http response`.
+
+## Differences between the drivers
+
+Both drivers follow the same rules, with these differences:
+
+- `@State()` and `@Ctx()` are for Koa, and error middlewares (`error()`) for Express.
+- Both parse only JSON bodies for JSON actions. For the others, Express parses text bodies, and Koa JSON and form bodies
+  with @koa/bodyparser. A JSON action opts in to forms through the options of `@Body()` on Koa, and through a
+  middleware, such as `express.urlencoded()`, on Express ([Request bodies](#request-bodies)).
+- The body parsers have their own limits: Express takes JSON and text bodies up to 100kb, Koa JSON up to 1mb and forms
+  up to 56kb, so that a body of 150kb gets a 413 on Express and reaches the action on Koa. Their options differ too:
+  `limit` in `bodyParser: { json, text }` on Express, `jsonLimit`, `formLimit` and `textLimit` on Koa.
+- A string that a `@Controller()` action returns is sent as `text/html` by Express, and as `text/plain` by Koa unless it
+  starts with `<`.
+- `@ContentType()` with a value that is not a media type is sent as `text/html` by Express, and as written by Koa.
+- The parameter of a wildcard such as `*path` is the list of its segments on Express, and the matched path on Koa.
+- A route parameter that is not valid percent-encoding gets a 400 on both drivers. In an application of your own, given
+  to `useExpressServer`, Express's router raises it before any step of routing-controllers, so that it goes on to the
+  error middlewares of the application; on Koa, and in what `createExpressServer` and `createExpressRouter` create,
+  routing-controllers answers it.
+- Koa normalizes an absolute redirect URL: `http://example.com` becomes `http://example.com/`.
+- An Express action that returns binary data or a stream ends the request: the `after` middlewares do not run for it, as
+  in 0.x. On Koa they run.
+- An `@UseAfter()` middleware that fails after the action: Express has sent the answer, so it keeps it, and the error
+  goes to [`onLateError`](#errors-after-the-response-started), not to the `errorFormatter`. Koa sends nothing before its
+  middlewares end, so it answers the error instead, through the `errorFormatter`.
+- A stream that fails after its first byte: Express closes the connection and gives the error to `onLateError`; Koa
+  closes it and emits `error` on the application.
+- The requests that no route matches: `createKoaServer` answers them as the other errors of the server, with a 404, a
+  405 or a 501; on Express, register [`notFoundHandler()`](#errors-that-no-action-answers) after your routes, which
+  always answers problem details, even on a server whose actions are text.
+- With `defaultErrorHandler: false`, errors go to the error middlewares of Express, and are rethrown on Koa.
+
+## Extension points
+
+The root entry exports what the drivers of the library are built from: for a driver of another framework, and for the
+tools that read what the decorators declare.
+
+### The action of a request
+
+The checkers, the interceptors, the container, the custom parameter decorators and the error hooks receive the `Action`
+of the request: its `request` and `response`, its `context` on Koa, and `next`. Its type parameters give the types of
+these objects, `Action<Req = unknown, Res = unknown, Ctx = unknown>`. The library serves either framework, so the
+actions it hands out are plain `Action`s, whose objects are `unknown`: the code that reads them casts them to the types
+of its framework, as `action.request as Request` with the `Request` of Express. Code that knows its framework, such as a
+driver, types them with the type arguments, as `Action<Request, Response>`.
+
+### Drivers
+
+A driver connects the library to a framework. `ExpressDriver` and `KoaDriver` extend `BaseDriver`, and so does a driver
+of your own, which implements its abstract methods:
+
+| Method                                    | What the library calls it for                                                                      |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `initialize()`                            | Setting up the application, once, before anything is registered.                                   |
+| `registerMiddleware(middleware, options)` | Each global middleware: those of `'before'` before the controllers, those of `'after'` after them. |
+| `registerAction(action, execute)`         | Each action: `execute(action)` runs it for a request, and returns what the handlers return.        |
+| `registerRoutes()`                        | Once, after the actions.                                                                           |
+| `getParamFromRequest(action, param)`      | Reading the value of a parameter from the request.                                                 |
+| `handleSuccess(result, action, options)`  | Sending the result of an action.                                                                   |
+| `handleError(error, action, options)`     | Answering an error; `action` is `undefined` for the errors of the global middlewares.              |
+
+`createServer(driver, options)` registers the controllers, middlewares and interceptors of the options with a driver, as
+`createExpressServer` and `createKoaServer` do, and returns its `app`, typed as the driver declares it.
+`createExecutor(driver, options)` registers them and returns nothing:
+
+```typescript
+import { BaseDriver, createServer, Get, JsonController, Param } from '@kken94/routing-controllers';
+import type { Action, ActionMetadata, ParamMetadata } from '@kken94/routing-controllers';
+
+interface MemoryRequest {
+  params: Record<string, string>;
+}
+
+// A driver that keeps the routes in a map, as a test of the controllers can.
+class MemoryDriver extends BaseDriver {
+  declare app: Map<string, (action: Action) => Promise<unknown>>;
+
+  constructor() {
+    super();
+    this.app = new Map();
+  }
+
+  initialize(): void {
+    // A framework would be set up here.
+  }
+
+  registerMiddleware(): void {
+    // This driver takes no middlewares.
+  }
+
+  registerAction(action: ActionMetadata, execute: (action: Action) => Promise<unknown>): void {
+    this.app.set(`${action.type.toUpperCase()} ${String(action.fullRoute)}`, execute);
+  }
+
+  registerRoutes(): void {
+    // The map holds the routes already.
+  }
+
+  getParamFromRequest(action: Action<MemoryRequest>, param: ParamMetadata): unknown {
+    return param.name === undefined ? undefined : action.request.params[param.name];
+  }
+
+  handleSuccess(result: unknown): unknown {
+    return result;
+  }
+
+  handleError(error: unknown): unknown {
+    throw error;
+  }
+}
+
+@JsonController('/items')
+class ItemController {
+  @Get('/:id')
+  one(@Param('id') id: number) {
+    return { id };
+  }
+}
+
+const routes = createServer(new MemoryDriver(), { controllers: [ItemController] });
+const item = await routes.get('GET /items/:id')?.({ request: { params: { id: '7' } }, response: {} });
+console.log(item); // { id: 7 }
+```
+
+`BaseDriver` holds what the two drivers share, in protected methods that a driver calls or overrides: `transformResult`
+turns a result into a plain object with class-transformer, `checkResponse` applies the `responseValidation` option,
+`authorize` runs the `authorizationChecker`, and `errorResponse` builds the response of an error with the
+`errorFormatter`. Its public hooks have defaults: `findParamProblem(param)` refuses at startup a parameter that the
+driver cannot read, `isBodyUnread(action)` tells that no parser read the body of a request, which a JSON action then
+answers with a 415, and `registerErrorHandler()` registers what runs after every route, such as a default error handler.
+A driver gives the errors of the steps that check a request before its action, such as its middlewares and the
+authorization check, to `markRequestError(error)`: the default error handler then answers the 4xx `status` that such an
+error carries, as the 401 of express-jwt, where an error of the action with one, which may describe a request that the
+action sent to another server, gets a 500.
+
+### Metadata
+
+The decorators record what they declare in the storage that `getMetadataArgsStorage()` returns. Its arrays,
+`controllers`, `actions`, `params`, `responseHandlers`, `uses`, `useInterceptors`, `middlewares`, `interceptors` and
+`openApis`, hold objects of the types `ControllerMetadataArgs`, `ActionMetadataArgs`, `ParamMetadataArgs` and so on,
+which its `filter*` methods select by class, and a decorator of your own can push to them as those of the library do.
+When a server starts, the library builds the metadata classes from them for the listed classes: `ControllerMetadata`,
+`ActionMetadata`, `ParamMetadata`, `UseMetadata`, `MiddlewareMetadata`, `InterceptorMetadata` and
+`ResponseHandlerMetadata`, which the drivers receive. A field that only some decorators give is optional, such as the
+`name` of a `ParamMetadata`, which `@Body()`, `@QueryParams()` and the decorators of `createParamDecorator()` leave out.
+
+The metadata is plain data on `globalThis`, under `Symbol.for('@kken94/routing-controllers.metadata-args-storage.v1')`,
+which every copy of 1.x loaded in one process shares, such as the ESM and the CommonJS build or two installs of 1.x.
+Each copy reads and changes it through a storage of its own, whose arrays are those of the shared data: a storage cannot
+replace them, and `reset()` empties them for every copy. The container of `useContainer()` is kept in the same way,
+under `Symbol.for('@kken94/routing-controllers.container.v1')`. Within 1.x the shape of this data only gains fields. A
+value of another shape under one of these keys, such as the data of another major version, makes the library throw a
+`TypeError` instead of replacing it.
+
+## Decorators reference
+
+Controllers:
+
+| Decorator                           | Description                                                      |
+| ----------------------------------- | ---------------------------------------------------------------- |
+| `@Controller(route?, options?)`     | A controller whose results are sent as the framework sends them. |
+| `@JsonController(route?, options?)` | A controller that answers JSON.                                  |
+
+Their options, and those of the route decorators, are `transformRequest` and `transformResponse`.
+
+Actions:
+
+| Decorator                                                                  | Description                                                            |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `@Get`, `@Post`, `@Put`, `@Patch`, `@Delete`, `@Head` (`route?, options?`) | An action for one method.                                              |
+| `@All(route?, options?)`                                                   | An action for every method.                                            |
+| `@Method(method, route?, options?)`                                        | An action for any method, such as `'options'`.                         |
+| `@HttpCode(code)`                                                          | The status of a successful response.                                   |
+| `@OnNull(codeOrError)`, `@OnUndefined(codeOrError)`                        | The status, or the error to throw, for a `null` or `undefined` result. |
+| `@ContentType(type)`                                                       | The Content-Type of a successful response.                             |
+| `@Header(name, value)`                                                     | A header of a successful response.                                     |
+| `@Location(url)`                                                           | The Location header.                                                   |
+| `@Redirect(url)`                                                           | A redirect, filled from the result.                                    |
+| `@Render(template)`                                                        | A rendered template.                                                   |
+| `@ResponseClassTransformOptions(options)`                                  | The options of `instanceToPlain` for the result.                       |
+
+Middlewares, interceptors and authorization:
+
+| Decorator                          | Description                                                       |
+| ---------------------------------- | ----------------------------------------------------------------- |
+| `@Middleware({ type, priority? })` | A global middleware, `'before'` or `'after'`.                     |
+| `@Interceptor({ priority? })`      | A global interceptor.                                             |
+| `@UseBefore(...middlewares)`       | Middlewares before an action, or the actions of a controller.     |
+| `@UseAfter(...middlewares)`        | Middlewares after an action, or the actions of a controller.      |
+| `@UseInterceptor(...interceptors)` | Interceptors of an action, or of the actions of a controller.     |
+| `@Authorized(roles?)`              | Restricts an action, or a controller, to the authorized requests. |
+
+Parameters: see [Parameters](#parameters). OpenAPI: `@OpenAPI(patch)` and `@ResponseSchema(type, options?)`, see
+[OpenAPI](#openapi).
+
+## Development
+
+Development needs Node.js `^22.22.1 || >=24`, because lint-staged 17 needs Node.js 22.22.1 or later and ESLint 10 does
+not support Node.js 23. The range is declared in `devEngines`, so npm 11 stops `npm ci` and `npm run` on another
+version; `.nvmrc` names the version used day to day.
+
+TypeScript is pinned to `~6.0.3`, because typescript-eslint 8 supports TypeScript below 6.1 and ts-jest 29 below 7.
+
+```bash
+npm ci
+npm run verify
+```
+
+`npm run verify` runs the checks that need nothing but the repository: Prettier, ESLint and secretlint on every file,
+Knip on the files, exports and dependencies that nothing uses, the pins of the GitHub Actions, the length of the release
+notes that CHANGELOG.md gives, the licenses of the production dependencies, the type checks of the sources, the tests,
+the public types and the scripts, the TSDoc comments through TypeDoc, the tests with their coverage floors, the build,
+and the package checks: publint, `scripts/check-builds.mjs`, which loads both builds as an application would, serves a
+request through each driver of each build, runs Are the Types Wrong on the packed tarball, holds its size budget and
+installs it in a new project that fails on any install script in its package.json, and the TypeScript examples of this
+README, compiled against the build.
+
+CI runs the same checks and, besides them, the dependency audit, the tests on Node.js 22.12.0 and on the newest 22, 24
+and 26, the type checks and the tests with the lowest version of each peer dependency, whose audit fails on any advisory
+of moderate severity or more, and a clean install of the packed package that checks the README examples and every entry
+with TypeScript 5.2.2, 6.0 and 7, and loads it and creates a server with each driver on Node.js 22.12.0, Bun and Deno,
+and actionlint and zizmor on `.github/workflows`. `npm run test:mutation` runs the mutation tests of Stryker, which CI
+also runs once a month; they only report. The git hooks, the release steps and what each check expects are in
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
+The tests in `test/functional` start real servers on free ports, most of them on both drivers; `test/unit` holds the
+tests of single modules, `test/openapi` those of the OpenAPI entry, and `test/types` the checks of the public types. The
+tests connect only within the machine: a connection to any other host fails, and fails the test that tried it.
+
+ESLint caps a file at 400 lines and a function at 50, blank lines and comments aside; the tests are exempt. The specs
+directly in `test/` check the project itself: the names and folders of the files (`naming.spec.ts`, with the settings of
+this repository in `naming.config.ts`), and that no module of `src/` imports itself through other modules
+(`import-cycles.spec.ts`). Jest runs the tests of each file in a random order and prints its seed, which
+`npm test -- --seed=<seed>` repeats. The tests run in the America/St_Johns time zone unless `TZ` names another one, and
+CI runs them once more in UTC.
 
 ## Release notes
 
-See information about breaking changes and release notes [here](CHANGELOG.md).
-
-[1]: http://expressjs.com/
-[2]: http://koajs.com/
-[3]: https://github.com/expressjs/multer
-[4]: https://github.com/typestack/class-transformer
-[5]: https://www.npmjs.com/package/express-session
-[6]: https://www.npmjs.com/package/koa-session
-[7]: https://www.npmjs.com/package/koa-generic-session
-[8]: http://koajs.com/#ctx-state
-[9]: https://github.com/typestack/class-validator
+See the [changelog](https://github.com/kKen94/routing-controllers/blob/main/CHANGELOG.md).

@@ -1,0 +1,27 @@
+name: Question
+description: How to do something with routing-controllers.
+labels: ['question']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The [README](https://github.com/kKen94/routing-controllers#readme) documents every decorator and option, with examples.
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: What you are trying to do, and what you tried.
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: Code
+      description: The controllers, the server options and the request, if they help.
+      render: ts
+  - type: input
+    id: version
+    attributes:
+      label: '@kken94/routing-controllers version'
+      description: The installed version, from `npm ls @kken94/routing-controllers` or your lockfile.
+      placeholder: 1.0.0
