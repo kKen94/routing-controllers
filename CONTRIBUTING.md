@@ -133,6 +133,11 @@ git config user.signingkey ~/.ssh/<key>.pub
 5. Check the provenance with `npm view @kken94/routing-controllers@<version> dist.attestations`, and the dist-tags with
    `npm view @kken94/routing-controllers dist-tags`.
 
+Two GitHub settings keep a release as it was published. A ruleset on the tags `v*` refuses to move a tag or to
+force-push one, and lets a tag be deleted, for the case below. Releases are immutable: once a release is published, its
+tag can be neither moved nor deleted, its assets cannot change, and if the release is deleted no release can use its tag
+again; only its title and its notes can still change. A release with a mistake is fixed by the next version.
+
 When a run fails:
 
 - A tag is never moved or reused, but for a tag that CD refused for its signature, before anything else ran: delete it,
