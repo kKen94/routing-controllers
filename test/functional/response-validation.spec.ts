@@ -234,7 +234,8 @@ describe.each(drivers)('response validation on %s', (_driver, create: ServerFact
 
     it('refuses a value that is no object', async () => {
       expect((await failure('/validated/not-an-object')).message).toBe(
-        'The result of ValidatedController.notAnObject does not match its @ResponseSchema(): unknownValue',
+        'The result of ValidatedController.notAnObject does not match its @ResponseSchema(): ' +
+          'the value must be an object, not a string',
       );
     });
 

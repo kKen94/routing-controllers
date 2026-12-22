@@ -1,10 +1,5 @@
 import { MaxDepthExceededError, plainToInstance } from '@kken94/class-transformer';
-import {
-  validate,
-  ValidationDepthExceededError,
-  ValidationError,
-  type ValidatorOptions,
-} from '@kken94/class-validator';
+import { ValidationDepthExceededError, ValidationError, type ValidatorOptions } from '@kken94/class-validator';
 import type { Action } from '../interfaces/action.interface.js';
 import type { AnyClass } from '../interfaces/class-constructor.type.js';
 import type { ParamType } from '../interfaces/param-type.type.js';
@@ -21,6 +16,7 @@ import { ParamSchemaError } from '../error/param-schema-error.js';
 import type { StandardSchemaV1 } from '../interfaces/standard-schema.type.js';
 import { getDesignType } from '../utils/design-types.util.js';
 import { parseDateTime, parseDecimal } from '../utils/strict-conversions.util.js';
+import { validateInstance } from '../utils/validate-instance.util.js';
 
 /**
  * The parameter types whose value is an object that the framework gives even when the request has nothing for it,
@@ -384,7 +380,7 @@ export class ActionParameterHandler<T extends BaseDriver> {
 
   /**
    * Validates the instance of a parameter. A value that is not an object, or is an array, cannot be the instance of
-   * the class of the parameter: class-validator reports it as an unknown value. A validator that throws rejects.
+   * the class of the parameter, and is an error too. A validator that throws rejects.
    */
   protected async validateValue(value: unknown, options: ValidatorOptions, param: ParamMetadata): Promise<void> {
     const errors = await this.validateItem(value, options, param);
@@ -399,9 +395,8 @@ export class ActionParameterHandler<T extends BaseDriver> {
     options: ValidatorOptions,
     param: ParamMetadata,
   ): Promise<ValidationError[]> {
-    const isInstance = typeof value === 'object' && value !== null && !Array.isArray(value);
     try {
-      return await validate(value as object, isInstance ? options : { ...options, forbidUnknownValues: true });
+      return await validateInstance(value, options);
     } catch (error) {
       if (error instanceof ValidationDepthExceededError) {
         throw new ParamDepthExceededError(param, error.maxDepth, { cause: error });

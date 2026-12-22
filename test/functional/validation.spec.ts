@@ -284,8 +284,11 @@ describe.each(drivers)('validation on %s', (driver, create) => {
       constraints: {},
     });
     expect(invalid.body.errors[1].children[0].constraints).toEqual({
-      unknownValue: 'an unknown value was passed to the validate function',
+      unknownValue: 'the value must be an object, not a string',
     });
+    expect(invalid.body.detail).toBe(
+      'Request body is invalid: [1].name (isString, minLength), [2] (the value must be an object, not a string)',
+    );
   });
 
   it('gives an invalid item the array as its target, and hides the item, with the validationError options', async () => {
@@ -324,9 +327,49 @@ describe.each(drivers)('validation on %s', (driver, create) => {
     const response = await post('/item', [{ name: 'valid' }]);
 
     expect(response.status).toBe(400);
+    expect(response.body).toEqual(
+      problem(400, 'ParamValidationError', 'Request body is invalid: the value must be an object, not an array', {
+        errors: [
+          { property: '', children: [], constraints: { unknownValue: 'the value must be an object, not an array' } },
+        ],
+      }),
+    );
+  });
+
+  it.each([
+    ['an array', '[1]'],
+    ['a string', '"secret"'],
+    ['a number', '42'],
+    ['a boolean', 'true'],
+  ])('says that %s is no object, without quoting it', async (kind, json) => {
+    await start({ validation: { forbidUnknownValues: false } });
+
+    const response = await get(`/filter?filter=${encodeURIComponent(json)}`);
+
+    expect(response.status).toBe(400);
+    expect(response.body.detail).toBe(`Query parameter "filter" is invalid: the value must be an object, not ${kind}`);
     expect(response.body.errors[0].constraints).toEqual({
-      unknownValue: 'an unknown value was passed to the validate function',
+      unknownValue: `the value must be an object, not ${kind}`,
     });
+  });
+
+  it('says that an item of a list is null', async () => {
+    await start();
+
+    const response = await post('/items', [null]);
+
+    expect(response.status).toBe(400);
+    expect(response.body.detail).toBe('Request body is invalid: [0] (the value must be an object, not null)');
+  });
+
+  it('names the constraint when the default messages are dismissed', async () => {
+    await start({ validation: { dismissDefaultMessages: true } });
+
+    const response = await post('/item', [{ name: 'valid' }]);
+
+    expect(response.status).toBe(400);
+    expect(response.body.detail).toBe('Request body is invalid: unknownValue');
+    expect(response.body.errors[0].constraints).toEqual({ unknownValue: '' });
   });
 
   it('builds and validates nested classes given with @Type (#40)', async () => {

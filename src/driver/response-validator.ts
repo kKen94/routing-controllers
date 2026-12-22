@@ -1,10 +1,11 @@
 import { plainToInstance } from '@kken94/class-transformer';
-import { validate, ValidationError, type ValidatorOptions } from '@kken94/class-validator';
+import { ValidationError, type ValidatorOptions } from '@kken94/class-validator';
 import { ResponseValidationError } from '../error/response-validation-error.js';
 import type { AnyClass } from '../interfaces/class-constructor.type.js';
 import type { ActionMetadata } from '../metadata/action-metadata.js';
 import type { ResponseSchemaEntry } from '../openapi/interfaces/response-schema-entry.interface.js';
 import { isBuiltInType } from '../utils/design-types.util.js';
+import { validateInstance } from '../utils/validate-instance.util.js';
 
 /**
  * A class that a successful response of an action must match, from a `@ResponseSchema()`.
@@ -116,14 +117,11 @@ async function validateList(value: unknown, type: AnyClass, options: ValidatorOp
 }
 
 /**
- * The errors of one value against one class. A value that is no object fails with the unknownValue constraint of
- * class-validator, as a parameter does.
+ * The errors of one value against one class. A value that is no object is an error, as for a parameter.
  */
 async function validateItem(value: unknown, type: AnyClass, options: ValidatorOptions): Promise<ValidationError[]> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return validate(value as object, { ...options, forbidUnknownValues: true });
-  }
+  const isObject = typeof value === 'object' && value !== null && !Array.isArray(value);
   // The classes of @ResponseSchema() are those of the responses, which the application instantiates, and which
   // class-transformer creates with no arguments.
-  return validate(plainToInstance(type as new () => object, value), options);
+  return validateInstance(isObject ? plainToInstance(type as new () => object, value) : value, options);
 }

@@ -1662,8 +1662,9 @@ a fault of the server: a 500.
 routing-controllers 0.x turned class-validator's `forbidUnknownValues` off, which let invalid values through
 ([typestack/routing-controllers#518](https://github.com/typestack/routing-controllers/issues/518)). It now stays `true`,
 its default, so a value that is not an instance of the class is rejected. A value that can never be one, such as a
-number or an array where an object is expected, is rejected even with `forbidUnknownValues: false`. What would make
-validation pass anything is a startup error instead, which names the class and the property:
+number or an array where an object is expected, is rejected even with `forbidUnknownValues: false`, and the error says
+so: `the value must be an object, not an array`. What would make validation pass anything is a startup error instead,
+which names the class and the property:
 
 - a validated class without rules, which `forbidUnknownValues` would reject on every request;
 - a `@ValidateNested()` property whose class class-transformer cannot know: add `@Type(() => Address)`;

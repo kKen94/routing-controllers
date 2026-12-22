@@ -22,6 +22,10 @@ and its entry under Fixed says so.
   not loaded before the controllers, for example. It gave such a parameter an empty schema without a word, so the
   document of a server that does not start looked complete. Load reflect-metadata first, as the README says, or give the
   parameter its `type`.
+- The validation error of a value that is no object, where a class is expected, says what is wrong: a list sent as the
+  body of an action gets `the value must be an object, not an array`, in the `detail` of the response and in the
+  constraint `unknownValue` of its `errors`. The constraint said `an unknown value was passed to the validate function`,
+  and `detail` only `unknownValue`. The errors of the `responseValidation` option say it too.
 
 ## [1.0.0][v1.0.0] - 2026-12-22
 

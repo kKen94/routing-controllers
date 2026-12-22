@@ -13,13 +13,16 @@ const LONGEST_NAME = 64;
 
 /**
  * The failed properties of validation errors, each with the names of its failed constraints, such as
- * 'email (isEmail), address.street (isString)'. The paths are written as in code: `address.street`, `[0].name`.
+ * 'email (isEmail), address.street (isString)'. The paths are written as in code: `address.street`, `[0].name`. The
+ * constraint unknownValue is no rule of a class, so its message, when it has one, says what is wrong in its place.
  */
 function describeFailures(errors: readonly ValidationError[]): string {
   const failures: string[] = [];
   const visit = (error: ValidationError, parentPath: string): void => {
     const path = parentPath + pathSegment(error.property, parentPath === '');
-    const constraints = Object.keys(error.constraints ?? {}).join(', ');
+    const constraints = Object.entries(error.constraints ?? {})
+      .map(([name, message]) => (name === 'unknownValue' && message !== '' ? message : name))
+      .join(', ');
     if (constraints !== '') failures.push(path === '' ? constraints : `${path} (${constraints})`);
     for (const child of error.children ?? []) visit(child, path);
   };

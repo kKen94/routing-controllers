@@ -248,7 +248,7 @@ describe('the parameter errors', () => {
   it('ParamValidationError writes the property names that the request chose so that they cannot break the message', () => {
     const long = 'x'.repeat(100);
     const errors = [
-      failure('', { unknownValue: 'an unknown value was passed to the validate function' }),
+      failure('', { samePasswords: 'the passwords must match' }),
       failure('bad\nname', { whitelistValidation: 'property bad\nname should not exist' }),
       failure(long, { whitelistValidation: 'property should not exist' }),
     ];
@@ -256,10 +256,22 @@ describe('the parameter errors', () => {
     const error = new ParamValidationError(param('query', 'filter'), errors);
 
     expect(error.message).toBe(
-      `Query parameter "filter" is invalid: unknownValue, ["bad\\nname"] (whitelistValidation), ${'x'.repeat(64)}... ` +
+      `Query parameter "filter" is invalid: samePasswords, ["bad\\nname"] (whitelistValidation), ${'x'.repeat(64)}... ` +
         '(whitelistValidation)',
     );
     expect(error.message).not.toContain('\n');
+  });
+
+  it('ParamValidationError gives the message of unknownValue, whose name does not say what is wrong', () => {
+    const messageOf = (errors: ValidationError[]): string => new ParamValidationError(param('body'), errors).message;
+    const unknownValue = 'the value must be an object, not an array';
+
+    expect(messageOf([failure('', { unknownValue })])).toBe(`Request body is invalid: ${unknownValue}`);
+    expect(messageOf([failure('2', {}, [failure('', { unknownValue })])])).toBe(
+      `Request body is invalid: [2] (${unknownValue})`,
+    );
+    // The message is empty when the options dismiss the default messages.
+    expect(messageOf([failure('', { unknownValue: '' })])).toBe('Request body is invalid: unknownValue');
   });
 
   it('ParamValidationError lists ten failed properties at most', () => {
