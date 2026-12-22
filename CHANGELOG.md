@@ -49,8 +49,8 @@ routing-controllers-openapi 5.0.1 is folded in. The [migration guide][migration-
   them by name: the application imports cors and multer and passes them through the options. Each floor is above the
   known security advisories of its package: @koa/router 15.7.2, koa 3.3.1 and multer 2.5.0 are the releases that fix the
   latest ones. CI type-checks and tests the package with these lowest versions, and audits them.
-- `@kken94/class-transformer` and `@kken94/class-validator` ^1.0.0 replace class-transformer and class-validator, as
-  peer dependencies that the application shares with the library. Classes must import their decorators from them: the
+- `@kken94/class-transformer` ^1.1.0 and `@kken94/class-validator` ^1.0.0 replace class-transformer and class-validator,
+  as peer dependencies that the application shares with the library. Classes must import their decorators from them: the
   original packages keep their rules in stores of their own, which this package does not read.
 - reflect-metadata is an optional peer dependency ^0.2.2 instead of a dependency, and the library never imports it. The
   application imports it before its controllers; when it is missing or late, the server stops at startup.
@@ -182,7 +182,7 @@ routing-controllers-openapi 5.0.1 is folded in. The [migration guide][migration-
   and passed a single number or boolean of a JSON body, such as `{"ids": 5}`, to the action as it was.
 - A `number` parameter takes a finite decimal number, such as `42`, `-1.5` or `2.5e3`, and a `Date` parameter a
   date-time of RFC 3339 with an offset, such as `2026-12-16T10:00:00Z`, whose fields are a real date and time, as
-  class-transformer 1.0 converts them: anything else is a 400 `ParamNormalizationError`. 0.x read them with `Number()`
+  class-transformer 1.1 converts them: anything else is a 400 `ParamNormalizationError`. 0.x read them with `Number()`
   and `new Date()`, so that a blank string was 0, `0x10` 16 and `Infinity` a number, a date alone such as `2026-12-16`
   was midnight UTC, and `Dec 25 2026` or a date-time without an offset a time in the time zone of the server, which
   differs from one server to the next. The same rules convert the strings of the properties of a class read by
