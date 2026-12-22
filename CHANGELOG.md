@@ -15,6 +15,8 @@ and its entry under Fixed says so.
 
 ## [Unreleased]
 
+## [1.0.1][v1.0.1] - 2026-12-22
+
 ### Fixed
 
 - `routingControllersToSpec` throws the `ParamConfigurationError` that stops the server when the type of a parameter, or
@@ -963,6 +965,7 @@ behind them:
 [#240]: https://github.com/pleerock/routing-controllers/pull/240
 [#233]: https://github.com/pleerock/routing-controllers/pull/233
 [unreleased]: https://github.com/kKen94/routing-controllers/commits/develop
+[v1.0.1]: https://github.com/kKen94/routing-controllers/releases/tag/v1.0.1
 [v1.0.0]: https://github.com/kKen94/routing-controllers/releases/tag/v1.0.0
 [migration-guide]: https://github.com/kKen94/routing-controllers/blob/main/MIGRATION.md
 [keep-a-changelog]: https://keepachangelog.com/en/1.1.0/
