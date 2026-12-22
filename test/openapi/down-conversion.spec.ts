@@ -129,9 +129,10 @@ import { Body, Controller, Get, JsonController, Post, UploadedFile } from '../..
 import { ResponseSchema, type OpenApiDocument } from '../../src/openapi';
 import { documentOf } from '../utilities/openapi';
 
-// The README converts the document to OpenAPI 3.0 with a script and @apiture/openapi-down-convert. This spec runs the
-// script of the README, then the converter, on a document that every default converter of
-// @kken94/class-validator/json-schema writes into, and checks the result against the schema of OpenAPI 3.0.
+// The README converts the document to OpenAPI 3.0 with a script and @apiture/openapi-down-convert, then with another
+// script to what Amazon API Gateway imports. This spec runs the scripts of the README and the converter on a document
+// that every default converter of @kken94/class-validator/json-schema writes into, and checks the results against the
+// schema of OpenAPI 3.0.
 
 const README = readFileSync(join(__dirname, '..', '..', 'README.md'), 'utf8');
 
@@ -147,27 +148,35 @@ function readmeScript(name: string): string {
 }
 
 /**
+ * The document that a script of the README writes from another.
+ */
+function runReadmeScript(name: string, document: object): Record<string, unknown> {
+  const folder = mkdtempSync(join(tmpdir(), 'openapi-'));
+  try {
+    const script = join(folder, name);
+    writeFileSync(script, readmeScript(name));
+    writeFileSync(join(folder, 'input.json'), JSON.stringify(document));
+    execFileSync(process.execPath, [script, join(folder, 'input.json'), join(folder, 'output.json')]);
+    return JSON.parse(readFileSync(join(folder, 'output.json'), 'utf8')) as Record<string, unknown>;
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+/**
  * The document in OpenAPI 3.0: the script of the README, then the converter. The converter clones the document with
  * node:v8, whose objects come from another realm than those of the test: JSON gives them the prototypes of the test.
  */
 function toOpenApi30(document: OpenApiDocument): OpenApiDocument {
-  return JSON.parse(JSON.stringify(new Converter(prepared(document)).convert())) as OpenApiDocument;
+  const prepared = runReadmeScript('prepare-openapi-3.0.mjs', document);
+  return JSON.parse(JSON.stringify(new Converter(prepared).convert())) as OpenApiDocument;
 }
 
 /**
- * The document as the script of the README writes it.
+ * A document in OpenAPI 3.0, as the script of the README writes it for Amazon API Gateway.
  */
-function prepared(document: OpenApiDocument): Record<string, unknown> {
-  const folder = mkdtempSync(join(tmpdir(), 'openapi-3.0-'));
-  try {
-    const script = join(folder, 'prepare-openapi-3.0.mjs');
-    writeFileSync(script, readmeScript('prepare-openapi-3.0.mjs'));
-    writeFileSync(join(folder, 'openapi.json'), JSON.stringify(document));
-    execFileSync(process.execPath, [script, join(folder, 'openapi.json'), join(folder, 'openapi-prepared.json')]);
-    return JSON.parse(readFileSync(join(folder, 'openapi-prepared.json'), 'utf8')) as Record<string, unknown>;
-  } finally {
-    rmSync(folder, { recursive: true, force: true });
-  }
+function toApiGateway(document: object): OpenApiDocument {
+  return runReadmeScript('prepare-api-gateway.mjs', document) as unknown as OpenApiDocument;
 }
 
 const Color = { Red: 'red', Green: 'green' } as const;
@@ -745,5 +754,189 @@ describe('the conversion of the document to OpenAPI 3.0', () => {
       content: { 'text/plain': { schema: { type: 'string' } } },
     });
     expect(result.components?.schemas?.ProblemDetails).toEqual(document.components?.schemas?.ProblemDetails);
+  });
+
+  describe('and the script for Amazon API Gateway', () => {
+    it('gives a valid OpenAPI 3.0 document without the keywords that the import does not support', async () => {
+      const result = toApiGateway(toOpenApi30(document));
+      const validation = await new Validator().validate(structuredClone(result) as unknown as Record<string, unknown>);
+
+      expect(validation.errors ?? []).toEqual([]);
+      expect(validation.valid).toBe(true);
+      // No property of the document has the name of one of them.
+      expect(JSON.stringify(result)).not.toMatch(
+        /"(default|deprecated|discriminator|example|examples|exclusiveMinimum|nullable|readOnly)":/,
+      );
+    });
+
+    it('leaves in the schemas what the server accepts', () => {
+      const result = toApiGateway(toOpenApi30(document));
+      const properties = result.components?.schemas?.EveryRuleDto?.properties ?? {};
+
+      expect(properties.isString).toEqual({ type: 'string' });
+      expect(properties.isOptional).toEqual({});
+      expect(properties.isNullable).toEqual({});
+      expect(properties.isIn).toEqual({});
+      expect(properties.equalsNull).toEqual({});
+      expect(properties.optionalLatitude).toEqual({ minimum: -90, maximum: 90 });
+      expect(properties.isLatitude).toEqual({
+        minimum: -90,
+        maximum: 90,
+        anyOf: [{ type: 'number' }, { type: 'string' }],
+      });
+      expect(properties.nestedValidation).toEqual({ $ref: '#/components/schemas/AddressDto' });
+      expect(properties.optionalAddress).toEqual({});
+      expect(properties.pet).toEqual({});
+      expect(properties.notEquals).toEqual({ not: { enum: [0] } });
+      expect(properties.isPositive).toEqual({ type: 'number', minimum: 0 });
+      expect(properties.isNegative).toEqual({ type: 'number', exclusiveMaximum: true, maximum: 0 });
+    });
+
+    it('keeps the responses of one status, and their schemas of an object', () => {
+      const result = toApiGateway(toOpenApi30(document));
+      const rules = result.paths?.['/rules/']?.post;
+
+      expect(rules?.responses).toEqual({
+        200: { description: 'OK', content: { 'application/json': {} } },
+        201: {
+          description: 'Created',
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/EveryRuleDto' } } },
+        },
+      });
+      expect(rules?.requestBody).toEqual({
+        content: { 'application/json': { schema: { $ref: '#/components/schemas/EveryRuleDto' } } },
+        required: false,
+      });
+    });
+
+    it('takes a keyword for one only where it is one, not among names and data', () => {
+      const integration = { type: 'mock', default: { nullable: true } };
+      const servers = [{ url: 'https://{stage}.example.com', variables: { stage: { default: 'dev' } } }];
+      const scheme = { type: 'apiKey', in: 'header', name: 'x-api-key' };
+
+      const result = toApiGateway({
+        openapi: '3.0.3',
+        info: { title: 'Shop', version: '1.0.0' },
+        servers,
+        paths: {
+          '/orders/{id}': {
+            summary: 'One order',
+            parameters: [
+              { name: 'id', in: 'path', required: true, example: 7, schema: { type: 'integer', format: 'int64' } },
+            ],
+            get: {
+              deprecated: true,
+              security: [{ example: [] }],
+              responses: {
+                200: {
+                  description: 'OK',
+                  headers: { example: { deprecated: true, schema: { type: 'string', default: 'a' } } },
+                  content: {
+                    'application/json': { schema: { $ref: '#/components/schemas/Order' }, examples: { one: {} } },
+                    'application/xml': { schema: { type: 'object', properties: { default: { readOnly: true } } } },
+                    'text/csv': { schema: { type: 'array', items: { type: 'string', example: 'a' } } },
+                    'text/plain': { schema: { type: 'string' } },
+                    'text/html': { schema: { type: 'string', nullable: true } },
+                  },
+                },
+                default: { description: 'Default response' },
+              },
+              'x-amazon-apigateway-integration': integration,
+            },
+          },
+        },
+        components: {
+          securitySchemes: { example: scheme },
+          schemas: {
+            Order: {
+              type: 'object',
+              required: ['default'],
+              properties: {
+                default: { type: 'string', format: 'date', default: 'a', readOnly: true },
+                example: { type: 'number', format: 'decimal', minimum: 0, exclusiveMinimum: true },
+                nullable: { type: 'string', nullable: true, enum: ['a', null], minLength: 1 },
+                enum: { enum: [{ default: 1 }] },
+              },
+              additionalProperties: false,
+            },
+            Compositions: {
+              allOf: [{ type: 'number', format: 'int32' }, { minimum: 1 }],
+              anyOf: [{ type: 'string', nullable: true }, { type: 'number' }],
+              oneOf: [{ maximum: 5 }, { minimum: 9 }],
+              not: { enum: [7] },
+            },
+            LessStrict: {
+              oneOf: [{ minimum: 0, exclusiveMinimum: true }, { maximum: 0 }],
+              not: { type: 'string', nullable: true },
+            },
+            References: {
+              description: 'An order, in five ways',
+              allOf: [{ $ref: '#/components/schemas/Order' }],
+              anyOf: [{ type: 'object', properties: { order: { $ref: '#/components/schemas/Order' } } }],
+              oneOf: [{ $ref: '#/components/schemas/Order' }],
+              not: { $ref: '#/components/schemas/Order' },
+              items: { $ref: '#/components/schemas/Order' },
+              discriminator: { propertyName: 'default' },
+            },
+          },
+        },
+      });
+
+      expect(result).toEqual({
+        openapi: '3.0.3',
+        info: { title: 'Shop', version: '1.0.0' },
+        servers,
+        paths: {
+          '/orders/{id}': {
+            summary: 'One order',
+            parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+            get: {
+              security: [{ example: [] }],
+              responses: {
+                200: {
+                  description: 'OK',
+                  headers: { example: { schema: { type: 'string' } } },
+                  content: {
+                    'application/json': { schema: { $ref: '#/components/schemas/Order' } },
+                    'application/xml': { schema: { type: 'object', properties: { default: {} } } },
+                    'text/csv': { schema: { type: 'array', items: { type: 'string' } } },
+                    'text/plain': {},
+                    'text/html': {},
+                  },
+                },
+              },
+              'x-amazon-apigateway-integration': integration,
+            },
+          },
+        },
+        components: {
+          securitySchemes: { example: scheme },
+          schemas: {
+            Order: {
+              type: 'object',
+              required: ['default'],
+              properties: {
+                default: { type: 'string', format: 'date' },
+                example: { type: 'number', minimum: 0 },
+                nullable: { minLength: 1 },
+                enum: { enum: [{ default: 1 }] },
+              },
+              additionalProperties: false,
+            },
+            Compositions: {
+              allOf: [{ type: 'number' }, { minimum: 1 }],
+              anyOf: [{}, { type: 'number' }],
+              oneOf: [{ maximum: 5 }, { minimum: 9 }],
+              not: { enum: [7] },
+            },
+            LessStrict: {},
+            References: {
+              description: 'An order, in five ways',
+              items: { $ref: '#/components/schemas/Order' },
+            },
+          },
+        },
+      });
+    });
   });
 });

@@ -21,10 +21,9 @@ import { INSTALL_SCRIPTS, installTarball, pack } from './pack.mjs';
 // The size budget, in bytes. A change that makes the package bigger than this fails the check, so that the growth is
 // a decision rather than a surprise: raise the number in the change that needs it, and say why in its pull request.
 const BUDGET = {
-  // The tarball that npm publish uploads. The package runs on servers only: no browser bundle to measure. The sections
-  // of the README on base routes, on strict routers and on a Koa router of the application, and the checks of the
-  // routes and of the driver options, raised it from 229954 to 235778 bytes (22 December 2026).
-  tarball: 238_000,
+  // The tarball that npm publish uploads. The package runs on servers only: no browser bundle to measure. The section
+  // of the README on Amazon API Gateway, with its script, raised it from 237328 to 238526 bytes (22 December 2026).
+  tarball: 241_000,
 };
 
 const root = fileURLToPath(new URL('..', import.meta.url));

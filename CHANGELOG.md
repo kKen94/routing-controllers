@@ -26,6 +26,8 @@ and its entry under Fixed says so.
   body of an action gets `the value must be an object, not an array`, in the `detail` of the response and in the
   constraint `unknownValue` of its `errors`. The constraint said `an unknown value was passed to the validate function`,
   and `detail` only `unknownValue`. The errors of the `responseValidation` option say it too.
+- The README no longer presents the OpenAPI 3.0 document as ready for Amazon API Gateway, whose import does not support
+  `nullable`, `exclusiveMinimum` and other keywords that the document has: a second script leaves them out.
 
 ## [1.0.0][v1.0.0] - 2026-12-22
 

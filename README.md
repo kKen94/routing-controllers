@@ -80,6 +80,7 @@ parameters arrive converted and validated, and what the methods return becomes t
   - [Merge rules](#merge-rules)
   - [Response schemas](#response-schemas)
   - [Converting to OpenAPI 3.0](#converting-to-openapi-30)
+  - [Importing into Amazon API Gateway](#importing-into-amazon-api-gateway)
   - [OpenAPI limits](#openapi-limits)
 - [Differences between the drivers](#differences-between-the-drivers)
 - [Extension points](#extension-points)
@@ -2136,9 +2137,8 @@ A class used both as a request body and as a response gets one schema, unless `@
 
 ### Converting to OpenAPI 3.0
 
-The document is OpenAPI 3.1. Tools that read only OpenAPI 3.0, such as the REST API import of Amazon API Gateway, need a
-conversion. @apiture/openapi-down-convert does most of it, after a script that rewrites what the converter leaves as it
-is, or stops at:
+The document is OpenAPI 3.1. Tools that read only OpenAPI 3.0 need a conversion. @apiture/openapi-down-convert does most
+of it, after a script that rewrites what the converter leaves as it is, or stops at:
 
 ```bash
 node prepare-openapi-3.0.mjs openapi.json openapi-prepared.json
@@ -2230,9 +2230,84 @@ const [input, output] = process.argv.slice(2);
 writeFileSync(output, JSON.stringify(prepare(JSON.parse(readFileSync(input, 'utf8'))), null, 2) + '\n');
 ```
 
-API Gateway reads its models as JSON Schema draft 4, which has no `const` and no `examples` either: the script turns
-every `const` into `enum`, and the converter `examples` into `example`. Tools that need Swagger 2.0 take it from the 3.0
-document, through a converter from 3.0 to 2.0.
+Tools that need Swagger 2.0 take it from the 3.0 document, through a converter from 3.0 to 2.0.
+
+### Importing into Amazon API Gateway
+
+The REST API import of Amazon API Gateway reads OpenAPI 3.0, but
+[not all of it](https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-known-issues.html): for
+example, it does not support `nullable`, which the conversion above writes for every `@IsOptional()`. One more script
+leaves out of the 3.0 document what the import does not support:
+
+```bash
+node prepare-api-gateway.mjs openapi-3.0.json openapi-gateway.json
+```
+
+The result says less than the document, and never something else: what the server accepts still matches its schemas.
+
+| In the 3.0 document                                                            | For API Gateway                                                                                                                                 |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nullable: true`                                                               | the schema loses its `type`, `enum`, `allOf`, `anyOf`, `oneOf` and `not`, which would refuse null                                               |
+| `exclusiveMinimum: true`                                                       | left out: `minimum` then accepts the limit too                                                                                                  |
+| `allOf`, `anyOf`, `oneOf` or `not` with a `$ref`                               | left out, and so are a `oneOf` and a `not` whose schemas lose something: they would refuse more                                                 |
+| `default`, `deprecated`, `discriminator`, `example`, `examples` and `readOnly` | left out                                                                                                                                        |
+| the formats `int32`, `int64` and `decimal`                                     | left out                                                                                                                                        |
+| the responses `4XX`, `5XX` and `default`                                       | left out: the response of a method has [a status of three digits](https://docs.aws.amazon.com/apigateway/latest/api/API_PutMethodResponse.html) |
+| the schema of a response that is not an object, an array or a `$ref`           | left out                                                                                                                                        |
+
+```js
+// prepare-api-gateway.mjs: node prepare-api-gateway.mjs openapi-3.0.json openapi-gateway.json
+import { readFileSync, writeFileSync } from 'node:fs';
+
+// What the import does not support.
+const KEYWORDS = 'default deprecated discriminator example examples exclusiveMinimum nullable readOnly'.split(' ');
+const FORMATS = ['int32', 'int64', 'decimal'];
+const COMPOSITIONS = ['allOf', 'anyOf', 'oneOf', 'not'];
+// The parts that hold no schema, and the objects whose keys are names, not keywords.
+const DATA = ['enum', 'security', 'servers'];
+const NAMES = [
+  ...['properties', 'schemas', 'paths', 'responses', 'parameters', 'requestBodies', 'headers', 'content', 'encoding'],
+  ...['links', 'callbacks', 'securitySchemes', 'scopes'],
+];
+
+function relax(value, names = false) {
+  if (Array.isArray(value)) return value.map(item => relax(item));
+  if (typeof value !== 'object' || value === null) return value;
+  if (names) return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, relax(item)]));
+  const relaxed = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (DATA.includes(key) || key.startsWith('x-')) relaxed[key] = item;
+    else if (!KEYWORDS.includes(key)) relaxed[key] = relax(item, NAMES.includes(key));
+  }
+  if (FORMATS.includes(relaxed.format)) delete relaxed.format;
+  for (const key of COMPOSITIONS.filter(key => key in relaxed)) {
+    const text = JSON.stringify(relaxed[key]);
+    // With schemas that accept more, oneOf and not would refuse more.
+    const isStricter = (key === 'oneOf' || key === 'not') && text !== JSON.stringify(value[key]);
+    if (isStricter || text.includes('"$ref":')) delete relaxed[key];
+  }
+  // Without nullable, each of these would refuse null.
+  if (value.nullable === true) for (const key of ['type', 'enum', ...COMPOSITIONS]) delete relaxed[key];
+  return relaxed;
+}
+
+const [input, output] = process.argv.slice(2);
+const document = relax(JSON.parse(readFileSync(input, 'utf8')));
+for (const { responses = {} } of Object.values(document.paths).flatMap(path => Object.values(path))) {
+  for (const [status, { content = {} }] of Object.entries(responses)) {
+    if (!/^\d{3}$/.test(status)) delete responses[status];
+    for (const media of Object.values(content)) {
+      const { $ref, type } = media.schema ?? {};
+      if ($ref === undefined && type !== 'object' && type !== 'array') delete media.schema;
+    }
+  }
+}
+writeFileSync(output, JSON.stringify(document, null, 2) + '\n');
+```
+
+The script follows that page of the AWS documentation; the tests of this library do not run an import. The page also has
+rules that only the application can follow: security schemes of type `apiKey` only, names of schemas with only letters
+and digits, and path parameters that fill their whole segment.
 
 ### OpenAPI limits
 
