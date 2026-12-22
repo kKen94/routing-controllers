@@ -85,9 +85,10 @@ routing-controllers-openapi 5.0.1 is folded in. The [migration guide][migration-
 - `ErrorHandlerMetadataArgs`, the `'error-code'` response handler type, `ActionMetadata.appendParams` and
   `ActionMetadata.methodOverride`, and `MiddlewareMetadata.instance`.
 - `BaseDriver.processJsonError`, `processTextError` and `merge`, and the driver loaders `ExpressDriver.loadExpress`,
-  `loadBodyParser`, `loadMulter` and `KoaDriver.loadKoa`. The drivers take the application and the cors and multer
-  options in their constructors: `new ExpressDriver(app?, { cors, multer })` and
-  `new KoaDriver(koa?, router?, { cors, multer })`.
+  `loadBodyParser`, `loadMulter` and `KoaDriver.loadKoa`. The drivers take the application and the `cors`, `multer` and
+  `bodyParser` options in their constructors: `new ExpressDriver(app?, { cors, multer, bodyParser })` and
+  `new KoaDriver(koa?, router?, { cors, multer, bodyParser })`. `createExecutor`, which gave `cors` to the driver in
+  0.x, throws a `TypeError` for any of the three that the driver did not get.
 
 #### Changed APIs
 

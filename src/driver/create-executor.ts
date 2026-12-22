@@ -19,10 +19,12 @@ export function createServer<T extends BaseDriver>(driver: T, options?: RoutingC
 /**
  * Registers the controllers, middlewares and interceptors of the options with the given driver. Only the listed
  * classes count: an omitted or empty list registers none, and decorating a class never registers it by itself.
- * Controllers are registered in the order of their list.
+ * Controllers are registered in the order of their list. The `cors`, `multer` and `bodyParser` options of a server go
+ * to the constructor of the driver.
  */
 export function createExecutor(driver: BaseDriver, options: RoutingControllersOptions = {}): void {
   checkRemovedOptions(options);
+  checkDriverOptions(driver, options);
   const controllerClasses = classList(options.controllers, 'controllers');
   const middlewareClasses = classList(options.middlewares, 'middlewares');
   const interceptorClasses = classList(options.interceptors, 'interceptors');
@@ -131,6 +133,28 @@ function checkRemovedOptions(options: RoutingControllersOptions): void {
   for (const [option, replacement] of Object.entries(REMOVED_OPTIONS)) {
     if ((options as Record<string, unknown>)[option] !== undefined) {
       throw new TypeError(`The ${option} option no longer exists: use ${replacement}.`);
+    }
+  }
+}
+
+/**
+ * The options of a server that its driver takes, each with the member of the driver that holds it.
+ */
+const DRIVER_OPTIONS = { cors: 'cors', multer: 'multer', bodyParser: 'bodyParserOptions' } as const;
+
+/**
+ * Stops the server at startup when the options hold one for the driver that the driver did not get. The server
+ * factories give them to their driver; an application that creates the driver itself would lose the CORS headers, or
+ * the limits of the bodies, without a sign.
+ */
+function checkDriverOptions(driver: BaseDriver, options: RoutingControllersOptions): void {
+  for (const [option, member] of Object.entries(DRIVER_OPTIONS)) {
+    const value = (options as Record<string, unknown>)[option];
+    if (value !== undefined && value !== (driver as unknown as Record<string, unknown>)[member]) {
+      throw new TypeError(
+        `The ${option} option is for the driver, which did not get it: give it to the constructor of the driver, as ` +
+          `in new KoaDriver(app, router, { ${option} }) or new ExpressDriver(app, { ${option} }).`,
+      );
     }
   }
 }

@@ -33,6 +33,7 @@ import { InternalServerError } from '../http-error/internal-server-error.js';
 import { NotFoundError } from '../http-error/not-found-error.js';
 import { PROBLEM_JSON } from '../utils/problem-details.util.js';
 import { sendActionResult } from './utils/action-result.util.js';
+import { checkExpressDriverOptions } from './utils/driver-options.util.js';
 import { requestValue } from './utils/request-values.util.js';
 
 /**
@@ -102,18 +103,8 @@ export class ExpressDriver extends BaseDriver {
 
   constructor(app?: Application | Router, options: Pick<ExpressServerOptions, 'cors' | 'multer' | 'bodyParser'> = {}) {
     super();
-    // The modules the application passes are checked here, so that a JavaScript caller with the options of earlier
-    // versions, such as `cors: true`, gets the fix at startup.
-    if (options.cors !== undefined && typeof options.cors !== 'function') {
-      throw new TypeError(
-        "The cors option takes a middleware, such as cors() from the cors package: import cors from 'cors', then " +
-          '{ cors: cors() } or { cors: cors(corsOptions) }.',
-      );
-    }
-    if (options.multer !== undefined && typeof options.multer !== 'function') {
-      throw new TypeError("The multer option takes multer itself: import multer from 'multer', then { multer }.");
-    }
-    this.bodyParserOptions = checkedBodyParserOptions(options.bodyParser);
+    checkExpressDriverOptions(options);
+    this.bodyParserOptions = options.bodyParser ?? {};
     this.express = app ?? express();
     this.answersEveryError = app === undefined;
     this.cors = options.cors;
@@ -153,7 +144,7 @@ export class ExpressDriver extends BaseDriver {
     if ((param.type === 'file' || param.type === 'files') && this.multer === undefined) {
       return (
         "uploads need multer, which the server takes as an option: install multer, import multer from 'multer', and " +
-        'pass { multer } to createExpressServer or useExpressServer.'
+        'pass { multer } to createExpressServer, to useExpressServer or to the constructor of ExpressDriver.'
       );
     }
     return undefined;
@@ -606,26 +597,4 @@ function callMiddleware(call: () => unknown, onFailure: (error: unknown) => void
   if (isPromiseLike(result)) {
     void result.then(undefined, onFailure);
   }
-}
-
-/**
- * The bodyParser option of the server, checked: the options of express.json() and of express.text(), each an object,
- * so that a JavaScript caller who gives the options of one parser directly, such as `{ limit: '1mb' }`, learns it at
- * startup rather than having them ignored.
- */
-function checkedBodyParserOptions(options: unknown): ExpressBodyParserOptions {
-  if (options === undefined) return {};
-  const isOptions = (value: unknown): boolean => typeof value === 'object' && value !== null && !Array.isArray(value);
-  const parts = isOptions(options) ? Object.entries(options as object) : undefined;
-  if (
-    parts?.every(
-      ([name, value]) => (name === 'json' || name === 'text') && (value === undefined || isOptions(value)),
-    ) !== true
-  ) {
-    throw new TypeError(
-      'The bodyParser option takes the options of express.json() and of express.text(), such as ' +
-        "{ json: { limit: '1mb' }, text: { limit: '1mb' } }.",
-    );
-  }
-  return options as ExpressBodyParserOptions;
 }

@@ -366,6 +366,23 @@ The `routePrefix` mounts them under a path of the application. As on Express, a 
 after the global `after` middlewares, and the other requests go on to the middlewares the application registers after
 `useKoaServer`.
 
+`KoaDriver` takes a router of your own, such as one made with `new Router({ sensitive: true })` of @koa/router, and
+`createExecutor` registers the routes in it. The `cors`, `multer` and `bodyParser` options go to the driver, and
+`createExecutor` throws for one that the driver did not get:
+
+```typescript
+import Router from '@koa/router';
+import Koa from 'koa';
+import { createExecutor } from '@kken94/routing-controllers';
+import { KoaDriver } from '@kken94/routing-controllers/koa';
+
+const app = new Koa();
+const router = new Router({ sensitive: true });
+const driver = new KoaDriver(app, router, { bodyParser: { jsonLimit: '2mb' } });
+createExecutor(driver, { routePrefix: '/api', controllers: [UserController] });
+app.listen(3000);
+```
+
 ### Options
 
 | Option                   | Default | Description                                                                                                                            |
@@ -1334,7 +1351,7 @@ when it prefers `text/plain`, and problem details otherwise, as RFC 9457 allows.
 404, a method that the route of the path does not take a 405, with the methods it takes in `Allow`, and a method that
 the router does not know, such as `PROPFIND`, a 501. An action that answers a 404 itself, as `@OnUndefined(404)` does,
 keeps its answer. `useKoaServer` leaves these requests to the application, which may answer them itself; to have them
-answered there too, create the driver:
+answered there too, create the driver, which takes the `cors`, `multer` and `bodyParser` options itself ([Koa](#koa)):
 
 ```typescript
 import Koa from 'koa';
@@ -1491,10 +1508,10 @@ wrong and the fix:
   without its leading slash, such as `@Get('list')`, a base route that ends with a slash in front of the route of an
   action, such as `@Controller('/users/')`, a route that does not start with `/` once the base route of its controller
   is in front of it, a `cors` or `multer` option that is not a function, a `bodyParser` option that does not hold the
-  options of the parsers of the driver, an `errorFormatter` or `onLateError` that is not a function, an
-  `authorizationChallenge` that is not the value of a header, a `responseValidation` with `whitelist` and without
-  `forbidNonWhitelisted`, and the options of earlier versions `classToPlainTransformOptions`,
-  `plainToClassTransformOptions` and `errorOverridingMap`;
+  options of the parsers of the driver, any of the three that `createExecutor` gets and the driver does not, an
+  `errorFormatter` or `onLateError` that is not a function, an `authorizationChallenge` that is not the value of a
+  header, a `responseValidation` with `whitelist` and without `forbidNonWhitelisted`, and the options of earlier
+  versions `classToPlainTransformOptions`, `plainToClassTransformOptions` and `errorOverridingMap`;
 - a `TypeError` that lists the actions whose responses `responseValidation` would all refuse, or not check: a class of
   their `@ResponseSchema()` without validation rules, while `forbidUnknownValues` is on, its default, or with a
   `@ValidateNested()` property without a class.

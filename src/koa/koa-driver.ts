@@ -18,6 +18,7 @@ import type { ClassConstructor } from '../interfaces/class-constructor.type.js';
 import type { ActionType } from '../interfaces/action-type.type.js';
 import { redirectTarget } from '../utils/redirect.util.js';
 import { resultStatus } from '../utils/result-status.util.js';
+import { checkKoaDriverOptions } from './utils/driver-options.util.js';
 import { setActionHeaders, setResultBody } from './utils/result.util.js';
 import { jsonText, unmatchedRequestError, utf8ContentType } from './utils/error-response.util.js';
 import type { ErrorResponse } from '../interfaces/error-response.interface.js';
@@ -106,20 +107,8 @@ export class KoaDriver extends BaseDriver {
     options: Pick<KoaServerOptions, 'cors' | 'multer' | 'bodyParser'> = {},
   ) {
     super();
-    // The modules the application passes are checked here, so that a JavaScript caller with the options of earlier
-    // versions, such as `cors: true`, gets the fix at startup.
-    if (options.cors !== undefined && typeof options.cors !== 'function') {
-      throw new TypeError(
-        "The cors option takes a middleware, such as cors() from @koa/cors: import cors from '@koa/cors', then " +
-          '{ cors: cors() } or { cors: cors(corsOptions) }.',
-      );
-    }
-    if (options.multer !== undefined && typeof options.multer !== 'function') {
-      throw new TypeError(
-        "The multer option takes @koa/multer itself: import multer from '@koa/multer', then { multer }.",
-      );
-    }
-    this.bodyParserOptions = checkedBodyParserOptions(options.bodyParser);
+    checkKoaDriverOptions(options);
+    this.bodyParserOptions = options.bodyParser ?? {};
     this.koa = koa ?? new Koa();
     this.router = router ?? new Router();
     this.cors = options.cors;
@@ -145,7 +134,8 @@ export class KoaDriver extends BaseDriver {
     if ((param.type === 'file' || param.type === 'files') && this.multer === undefined) {
       return (
         'uploads need @koa/multer, which the server takes as an option: install multer and @koa/multer, ' +
-        "import multer from '@koa/multer', and pass { multer } to createKoaServer or useKoaServer."
+        "import multer from '@koa/multer', and pass { multer } to createKoaServer, to useKoaServer or to the " +
+        'constructor of KoaDriver.'
       );
     }
     return undefined;
@@ -397,7 +387,8 @@ export class KoaDriver extends BaseDriver {
    * `allowedMethods()`, as the other errors of the server, with their problem details on a JSON server. Run first, it
    * sees the response that all the other middlewares leave: one with that status and no body. `createKoaServer` uses
    * it, and `useKoaServer` does not, since an application of your own may answer these requests itself. To use it
-   * there, create the driver: `const driver = new KoaDriver(app); driver.answerUnmatchedRequests();
+   * there, create the driver, with the `cors`, `multer` and `bodyParser` options of the server:
+   * `const driver = new KoaDriver(app, undefined, { bodyParser }); driver.answerUnmatchedRequests();
    * createExecutor(driver, options);`.
    */
   answerUnmatchedRequests(): void {
@@ -640,15 +631,4 @@ function sessionOf(context: object): Record<string, unknown> {
  */
 function uploadedFiles(request: object): Record<string, unknown[] | undefined> | undefined {
   return (request as { files?: Record<string, unknown[] | undefined> }).files;
-}
-
-/**
- * The bodyParser option of the server, checked: the options of @koa/bodyparser, an object.
- */
-function checkedBodyParserOptions(options: unknown): KoaBodyParserOptions {
-  if (options === undefined) return {};
-  if (typeof options !== 'object' || options === null || Array.isArray(options)) {
-    throw new TypeError("The bodyParser option takes the options of @koa/bodyparser, such as { jsonLimit: '2mb' }.");
-  }
-  return options;
 }
