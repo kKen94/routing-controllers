@@ -22,7 +22,6 @@ import {
   UploadedFile,
 } from '../../src';
 import { OpenAPI, ResponseSchema, routingControllersToSpec, type OpenApiRoute } from '../../src/openapi';
-import { defined } from '../utilities/defined';
 import { documentOf, JSON_ERROR_RESPONSES, operationsById } from '../utilities/openapi';
 
 const SECURITY_SCHEMES = {
@@ -156,30 +155,24 @@ describe('operations', () => {
       ]);
     });
 
-    it('describes a path parameter of no known type as a string, and a class without properties as none', async () => {
+    it('describes a path parameter of a runtime class as a string, and a class without properties as none', async () => {
       @JSONSchema(() => ({ type: 'object' }))
       class Opaque {
         @IsString()
         hidden: string;
       }
-      // Decorators applied by hand, as tsx and esbuild compile them: TypeScript writes no design:paramtypes.
-      class NoMetadataController {
-        get(id: unknown, opaque: unknown) {
+      @JsonController('/n')
+      class OpaqueController {
+        // A runtime class such as Buffer has no schema, and a segment of a path is a string.
+        @Get('/:id')
+        get(@Param('id') id: Buffer, @QueryParams() opaque: Opaque) {
           return [id, opaque];
         }
       }
-      JsonController('/n')(NoMetadataController);
-      Get('/:id')(
-        NoMetadataController.prototype,
-        'get',
-        defined(Object.getOwnPropertyDescriptor(NoMetadataController.prototype, 'get'), 'The descriptor of get'),
-      );
-      Param('id')(NoMetadataController.prototype, 'get', 0);
-      QueryParams({ type: Opaque })(NoMetadataController.prototype, 'get', 1);
 
-      const operations = operationsById(await documentOf({ controllers: [NoMetadataController] }));
+      const operations = operationsById(await documentOf({ controllers: [OpaqueController] }));
 
-      expect(operations['NoMetadataController.get']?.parameters).toEqual([
+      expect(operations['OpaqueController.get']?.parameters).toEqual([
         { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
       ]);
     });

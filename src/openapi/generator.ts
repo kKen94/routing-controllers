@@ -1,6 +1,7 @@
 /* Derived from routing-controllers-openapi 5.0.1, Copyright (c) 2017 Aleksi Pekkala, MIT License: see LICENSE. */
 
 import { defaultMetadataStorage } from '@kken94/class-transformer';
+import { ParamConfigurationError } from '../error/param-configuration-error.js';
 import type { AnyClass } from '../interfaces/class-constructor.type.js';
 import type { ParamType } from '../interfaces/param-type.type.js';
 import type { RoutingControllersOptions } from '../interfaces/routing-controllers-options.interface.js';
@@ -8,6 +9,7 @@ import type { ActionMetadata } from '../metadata/action-metadata.js';
 import type { ControllerMetadata } from '../metadata/controller-metadata.js';
 import type { ParamMetadata } from '../metadata/param-metadata.js';
 import { MetadataBuilder } from '../metadata-builder/metadata-builder.js';
+import { findUnknownTypes } from '../metadata-builder/param-checks.js';
 import { classList } from '../utils/class-list.util.js';
 import { isBuiltInType } from '../utils/design-types.util.js';
 import { checkActionRoute, normalizeRoutePrefix } from '../utils/route.util.js';
@@ -83,7 +85,9 @@ const DOCUMENT_FIELDS = [
  * It throws a TypeError for what a valid document cannot hold: two actions that answer the same requests, paths that
  * differ only in the names of their parameters, two operations with one operationId, or a reference to a schema that
  * the document does not have. It throws the TypeError of the servers for a route that lacks its leading slash, such as
- * `@Get('list')` or any route of `@Controller('api/users')`, with which no server starts.
+ * `@Get('list')` or any route of `@Controller('api/users')`, with which no server starts, and their
+ * ParamConfigurationError for the parameters whose types are unknown, as without reflect-metadata, which it would
+ * describe with empty schemas.
  */
 export function routingControllersToSpec(
   routing: RoutingControllersOptions,
@@ -101,6 +105,7 @@ class DocumentGenerator {
   private readonly routing: RoutingControllersOptions;
   private readonly options: OpenApiOptions;
   private readonly plans: OperationPlan[] = [];
+  private readonly params: ParamMetadata[] = [];
   private readonly requests = new Map<string, OperationPlan>();
 
   constructor(routing: RoutingControllersOptions, options: OpenApiOptions) {
@@ -116,6 +121,8 @@ class DocumentGenerator {
     for (const controller of controllers) {
       for (const action of controller.actions) this.plan(controller, action, prefix);
     }
+    const unknownTypes = findUnknownTypes(this.params);
+    if (unknownTypes.length > 0) throw new ParamConfigurationError(unknownTypes);
 
     const generated = this.generateSchemas();
     const writer = new OperationWriter(this.options, generated);
@@ -169,6 +176,7 @@ class DocumentGenerator {
     if (route === undefined) return;
     const templates = templatesOf(route, label);
     const params = documentedParams(action, label);
+    this.params.push(...params);
     const classParams = params.filter(
       param => param.type === 'params' && (param.classType !== undefined || param.conversion === 'schema'),
     );

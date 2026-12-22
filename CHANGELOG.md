@@ -15,6 +15,14 @@ and its entry under Fixed says so.
 
 ## [Unreleased]
 
+### Fixed
+
+- `routingControllersToSpec` throws the `ParamConfigurationError` that stops the server when the type of a parameter, or
+  of a property that a class of `@QueryParams()` and the like reads from strings, is unknown: when reflect-metadata is
+  not loaded before the controllers, for example. It gave such a parameter an empty schema without a word, so the
+  document of a server that does not start looked complete. Load reflect-metadata first, as the README says, or give the
+  parameter its `type`.
+
 ## [1.0.0][v1.0.0] - 2026-12-22
 
 First release of the fork, published on npm as `@kken94/routing-controllers`. It brings the library to current

@@ -216,7 +216,7 @@ describe('regressions of routing-controllers-openapi 5.0.1', () => {
     ]);
   });
 
-  it('R10: parameters without design:paramtypes are described from their decorators', async () => {
+  it('R10: parameters without design:paramtypes are described from the types of their decorators', async () => {
     // Decorators applied by hand, as tsx and esbuild compile them: TypeScript writes no design:paramtypes.
     class NoMetadataController {
       list(page: unknown, limit: unknown) {
@@ -229,13 +229,13 @@ describe('regressions of routing-controllers-openapi 5.0.1', () => {
       'The descriptor',
     );
     Get('/')(NoMetadataController.prototype, 'list', descriptor);
-    QueryParam('page')(NoMetadataController.prototype, 'list', 0);
+    QueryParam('page', { type: String })(NoMetadataController.prototype, 'list', 0);
     QueryParam('limit', { type: Number })(NoMetadataController.prototype, 'list', 1);
 
     const operations = operationsById(await documentOf({ controllers: [NoMetadataController] }));
 
     expect(operations['NoMetadataController.list']?.parameters).toEqual([
-      { name: 'page', in: 'query', required: false, schema: {} },
+      { name: 'page', in: 'query', required: false, schema: { type: 'string' } },
       { name: 'limit', in: 'query', required: false, schema: { type: 'number' } },
     ]);
   });

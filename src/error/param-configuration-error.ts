@@ -5,7 +5,7 @@ import { isSharedInstance } from '../utils/shared-class.util.js';
 /**
  * Thrown when the server starts, before any route is registered, when parameters cannot be handled as declared: their
  * type is unknown, or what validates them is misconfigured. It lists every such parameter with its fix, so that one
- * start shows them all.
+ * start shows them all. `routingControllersToSpec()` throws it too, for the parameters whose types are unknown.
  */
 export class ParamConfigurationError extends TypeError {
   static {

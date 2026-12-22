@@ -243,8 +243,8 @@ import 'reflect-metadata';
 
 or load it before the application with `node --import reflect-metadata`. routing-controllers never imports it itself.
 
-When it is missing, or loaded after the controllers, the types are unknown, and the server stops at startup with an
-error that names each parameter concerned and the fix:
+When it is missing, or loaded after the controllers, the types are unknown, and the server stops at startup, as the
+[OpenAPI generator](#openapi) does, with an error that names each parameter concerned and the fix:
 
 ```text
 ParamConfigurationError: 1 parameter of the controllers cannot be handled:
@@ -2057,7 +2057,9 @@ The operationId of an action is `${Controller}.${method}`, here `ProductControll
 name in words (`Get one`), and its tag the class name without `Controller`, unless `@OpenAPI()` says otherwise.
 
 Parameter types come from the same place as for the server: the decorator metadata that reflect-metadata reads, or the
-`type` option. Load reflect-metadata before the module that generates the document, as you do for the server.
+`type` option. Load reflect-metadata before the module that generates the document, as you do for the server: when the
+type of a parameter is unknown, `routingControllersToSpec` throws a `ParamConfigurationError`, as the server does at
+startup.
 
 A parameter with a [schema](#standard-schema) is described by the JSON Schema of its validator, when its library gives
 one through Standard JSON Schema, as zod does, and by an open schema otherwise; the bags, such as `@QueryParams()`, give

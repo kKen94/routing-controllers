@@ -93,29 +93,52 @@ export function findParamProblems(
   controllers: readonly ControllerMetadata[],
   options: ParamCheckOptions,
 ): ParamProblem[] {
+  const params = controllers.flatMap(controller => controller.actions.flatMap(action => action.params));
+  return collectProblems(params, (param, report, reportOnce) => {
+    checkParam(param, options, report, reportOnce);
+  });
+}
+
+/**
+ * Finds the parameters whose types are unknown, their own or those of the properties of their class, which the OpenAPI
+ * document would describe with empty or wrong schemas. A type recorded as Object, as that of an interface, is known to
+ * describe nothing.
+ */
+export function findUnknownTypes(params: readonly ParamMetadata[]): ParamProblem[] {
+  return collectProblems(params, (param, report, reportOnce) => {
+    const unknownType = param.schema === undefined ? findUnknownType(param) : undefined;
+    if (unknownType !== undefined) report(unknownType);
+    checkPropertyTypes(param, reportOnce);
+  });
+}
+
+/**
+ * The problems that a check reports for each parameter, in the order of the parameters.
+ */
+function collectProblems(
+  params: readonly ParamMetadata[],
+  check: (param: ParamMetadata, report: Report, reportOnce: Report) => void,
+): ParamProblem[] {
   const problems: ParamProblem[] = [];
   const reportedClassProblems = new Set<string>();
-  for (const controller of controllers) {
-    for (const action of controller.actions) {
-      for (const param of action.params) {
-        const report = (message: string): void => {
-          problems.push({
-            className: nameOf(action.target),
-            method: action.method,
-            ...(param.target === action.target ? {} : { declaredIn: nameOf(param.target) }),
-            index: param.index,
-            decorator: param.decorator,
-            message,
-          });
-        };
-        const reportOnce = (message: string): void => {
-          if (reportedClassProblems.has(message)) return;
-          reportedClassProblems.add(message);
-          report(message);
-        };
-        checkParam(param, options, report, reportOnce);
-      }
-    }
+  for (const param of params) {
+    const action = param.actionMetadata;
+    const report = (message: string): void => {
+      problems.push({
+        className: nameOf(action.target),
+        method: action.method,
+        ...(param.target === action.target ? {} : { declaredIn: nameOf(param.target) }),
+        index: param.index,
+        decorator: param.decorator,
+        message,
+      });
+    };
+    const reportOnce = (message: string): void => {
+      if (reportedClassProblems.has(message)) return;
+      reportedClassProblems.add(message);
+      report(message);
+    };
+    check(param, report, reportOnce);
   }
   return problems;
 }
@@ -146,12 +169,18 @@ function checkParam(param: ParamMetadata, options: ParamCheckOptions, report: Re
     );
     return;
   }
-  // The controller has its types, so reflect-metadata and the compiler work: a class without them was defined
-  // apart. Without types anywhere, the type problem above, or the README, says what to do.
-  if (typeProblem === undefined && param.hasDesignTypes && STRING_MAP_TYPES.has(param.type)) {
-    for (const message of findPropertyTypeProblems(cls)) reportOnce(message);
-  }
+  checkPropertyTypes(param, reportOnce);
   checkValidation(param, cls, report, reportOnce);
+}
+
+/**
+ * Reports the class of a map of strings, such as the query string, whose properties have no types. The controller has
+ * its own, so reflect-metadata and the compiler work: a class without them was defined apart. Without types anywhere,
+ * the type problem of the parameter, or the README, says what to do.
+ */
+function checkPropertyTypes(param: ParamMetadata, reportOnce: Report): void {
+  if (param.classType === undefined || !param.hasDesignTypes || !STRING_MAP_TYPES.has(param.type)) return;
+  for (const message of findPropertyTypeProblems(param.classType)) reportOnce(message);
 }
 
 /**
@@ -242,6 +271,27 @@ function isStandardSchema(value: unknown): boolean {
  * Why the type of a parameter is unknown or unusable, if it is.
  */
 function findTypeProblem(param: ParamMetadata): string | undefined {
+  const unknownType = findUnknownType(param);
+  if (unknownType !== undefined) return unknownType;
+  if (
+    param.explicitType === undefined &&
+    param.designType === Object &&
+    STRING_SOURCES.has(param.type) &&
+    !param.parse
+  ) {
+    return (
+      'its type was recorded as Object, which parses the value as JSON: that is what TypeScript records for a ' +
+      'union with undefined or null under strict, an interface, any or unknown. Write `name?: T` instead of ' +
+      '`T | undefined`, or give the decorator `{ type: T }` (`{ type: Object }` or `parse: true` for JSON).'
+    );
+  }
+  return undefined;
+}
+
+/**
+ * Why the type of a parameter is unknown, if it is: none was recorded, or one that says nothing of the value.
+ */
+function findUnknownType(param: ParamMetadata): string | undefined {
   if (!TYPED_PARAMS.has(param.type) || param.explicitType !== undefined) return undefined;
 
   if (!param.hasDesignTypes) {
@@ -272,13 +322,6 @@ function findTypeProblem(param: ParamMetadata): string | undefined {
     return (
       'its type was recorded as Function, which a type-only import (`import type`) or a function type gives: ' +
       'import the class as a value, or give the decorator `{ type: X }`.'
-    );
-  }
-  if (type === Object && STRING_SOURCES.has(param.type) && !param.parse) {
-    return (
-      'its type was recorded as Object, which parses the value as JSON: that is what TypeScript records for a ' +
-      'union with undefined or null under strict, an interface, any or unknown. Write `name?: T` instead of ' +
-      '`T | undefined`, or give the decorator `{ type: T }` (`{ type: Object }` or `parse: true` for JSON).'
     );
   }
   return undefined;

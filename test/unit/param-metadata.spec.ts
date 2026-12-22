@@ -1,7 +1,7 @@
 import { Get, getMetadataArgsStorage, JsonController, ParamMetadata, QueryParam } from '../../src';
-import type { AnyClass } from '../../src';
 import { defined } from '../utilities/defined';
 import { actionsOf } from '../utilities/metadata';
+import { withoutReflectMetadata } from '../utilities/reflect-metadata';
 
 describe('ParamMetadata', () => {
   beforeEach(() => getMetadataArgsStorage().reset());
@@ -34,14 +34,9 @@ describe('ParamMetadata', () => {
   });
 
   it('reads the value of a parameter whose type was not recorded as JSON when it asks for it, else as it is', () => {
-    // A module compiled without decorator metadata: the helpers that TypeScript emits record nothing without
-    // reflect-metadata. The startup check stops a server with such parameters; the OpenAPI document still reads them.
-    const reflect = Reflect as unknown as Record<string, unknown>;
-    const { decorate, metadata } = reflect;
-    delete reflect.decorate;
-    delete reflect.metadata;
-    let controller: AnyClass;
-    try {
+    // The startup check stops a server with such parameters, and the generator of the OpenAPI document stops too: the
+    // metadata still say how the value is read.
+    const controller = withoutReflectMetadata(() => {
       @JsonController()
       class FilterController {
         @Get('/filter')
@@ -49,10 +44,8 @@ describe('ParamMetadata', () => {
           return [parsed, raw];
         }
       }
-      controller = FilterController;
-    } finally {
-      Object.assign(reflect, { decorate, metadata });
-    }
+      return FilterController;
+    });
 
     const params = defined(actionsOf(controller)[0], 'The action').params;
 

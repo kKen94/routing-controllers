@@ -29,46 +29,10 @@ import {
 import { createExpressServer, useExpressServer } from '../../src/express';
 import { defined } from '../utilities/defined';
 import { listen } from '../utilities/listen';
+import { hideReflectMetadata, recordParamTypes, withoutReflectMetadata } from '../utilities/reflect-metadata';
 
 // The startup check of the parameters: a server whose parameters cannot be handled as declared does not start, and
 // one error lists every such parameter with its fix.
-
-// What reflect-metadata adds to Reflect.
-const REFLECT_METADATA_API = [
-  'decorate',
-  'metadata',
-  'defineMetadata',
-  'hasMetadata',
-  'hasOwnMetadata',
-  'getMetadata',
-  'getOwnMetadata',
-  'getMetadataKeys',
-  'getOwnMetadataKeys',
-  'deleteMetadata',
-];
-
-/**
- * Removes reflect-metadata from Reflect until the returned function puts it back: the compiled decorators record no
- * types in between, as in a module evaluated before reflect-metadata, and the library can read none.
- */
-function hideReflectMetadata(): () => void {
-  const reflect = Reflect as unknown as Record<string, unknown>;
-  const saved = Object.fromEntries(REFLECT_METADATA_API.map(name => [name, reflect[name]]));
-  for (const name of REFLECT_METADATA_API) delete reflect[name];
-  return () => Object.assign(reflect, saved);
-}
-
-/**
- * Runs a function as if reflect-metadata were not loaded.
- */
-function withoutReflectMetadata<T>(run: () => T): T {
-  const restore = hideReflectMetadata();
-  try {
-    return run();
-  } finally {
-    restore();
-  }
-}
 
 /**
  * The problems that stop a server with these controllers from starting.
@@ -240,7 +204,7 @@ describe('the startup check of the parameters', () => {
           return [id, body, tenant, session, request];
         }
       }
-      (Reflect as any).deleteMetadata('design:paramtypes', StrippedController.prototype, 'save');
+      recordParamTypes(StrippedController.prototype, 'save');
 
       expect(problemsOf([StrippedController]).map(problem => problem.decorator)).toEqual([
         "@Param('id')",
