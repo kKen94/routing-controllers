@@ -204,10 +204,10 @@ class decorated through them is not validated, and the server stops at startup b
 ### Requirements
 
 - Node.js 22.12 or later. The code targets ES2022.
-- TypeScript 5.2 or later, for the type declarations, with the decorator settings below.
-- Express 5, or Koa 3 with @koa/router 15.7 and @koa/bodyparser 6.
+- TypeScript 5.6 or later, for the type declarations, with the decorator settings below.
+- Express 5, or Koa 3 with @koa/router 15 or 16 and @koa/bodyparser 6.
 
-Each peer range starts above the known security advisories of its package: @koa/router 15.7.1, koa 3.1.2 and multer
+Each peer range starts above the known security advisories of its package: @koa/router 15.7.2, koa 3.3.1 and multer
 2.5.0 are the releases that fix the latest ones. npm installs the dependencies of the framework with it, so keep them
 patched too: Express 5.1 accepts body-parser from 2.2, and the latest advisory of body-parser is fixed in 2.4.0 (October
 2026). `npm audit` in your application lists what needs an update.
@@ -490,7 +490,7 @@ An action may return a value or a promise of one. A controller is created once a
 
 `@Get`, `@Post`, `@Put`, `@Patch`, `@Delete` and `@Head` take a route, `@All` answers every method, and
 `@Method('options', '/path')` any other method. Routes follow the syntax of path-to-regexp 8, which Express 5 and
-@koa/router 15 share:
+@koa/router share:
 
 | Route          | Matches                                                                         |
 | -------------- | ------------------------------------------------------------------------------- |
@@ -1612,7 +1612,7 @@ them.
 ### Standard Schema
 
 A parameter can be validated by any [Standard Schema](https://standardschema.dev) validator, such as those of zod,
-valibot or ArkType, instead of a class (the declarations of zod 4 need TypeScript 5.4 or later):
+valibot or ArkType, instead of a class:
 
 ```typescript
 import { Body, JsonController, Post } from '@kken94/routing-controllers';
@@ -1936,7 +1936,7 @@ so a decorator that reads `action.request.body` needs one of them on its action.
 from [routing-controllers-openapi](https://github.com/epiphone/routing-controllers-openapi) 5.0.1 by Aleksi Pekkala,
 under the MIT License: see [LICENSE](LICENSE). Its schemas come from
 [`@kken94/class-validator/json-schema`](https://github.com/kKen94/class-validator#json-schema-and-openapi), and its only
-dependency is path-to-regexp 8, the route parser of Express 5 and @koa/router 15.
+dependency is path-to-regexp 8, the route parser of Express 5 and @koa/router.
 
 `routingControllersToSpec` takes the options of the server, and documents what the server registers from them: the
 listed controllers, their inherited actions, the route prefix and `defaults.paramOptions`:
@@ -2393,10 +2393,10 @@ README, compiled against the build.
 CI runs the same checks and, besides them, the dependency audit, the tests on Node.js 22.12.0 and on the newest 22, 24
 and 26, the type checks and the tests with the lowest version of each peer dependency, whose audit fails on any advisory
 of moderate severity or more, and a clean install of the packed package that checks the README examples and every entry
-with TypeScript 5.2.2 (all but the zod example), 6.0 and 7, and loads it and creates a server with each driver on
-Node.js 22.12.0, Bun and Deno, and actionlint and zizmor on `.github/workflows`. `npm run test:mutation` runs the
-mutation tests of Stryker, which CI also runs once a month; they only report. The git hooks, the release steps and what
-each check expects are in [CONTRIBUTING.md](CONTRIBUTING.md).
+with TypeScript 5.6.3, 6.0 and 7, and loads it and creates a server with each driver on Node.js 22.12.0, Bun and Deno,
+and actionlint and zizmor on `.github/workflows`. `npm run test:mutation` runs the mutation tests of Stryker, which CI
+also runs once a month; they only report. The git hooks, the release steps and what each check expects are in
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 The tests in `test/functional` start real servers on free ports, most of them on both drivers; `test/unit` holds the
 tests of single modules, `test/openapi` those of the OpenAPI entry, and `test/types` the checks of the public types. The

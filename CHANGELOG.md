@@ -25,7 +25,7 @@ routing-controllers-openapi 5.0.1 is folded in. The [migration guide][migration-
 
 #### Package
 
-- Node.js 22.12 or later is required, and TypeScript 5.2 or later for the type declarations. The code targets ES2022.
+- Node.js 22.12 or later is required, and TypeScript 5.6 or later for the type declarations. The code targets ES2022.
 - The package declares its entry points in `exports`: the root, `@kken94/routing-controllers/express`,
   `@kken94/routing-controllers/koa` and `@kken94/routing-controllers/openapi`, each with an ESM build for `import` and a
   CommonJS build for `require`
@@ -36,20 +36,19 @@ routing-controllers-openapi 5.0.1 is folded in. The [migration guide][migration-
   `createKoaServer`, `useKoaServer`, `KoaDriver` and `KoaMiddlewareInterface` in `@kken94/routing-controllers/koa`.
 - Express 5 replaces Express 4
   ([typestack/routing-controllers#1531](https://github.com/typestack/routing-controllers/issues/1531)). Koa 3 is
-  supported with @koa/router 15, and @koa/bodyparser 6 replaces koa-bodyparser. Routes follow the syntax of
-  path-to-regexp 8, which Express 5 and @koa/router 15 share: named wildcards (`/*path`), braces for optional parts
+  supported with @koa/router 15 or 16, and @koa/bodyparser 6 replaces koa-bodyparser. Routes follow the syntax of
+  path-to-regexp 8, which Express 5 and @koa/router share: named wildcards (`/*path`), braces for optional parts
   (`/users{/:id}`), and no patterns inside a route (`/:id(\\d+)`), for which a regular expression route is the
   replacement.
 - The frameworks and the modules of each feature are optional peer dependencies, instead of optionalDependencies that
   installed Express and Koa for everyone
   ([typestack/routing-controllers#710](https://github.com/typestack/routing-controllers/issues/710)): express ^5.1.0;
-  koa ^3.1.2 with @koa/router ^15.7.1 and @koa/bodyparser ^6.0.0; multer ^2.5.0 or @koa/multer ^4.0.0; cors ^2.8.5 or
-  @koa/cors ^5.0.0; express-session ^1.18.2; and @types/express ^5.0.0 and @types/koa ^3.0.0, whose types the
+  koa ^3.3.1 with @koa/router ^15.7.2 or ^16.0.0 and @koa/bodyparser ^6.0.0; multer ^2.5.0 or @koa/multer ^4.0.0; cors
+  ^2.8.5 or @koa/cors ^5.0.0; express-session ^1.18.2; and @types/express ^5.0.0 and @types/koa ^3.0.0, whose types the
   declarations of the driver entries name, so that npm refuses @types/express 4 (ERESOLVE). The library loads none of
   them by name: the application imports cors and multer and passes them through the options. Each floor is above the
-  known security advisories of its package: @koa/router 15.7.1 is the release that fixes a security issue in the
-  middleware of prefixed routers, koa 3.1.2 and multer 2.5.0 fix theirs. CI type-checks and tests the package with these
-  lowest versions, and audits them.
+  known security advisories of its package: @koa/router 15.7.2, koa 3.3.1 and multer 2.5.0 are the releases that fix the
+  latest ones. CI type-checks and tests the package with these lowest versions, and audits them.
 - `@kken94/class-transformer` and `@kken94/class-validator` ^1.0.0 replace class-transformer and class-validator, as
   peer dependencies that the application shares with the library. Classes must import their decorators from them: the
   original packages keep their rules in stores of their own, which this package does not read.
@@ -385,8 +384,8 @@ A misconfiguration that 0.x found per request, or never, stops the server when i
 #### OpenAPI, for users of routing-controllers-openapi 5.0.1
 
 - Import from `@kken94/routing-controllers/openapi`. Its only dependency is path-to-regexp 8, the parser of Express 5
-  and @koa/router 15, where 5.0.1 needed lodash.capitalize, lodash.merge, lodash.startcase, openapi3-ts, path-to-regexp
-  6, reflect-metadata and tslib. It does not import reflect-metadata.
+  and @koa/router, where 5.0.1 needed lodash.capitalize, lodash.merge, lodash.startcase, openapi3-ts, path-to-regexp 6,
+  reflect-metadata and tslib. It does not import reflect-metadata.
 - `routingControllersToSpec(options, { document })` replaces
   `routingControllersToSpec(storage, options, additionalProperties)`. It documents the routes the drivers register, from
   the same options: inherited actions, the `controllers` list, `routePrefix` and `defaults.paramOptions`. Passing the
@@ -493,8 +492,8 @@ A misconfiguration that 0.x found per request, or never, stops the server when i
   in a random order and in a time zone behind UTC, use `fetch`, and cover both drivers where the scenario allows. CI
   runs them on Node.js 22.12.0 and on the newest 22, 24 and 26, in UTC, and with the lowest versions of the peer
   dependencies. CI also installs the packed package in an empty project, compiles the README examples against it with
-  TypeScript 5.2 (all but the zod example, whose declarations need TypeScript 5.4), 6.0 and 7, and loads every entry and
-  creates a server with each driver on Node.js 22.12.0, Bun and Deno.
+  TypeScript 5.6, 6.0 and 7, and loads every entry and creates a server with each driver on Node.js 22.12.0, Bun and
+  Deno.
 - Commits run secretlint, Prettier and ESLint on the staged files, and commitlint on the message. CI also audits the
   production dependencies, their licenses and the lowest versions of the peer dependencies, checks the TSDoc comments
   with TypeDoc and the unused code with Knip, keeps the tarball within a size budget, and lints the GitHub Actions files

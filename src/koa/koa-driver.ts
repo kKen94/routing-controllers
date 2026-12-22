@@ -488,7 +488,7 @@ export class KoaDriver extends BaseDriver {
    * Checks the parameters of the action's route, as the router of Express does: a parameter that is not valid
    * percent-encoding, which @koa/router would keep as written, answers the request with a 400 before any step of the
    * action runs, in the format of an error that no action answers. A regular expression route gets its parameters,
-   * which @koa/router 15 leaves empty for such routes: the captures, named as Express names them.
+   * which @koa/router leaves empty for such routes: the captures, named as Express names them.
    */
   private routeParams(route: string | RegExp): RouterMiddleware {
     const names = route instanceof RegExp ? regExpParamNames(route) : undefined;

@@ -30,7 +30,7 @@ interface Variant extends PathTemplate {
 }
 
 /**
- * The OpenAPI paths of a string route, which Express 5 and @koa/router 15 read with path-to-regexp 8: one path for each
+ * The OpenAPI paths of a string route, which Express 5 and @koa/router read with path-to-regexp 8: one path for each
  * combination of its optional parts that a request can bind, the route without them first. `/users{/:id}` gives
  * `/users` and `/users/{id}`, and the wildcard of `/files/*path` gives `/files/{path}`. A route that path-to-regexp 8
  * rejects, such as the `:id?` of earlier versions, throws its error, as the routers do.

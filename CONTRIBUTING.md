@@ -60,9 +60,10 @@ published on npm as `@kken94/routing-controllers`. Everyone who takes part follo
 - **Unused code.** Knip fails on files, exports and dependencies that nothing uses.
 - **Dependencies.** A new dependency of the package needs a license that `scripts/check-licenses.mjs` accepts. Every
   action in `.github/workflows` is pinned to a full commit SHA, with its version in a comment.
-- **Peer dependencies.** Each peer range is a caret on a full version, such as `^3.1.2`, and starts above the known
-  security advisories of its package: when a release fixes one, the floor moves to it. `scripts/peer-floors.mjs` reads
-  these lowest versions from package.json, and CI type-checks and tests the package with them, and audits them.
+- **Peer dependencies.** Each peer range is a caret on a full version, such as `^3.3.1`, or one for each major version,
+  the oldest first, such as `^15.7.2 || ^16.0.0`, and starts above the known security advisories of its package: when a
+  release fixes one, the floor moves to it. `scripts/peer-floors.mjs` reads these lowest versions from package.json, and
+  CI type-checks and tests the package with them, and audits them. The devDependencies have the latest major version.
 - **Release notes.** CD writes the notes of the GitHub release from the section of the version in CHANGELOG.md and the
   link definitions of the file, and GitHub refuses release notes over 125,000 characters. `scripts/check-changelog.mjs`
   fails when a section would be longer: a long text, such as the migration guide in MIGRATION.md, goes to a file of its
@@ -81,9 +82,9 @@ Besides `npm run verify`, CI runs:
 - `npm audit --omit=dev --audit-level=high` and `npm audit signatures`, also every Monday, so that a new advisory
   against a dependency or a peer floor shows even in a quiet week;
 - a clean install of the packed package in an empty project, with its peer dependencies, which compiles the README
-  examples and imports every entry with TypeScript 5.2.2 (all but the examples of libraries whose declarations need a
-  newer one, such as zod 4), 6.0 and 7, and loads every entry with `import` and `require` and creates a server with each
-  driver on Node.js 22.12.0, Bun and Deno (`scripts/create-consumer.mjs` writes that project);
+  examples and imports every entry with TypeScript 5.6.3, 6.0 and 7, and loads every entry with `import` and `require`
+  and creates a server with each driver on Node.js 22.12.0, Bun and Deno (`scripts/create-consumer.mjs` writes that
+  project);
 - actionlint and zizmor on the files of `.github/workflows`.
 
 `npm run test:mutation` runs Stryker, which changes the code of `src/` one small step at a time and lists the changes

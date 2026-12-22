@@ -107,7 +107,7 @@ describe('index', () => {
     expect(paths('/users')).toEqual(['/users']);
     expect(paths('/users/:userId')).toEqual(['/users/{userId}']);
     expect(paths('/users/:userId/:from-:to')).toEqual(['/users/{userId}/{from}-{to}']);
-    // path-to-regexp 8, which Express 5 and @koa/router 15 read, writes an optional part as a group.
+    // path-to-regexp 8, which Express 5 and @koa/router read, writes an optional part as a group.
     expect(paths('/users/:userId{/:limit}')).toEqual(['/users/{userId}', '/users/{userId}/{limit}']);
     // Of two sibling groups, a request of one segment binds the first: /a/{c} alone matches no request.
     expect(paths('/a{/:b}{/:c}')).toEqual(['/a', '/a/{b}', '/a/{b}/{c}']);

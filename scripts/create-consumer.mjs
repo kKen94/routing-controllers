@@ -103,22 +103,6 @@ for (const [name, text] of Object.entries(MODULES)) write(`examples/${name}`, te
 for (const { line, code } of examples) {
   write(`examples/line-${line}.ts`, `${code}\nexport {};\n`);
 }
-
-// The packages whose type declarations need a newer TypeScript than 5.2, the oldest version that this package
-// supports: those of zod 4 use `NoInfer`, which TypeScript 5.4 added. tsconfig.floor.json, which CI checks with
-// TypeScript 5.2, leaves out the README examples that import one; the checks with the newer versions keep them.
-const newerTypeScript = new Set(['zod']);
-const floorExcluded = examples
-  .filter(({ code }) =>
-    ts
-      .preProcessFile(code, true, true)
-      .importedFiles.some(({ fileName }) => newerTypeScript.has(packageOf(fileName) ?? '')),
-  )
-  .map(({ line }) => `examples/line-${line}.ts`);
-write(
-  'tsconfig.floor.json',
-  `${JSON.stringify({ extends: './tsconfig.experimental.json', exclude: floorExcluded }, null, 2)}\n`,
-);
 write(
   'entries.ts',
   `${entries.map((entry, index) => `import * as entry${index} from '${entry}';\n`).join('')}` +

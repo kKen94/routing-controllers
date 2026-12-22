@@ -388,7 +388,7 @@ function templatesOf(route: string, label: string): PathTemplate[] {
   } catch (error) {
     throw new TypeError(
       `The route '${route}' of ${label} is not in the syntax of path-to-regexp 8, which Express 5 and ` +
-        "@koa/router 15 read: write an optional part as '{/:id}' and a wildcard as '*path'.",
+        "@koa/router read: write an optional part as '{/:id}' and a wildcard as '*path'.",
       { cause: error },
     );
   }

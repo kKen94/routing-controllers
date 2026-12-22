@@ -51,7 +51,7 @@ describe('regressions of routing-controllers-openapi 5.0.1', () => {
     expect(error).toBeInstanceOf(TypeError);
     expect(error.message).toBe(
       "The route '/users/:id?' of UsersController.get is not in the syntax of path-to-regexp 8, which Express 5 " +
-        "and @koa/router 15 read: write an optional part as '{/:id}' and a wildcard as '*path'.",
+        "and @koa/router read: write an optional part as '{/:id}' and a wildcard as '*path'.",
     );
     // The error of path-to-regexp says where the route went wrong.
     expect(error.cause).toMatchObject({ message: expect.stringContaining('Unexpected ? at index 10') });
