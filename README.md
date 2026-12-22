@@ -195,10 +195,11 @@ name: npm refuses @types/express 4 (ERESOLVE). The other type packages, koa-sess
 of the application alone. npm installs none of them by itself, and the package loads none of them by name: the
 application imports them and passes them through the [options](#options).
 
-Coming from routing-controllers 0.11, change your imports from `routing-controllers` to `@kken94/routing-controllers`,
-and those of class-transformer and class-validator to the `@kken94/` packages: the
-[migration guide](https://github.com/kKen94/routing-controllers/blob/main/MIGRATION.md) lists the other changes. The
-features of routing-controllers-openapi are part of this package, in [`@kken94/routing-controllers/openapi`](#openapi).
+Coming from routing-controllers 0.11, uninstall it first, with class-transformer, class-validator and the framework: npm
+refuses the new packages next to Express 4 or Koa 2. Then change your imports to the `@kken94/` packages. The
+[migration guide](https://github.com/kKen94/routing-controllers/blob/main/MIGRATION.md) has the commands and the other
+changes. The features of routing-controllers-openapi are part of this package, in
+[`@kken94/routing-controllers/openapi`](#openapi).
 
 Your classes must import their decorators from `@kken94/class-validator` and `@kken94/class-transformer`. The original
 `class-validator` and `class-transformer` keep their rules in stores of their own, which this package does not read: a
@@ -1139,10 +1140,12 @@ export class Timing implements KoaMiddlewareInterface {
 ```
 
 Middlewares of one type run by descending `priority`, then in the order of the list. With a `routePrefix`, they run for
-the paths under it only. A middleware that throws, or returns a rejected promise, passes its error on once, to the
-[error handling](#errors), on both drivers: an `UnauthorizedError` of an authentication middleware is answered as a 401.
-On Express, an `HttpError` passed to `next` goes the same way; other errors passed to `next` go on to the error
-middlewares as they are.
+the paths under it only: what the other paths need too, such as a request log, goes to the application itself, with
+`app.use()` before `useExpressServer()` or `useKoaServer()`.
+
+A middleware that throws, or returns a rejected promise, passes its error on once, to the [error handling](#errors), on
+both drivers: an `UnauthorizedError` of an authentication middleware is answered as a 401. On Express, an `HttpError`
+passed to `next` goes the same way; other errors passed to `next` go on to the error middlewares as they are.
 
 ### Middlewares of controllers and actions
 

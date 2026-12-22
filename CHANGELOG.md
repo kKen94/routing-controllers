@@ -28,6 +28,10 @@ and its entry under Fixed says so.
   and `detail` only `unknownValue`. The errors of the `responseValidation` option say it too.
 - The README no longer presents the OpenAPI 3.0 document as ready for Amazon API Gateway, whose import does not support
   `nullable`, `exclusiveMinimum` and other keywords that the document has: a second script leaves them out.
+- The migration guide starts with the packages to uninstall: npm refuses the new ones next to Express 4 or Koa 2, and
+  installs the original ones again for routing-controllers-openapi. It also has the steps that it lacked, for the global
+  middlewares of Koa, for required bodies sent empty, and for the values nested too deeply that code of the application
+  transforms or validates itself.
 
 ## [1.0.0][v1.0.0] - 2026-12-22
 
