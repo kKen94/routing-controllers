@@ -15,6 +15,8 @@ and its entry under Fixed says so.
 
 ## [Unreleased]
 
+## [1.0.0][v1.0.0] - 2026-12-22
+
 First release of the fork, published on npm as `@kken94/routing-controllers`. It brings the library to current
 TypeScript, Node.js and frameworks: Express 5 and Koa 3 through their own entry points, ESM and CommonJS builds, and the
 `@kken94` forks of class-transformer and class-validator. Error responses no longer reveal what they should not, and a
