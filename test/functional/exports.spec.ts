@@ -277,7 +277,8 @@ class MemoryDriver extends BaseDriver {
   }
 
   registerAction(action: ActionMetadata, execute: (options: Action) => Promise<unknown>): void {
-    this.app.routes.set(`${action.type.toUpperCase()} ${String(action.fullRoute)}`, execute);
+    const route = action.fullRouteWithPrefix(this.routePrefix);
+    this.app.routes.set(`${action.type.toUpperCase()} ${String(route)}`, execute);
   }
 
   registerRoutes(): void {

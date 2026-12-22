@@ -1,19 +1,14 @@
-import Router from '@koa/router';
-import express from 'express';
-import Koa from 'koa';
 import { Controller } from '../../src/decorators/controller.decorator';
 import { Get } from '../../src/decorators/get.decorator';
 import { JsonController } from '../../src/decorators/json-controller.decorator';
 import { Middleware } from '../../src/decorators/middleware.decorator';
 import { Param } from '../../src/decorators/param.decorator';
-import { createExecutor } from '../../src/driver/create-executor';
-import type { AnyClass, RoutingControllersOptions } from '../../src/index';
-import { useExpressServer } from '../../src/express';
+import type { AnyClass } from '../../src/index';
 import type { ExpressMiddlewareInterface } from '../../src/express';
-import { KoaDriver } from '../../src/koa';
 import type { KoaMiddlewareInterface } from '../../src/koa';
-import { drivers } from '../utilities/drivers';
-import { Listenable, Listening, listen } from '../utilities/listen';
+import { caseSensitiveServers, drivers } from '../utilities/drivers';
+import { guardMiddleware, TOKEN } from '../utilities/guard';
+import { listen, Listening, serve } from '../utilities/listen';
 
 // The route prefix is normalized once and honoured by both drivers, for the routes and the global middlewares alike
 // (ideas of #1560), in every letter case that the router matches; regular expression routes keep their
@@ -102,58 +97,6 @@ function markingMiddleware(driver: string): AnyClass {
   return MarkingKoaMiddleware;
 }
 
-/**
- * A global middleware of the given driver that answers 401 to the requests without the token, as an authentication
- * middleware does.
- */
-function guardMiddleware(driver: string): AnyClass {
-  if (driver === 'express') {
-    @Middleware({ type: 'before' })
-    class GuardExpressMiddleware implements ExpressMiddlewareInterface {
-      use(
-        request: { headers: Record<string, string | string[] | undefined> },
-        response: { status(code: number): { json(body: unknown): void } },
-        next: () => void,
-      ): void {
-        if (request.headers['x-token'] === 'secret') {
-          next();
-          return;
-        }
-        response.status(401).json({ denied: true });
-      }
-    }
-    return GuardExpressMiddleware;
-  }
-  @Middleware({ type: 'before' })
-  class GuardKoaMiddleware implements KoaMiddlewareInterface {
-    use(
-      context: { headers: Record<string, string | string[] | undefined>; status: number; body: unknown },
-      next: () => Promise<unknown>,
-    ): Promise<unknown> {
-      if (context.headers['x-token'] === 'secret') return next();
-      context.status = 401;
-      context.body = { denied: true };
-      return Promise.resolve();
-    }
-  }
-  return GuardKoaMiddleware;
-}
-
-/**
- * A server of the given driver whose router tells letter cases apart: Express with its 'case sensitive routing'
- * setting, Koa with a case-sensitive @koa/router.
- */
-function caseSensitiveServer(driver: string, options: RoutingControllersOptions): Listenable {
-  if (driver === 'express') {
-    const app = express();
-    app.set('case sensitive routing', true);
-    return useExpressServer(app, options);
-  }
-  const koaDriver = new KoaDriver(new Koa(), new Router({ sensitive: true }));
-  createExecutor(koaDriver, options);
-  return koaDriver.koa;
-}
-
 describe.each(drivers)('the route prefix on %s', (driver, create) => {
   let server: Listening | undefined;
 
@@ -208,27 +151,11 @@ describe.each(drivers)('the route prefix on %s', (driver, create) => {
       const denied = await fetch(`${server.url}${path}`);
       expect(denied.status).toBe(401);
       expect(await denied.json()).toEqual({ denied: true });
-      const allowed = await fetch(`${server.url}${path}`, { headers: { 'x-token': 'secret' } });
+      const allowed = await fetch(`${server.url}${path}`, { headers: TOKEN });
       expect(allowed.status).toBe(200);
       expect(await allowed.json()).toEqual(['first', 'second']);
     },
   );
-
-  it('follows a router that tells letter cases apart', async () => {
-    server = await listen(
-      caseSensitiveServer(driver, {
-        routePrefix: '/api',
-        controllers: [ItemController],
-        middlewares: [markingMiddleware(driver)],
-      }),
-    );
-    const exact = await fetch(`${server.url}/api/items`);
-    expect(exact.status).toBe(200);
-    expect(exact.headers.get('x-global-middleware')).toBe('ran');
-    const other = await fetch(`${server.url}/API/items`);
-    expect(other.status).toBe(404);
-    expect(other.headers.get('x-global-middleware')).toBeNull();
-  });
 
   it('runs the global middlewares everywhere without a prefix', async () => {
     server = await listen(
@@ -270,7 +197,7 @@ describe.each(drivers)('the route prefix on %s', (driver, create) => {
       );
       for (const path of ['/v1/api/ping', '/V1/API/PING', '/V1/api/Ping/']) {
         expect((await fetch(`${server.url}${path}`)).status).toBe(401);
-        const allowed = await fetch(`${server.url}${path}`, { headers: { 'x-token': 'secret' } });
+        const allowed = await fetch(`${server.url}${path}`, { headers: TOKEN });
         expect(allowed.status).toBe(200);
         expect(await allowed.json()).toEqual({ pong: true });
       }
@@ -319,5 +246,35 @@ describe.each(drivers)('the route prefix on %s', (driver, create) => {
       // it is: the Koa driver checks the captures itself.
       expect([response.status, await response.text()]).toEqual([400, 'Bad Request']);
     });
+  });
+});
+
+describe.each(caseSensitiveServers)('the route prefix on %s', (_name, driver, create) => {
+  const server = serve(() =>
+    create({
+      routePrefix: '/v1',
+      controllers: [ItemController, RegExpController],
+      middlewares: [guardMiddleware(driver)],
+    }),
+  );
+
+  async function statusesOf(path: string): Promise<number[]> {
+    const responses = [undefined, TOKEN].map(
+      async headers => (await fetch(`${server.url}${path}`, { headers })).status,
+    );
+    return Promise.all(responses);
+  }
+
+  it('is compared as written, as the routes are, and the global middlewares run under it', async () => {
+    expect(await statusesOf('/v1/items')).toEqual([401, 200]);
+    expect(await statusesOf('/v1/ITEMS')).toEqual([401, 404]);
+    expect(await statusesOf('/V1/items')).toEqual([404, 404]);
+  });
+
+  // The expression with the i flag matches /V1 too, where the global middlewares do not run.
+  it('is compared as written in front of a regular expression with the i flag too', async () => {
+    expect(await statusesOf('/v1/api/ping')).toEqual([401, 200]);
+    expect(await statusesOf('/v1/API/PING')).toEqual([401, 200]);
+    expect(await statusesOf('/V1/api/ping')).toEqual([404, 404]);
   });
 });

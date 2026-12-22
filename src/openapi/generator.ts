@@ -82,8 +82,8 @@ const DOCUMENT_FIELDS = [
  *
  * It throws a TypeError for what a valid document cannot hold: two actions that answer the same requests, paths that
  * differ only in the names of their parameters, two operations with one operationId, or a reference to a schema that
- * the document does not have. It throws the TypeError of the servers for the route of an action without its leading
- * slash, such as `@Get('list')`, with which no server starts.
+ * the document does not have. It throws the TypeError of the servers for a route that lacks its leading slash, such as
+ * `@Get('list')` or any route of `@Controller('api/users')`, with which no server starts.
  */
 export function routingControllersToSpec(
   routing: RoutingControllersOptions,
@@ -162,7 +162,7 @@ class DocumentGenerator {
    */
   private plan(controller: ControllerMetadata, action: ActionMetadata, prefix: string): void {
     const label = `${controller.target.name}.${action.method}`;
-    checkActionRoute(controller.route, action.route, label);
+    checkActionRoute(prefix, controller.route, action.route, label);
     const route = documentedRoute(action, prefix, (reason: string): void =>
       this.options.onSkip?.({ controller: controller.target, method: action.method, reason }),
     );
@@ -222,7 +222,7 @@ class DocumentGenerator {
   /**
    * Stops two operations that answer the same requests: a request reaches only one of the actions, and the document
    * can describe only one operation per method and path. Paths that differ only in the names of their parameters, or
-   * in a trailing slash, which both routers ignore, match the same requests.
+   * in a trailing slash, which both routers ignore unless they are strict, match the same requests.
    */
   private checkRequests(plan: OperationPlan): void {
     const key = `${plan.route.method} ${hierarchyOf(plan.route.path).replace(/(.)\/$/, '$1')}`;

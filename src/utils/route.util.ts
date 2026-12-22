@@ -6,6 +6,32 @@
 const ROUTE_SYNTAX = /[:*?+()[\]{}!\\]/;
 
 /**
+ * The signs of the source of a regular expression that tell its alternatives apart: the brackets of a character class,
+ * the parentheses of a group and the bar between two alternatives. An escaped character is none of them.
+ */
+const PATTERN_SIGNS = /\\.|[[\]()|]/g;
+
+/**
+ * The start of an alternative that begins with a slash, after an optional `^`. A slash that a request may leave out, as
+ * in `\/?`, does not count.
+ */
+const LEADING_SLASH = /^\^?\\\/(?![?*]|\{0)/;
+
+/**
+ * The start of an alternative that begins for certain with another character than a slash, after an optional `^`: a
+ * plain character, an escaped sign such as `\.`, a digit, a letter or a space, none of which a request may leave out.
+ * The start of a group, of a character class or of any other pattern, such as `.` or `\D`, tells nothing: it may match
+ * a slash. Nor does `\*`, the target of the requests `OPTIONS *`, the only ones that do not start with a slash.
+ */
+const LEADING_OTHER = /^\^?(?:[^\\^$.*+?()[\]{}|/]|\\[dws^$.+?()[\]{}|\\-])(?![?*]|\{0)/u;
+
+/**
+ * The `^` at the start of an alternative and the `$` at its end. After an odd number of backslashes, the `$` is a plain
+ * character.
+ */
+const OUTER_ANCHORS = /^\^|(?<=(?<!\\)(?:\\\\)*)\$$/g;
+
+/**
  * Finds the capturing groups of a regular expression source, as Express's router names them: a named group by its
  * name, the others by their position among the unnamed ones. Non-capturing groups and lookarounds are skipped.
  */
@@ -41,43 +67,97 @@ export function prefixMatcher(prefix: string, caseSensitive: boolean): (path: st
 }
 
 /**
- * Gives a base route without any slash a leading one, as routing-controllers always did: 'posts' becomes '/posts'.
+ * The base route of a controller in front of the route of one of its actions, the same for the drivers, the action
+ * metadata, the startup check and the OpenAPI document. In front of a route that starts with a slash, it loses its
+ * trailing slashes, as the routePrefix does: '/users/' becomes '/users', and '/' the empty base route. Such a route is
+ * any string route but the empty one, or a regular expression whose pattern starts with a slash, after an optional
+ * `^`, in each of its alternatives. In front of any other route, a base route that ends with slashes keeps one:
+ * '/users//' becomes '/users/', and '//' becomes '/'. The slash at the end may be escaped (`\/`), and the one that
+ * stays is not. Then, a base route without any slash but those at its end gets a leading one: 'posts' becomes '/posts',
+ * and 'posts/' '/posts/'.
+ *
+ * @param baseRoute - The base route of the controller, as its decorator gives it.
+ * @param route - The route of the action.
  */
-export function withLeadingSlash(baseRoute: string): string {
-  return baseRoute.length > 0 && !baseRoute.includes('/') ? `/${baseRoute}` : baseRoute;
+export function normalizeBaseRoute(baseRoute: string | undefined, route: string | RegExp | undefined): string {
+  const written = baseRoute ?? '';
+  const bare = withoutTrailingSlashes(written);
+  const slashed = bare === '' || bare.includes('/') ? bare : `/${bare}`;
+  const hasOwnSlash =
+    route instanceof RegExp
+      ? alternativesOf(route).every(alternative => LEADING_SLASH.test(alternative))
+      : route !== undefined && route !== '';
+  return hasOwnSlash || bare === written ? slashed : `${slashed}/`;
 }
 
 /**
- * Stops a string route that would not answer the path its decorators spell. The route of an action starts with a slash
- * and is appended to the base route as written: without it, it would be glued to the base route, as '/userslist', and
- * after a base route that ends with one, the path would hold an empty segment, as '/users//list'. A route that still
- * does not start with a slash once composed, as any route of `@Controller('api/users')`, would answer no request, and
- * be glued to the routePrefix, as '/apiapi/users', where the global middlewares of the prefix never run. The empty
- * route is the base route itself, and a regular expression route is composed apart.
+ * The route of an action behind the routePrefix and the base route of its controller, which `normalizeBaseRoute`
+ * gives: the one that the drivers register and the OpenAPI document describes. A string route is appended as written.
+ * One that composes to nothing, as the route of `@Get()` in a controller without a base route, is '/', the path that a
+ * request to the root has. A regular expression route is composed into one expression, by `composeRegExpRoute`.
  *
+ * @param prefix - The routePrefix, normalized by `normalizeRoutePrefix`, or '' for none.
+ * @param controllerRoute - The base route of the controller, as its decorator gives it.
+ * @param route - The route of the action.
+ */
+export function composeRoute(
+  prefix: string,
+  controllerRoute: string | undefined,
+  route: string | RegExp | undefined,
+): string | RegExp {
+  const baseRoute = normalizeBaseRoute(controllerRoute, route);
+  if (route instanceof RegExp) return composeRegExpRoute(prefix, baseRoute, route);
+  const path = `${prefix}${baseRoute}${route ?? ''}`;
+  return path === '' ? '/' : path;
+}
+
+/**
+ * Composes a regular expression route into one expression with the prefix and the base route, which it matches as plain
+ * text. The whole expression is anchored, in place of the `^` at the start of each alternative of the route and of the
+ * `$` at its end, with an optional trailing slash as string routes have, and keeps the flags of the route. After the
+ * prefix, a path must have a slash, or end: whatever the pattern of the route starts with, its expression never answers
+ * a path glued to the prefix, such as '/apiusers' under '/api', where the global middlewares of the prefix do not run
+ * (`prefixMatcher`). Without a prefix or a base route, the pattern is kept as written.
+ *
+ * The flags g and y are always dropped: with them, each match starts where the last one, for another request, ended, so
+ * that the route would match one request and miss the next.
+ */
+function composeRegExpRoute(prefix: string, baseRoute: string, route: RegExp): RegExp {
+  const flags = route.flags.replace(/[gy]/g, '');
+  if (prefix === '' && baseRoute === '') return flags === route.flags ? route : new RegExp(route.source, flags);
+  const pattern = alternativesOf(route)
+    .map(alternative => alternative.replace(OUTER_ANCHORS, ''))
+    .join('|');
+  const start = prefix === '' ? '^' : `^${escapeRegExp(prefix)}(?=\\/|$)`;
+  return new RegExp(`${start}${escapeRegExp(baseRoute)}(?:${pattern})\\/?$`, flags);
+}
+
+/**
+ * Stops a route that would not answer the path its decorators spell, for lack of a slash. The route of an action starts
+ * with a slash and is appended as written to the base route, which loses its trailing slashes (`normalizeBaseRoute`):
+ * without its slash, the route would be glued to the base route, as '/userslist'. A route that still does not start
+ * with a slash once composed, as any route of `@Controller('api/users')`, would answer no request, and be glued to the
+ * routePrefix, as '/apiapi/users', where the global middlewares of the prefix never run. The empty route is the base
+ * route itself. The slashes of a regular expression route are checked apart, by `checkRegExpRoute`.
+ *
+ * @param prefix - The routePrefix, normalized by `normalizeRoutePrefix`, or '' for none.
  * @param controllerRoute - The base route of the controller, as its decorator gives it.
  * @param route - The route of the action.
  * @param label - The controller and the method of the action, such as 'UserController.list'.
  */
 export function checkActionRoute(
+  prefix: string,
   controllerRoute: string | undefined,
   route: string | RegExp | undefined,
   label: string,
 ): void {
-  if (route instanceof RegExp) return;
-  const baseRoute = withLeadingSlash(controllerRoute ?? '');
+  const baseRoute = normalizeBaseRoute(controllerRoute, route);
+  if (route instanceof RegExp) {
+    checkRegExpRoute(prefix, baseRoute, route, label);
+    return;
+  }
   const actionRoute = route ?? '';
   const slashed = startsWithSlash(actionRoute, 0) ? actionRoute : `/${actionRoute}`;
-  if (actionRoute !== '' && baseRoute.endsWith('/')) {
-    const trimmed = withoutTrailingSlashes(baseRoute);
-    const fixed = startsWithSlash(trimmed, 0) ? trimmed : `/${trimmed}`;
-    throw new TypeError(
-      `The base route '${baseRoute}' of the controller of ${label} must not end with '/': give the controller ` +
-        `${fixed === '' ? 'no base route' : `the base route '${fixed}'`}, and the action the route '${slashed}'. ` +
-        'The route of an action starts with a slash and is appended to the base route as written, so that the path ' +
-        `would hold an empty segment, as '${baseRoute}${slashed}'.`,
-    );
-  }
   if (slashed !== actionRoute) {
     throw new TypeError(
       `The route '${actionRoute}' of ${label} must start with '/', as '${slashed}': the route of an action is ` +
@@ -94,11 +174,85 @@ export function checkActionRoute(
 }
 
 /**
- * A base route without the slashes at its end: '/users/' becomes '/users', and '/' the empty base route.
+ * Stops a regular expression route that no request can reach. The base route is plain text in front of the expression:
+ * it must start with a slash, and route syntax, as in '/users/:id', has a meaning only in front of a string route.
+ * Without a base route, each alternative of the pattern must be able to match a slash first: only a pattern that cannot
+ * for certain, such as `/^users$/`, is stopped, and one that starts with a group or a character class is not. An
+ * expression that has neither a prefix in front nor a `^` of its own is searched for anywhere in the path, and needs no
+ * slash.
+ */
+function checkRegExpRoute(prefix: string, baseRoute: string, route: RegExp, label: string): void {
+  if (ROUTE_SYNTAX.test(baseRoute)) {
+    throw new TypeError(
+      `The base route '${baseRoute}' of ${label} must be a plain path, such as '/users', unless the route of the ` +
+        'action is a string: a regular expression route matches the base route of its controller as plain text, in ' +
+        'which route syntax, such as a parameter or an optional part, has no meaning. Put a parameter in the ' +
+        'expression, as a named group.',
+    );
+  }
+  if (baseRoute !== '') {
+    if (baseRoute.startsWith('/')) return;
+    throw new TypeError(
+      `The base route '${baseRoute}' of ${label} must start with '/', as '/${baseRoute}': a regular expression route ` +
+        'matches the base route of its controller as plain text, and without its slash it would answer no request.',
+    );
+  }
+  const alternatives = alternativesOf(route);
+  const isAnchored = prefix !== '' || alternatives.every(alternative => alternative.startsWith('^'));
+  if (isAnchored && alternatives.every(alternative => LEADING_OTHER.test(alternative))) {
+    throw new TypeError(
+      `The route ${String(route)} of ${label} must start with '/', as ${String(withLeadingSlash(route))}: every path ` +
+        'has a slash at its start, and after the routePrefix, so that without its slash the route would answer no ' +
+        'request.',
+    );
+  }
+}
+
+/**
+ * A regular expression route with a slash in front of each of its alternatives, after their `^`.
+ */
+function withLeadingSlash(route: RegExp): RegExp {
+  const slashed = alternativesOf(route).map(alternative => alternative.replace(/^\^?/, '$&\\/'));
+  return new RegExp(slashed.join('|'), route.flags);
+}
+
+/**
+ * The alternatives of a regular expression at the top level of its pattern: `^a|b(?:c|d)` has two, '^a' and
+ * 'b(?:c|d)'. A pattern without a bar has one, the whole pattern. In a character class the signs are plain characters,
+ * but for the brackets with the v flag, which lets a class hold others, as in `[[a-z]\q{ab|cd}]`.
+ */
+function alternativesOf(route: RegExp): string[] {
+  const { source, flags } = route;
+  const nestsClasses = flags.includes('v');
+  const alternatives: string[] = [];
+  let classes = 0;
+  let groups = 0;
+  let start = 0;
+  for (const { 0: sign, index } of source.matchAll(PATTERN_SIGNS)) {
+    const inClass = classes > 0;
+    if (sign === '[' && (!inClass || nestsClasses)) classes++;
+    else if (sign === ']' && inClass) classes--;
+    else if (sign === '(' && !inClass) groups++;
+    else if (sign === ')' && !inClass) groups--;
+    else if (sign === '|' && !inClass && groups === 0) {
+      alternatives.push(source.slice(start, index));
+      start = index + 1;
+    }
+  }
+  return [...alternatives, source.slice(start)];
+}
+
+/**
+ * A base route without the slashes at its end. A slash after an odd number of backslashes is escaped, `\/`, and goes
+ * with its backslash; after an even number, as in `\\/`, the backslashes escape each other and stay.
  */
 function withoutTrailingSlashes(baseRoute: string): string {
   let end = baseRoute.length;
-  while (end > 0 && baseRoute[end - 1] === '/') end--;
+  while (baseRoute[end - 1] === '/') {
+    let backslashes = 0;
+    while (baseRoute[end - 2 - backslashes] === '\\') backslashes++;
+    end -= backslashes % 2 === 1 ? 2 : 1;
+  }
   return baseRoute.slice(0, end);
 }
 
@@ -150,34 +304,6 @@ function quotedNameEnd(route: string, open: number): number {
     else if (route[index] === '"') return index;
   }
   return route.length;
-}
-
-/**
- * Puts a literal path in front of a route. A string route is appended as written. A regular expression route is
- * composed into one new expression: its own anchors are dropped, its flags are kept (except g and y, whose state
- * would carry over between requests), and the whole route is anchored, with an optional trailing slash as string
- * routes have. Without a path in front, a regular expression route is kept as written, without the g and y flags.
- */
-export function prependRoute(path: string, route: string | RegExp): string | RegExp {
-  if (typeof route === 'string') return `${path}${route}`;
-  if (path === '') return withoutStatefulFlags(route);
-  let source = route.source;
-  if (source.startsWith('^')) source = source.slice(1);
-  if (source.endsWith('$') && !source.endsWith('\\$')) source = source.slice(0, -1);
-  return new RegExp(`^${escapeRegExp(path)}(?:${source})\\/?$`, statelessFlags(route));
-}
-
-/**
- * A regular expression route without the g and y flags: with them, each match starts where the last one, for another
- * request, ended, so that the route would match one request and miss the next.
- */
-function withoutStatefulFlags(route: RegExp): RegExp {
-  const flags = statelessFlags(route);
-  return flags === route.flags ? route : new RegExp(route.source, flags);
-}
-
-function statelessFlags(route: RegExp): string {
-  return route.flags.replace(/[gy]/g, '');
 }
 
 /**

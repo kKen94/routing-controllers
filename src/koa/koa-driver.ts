@@ -124,6 +124,13 @@ export class KoaDriver extends BaseDriver {
    * Initializes the things driver needs before routes and middleware registration.
    */
   initialize(): void {
+    const { prefix } = this.router.opts;
+    if (prefix !== undefined && prefix !== '') {
+      throw new TypeError(
+        `The router of KoaDriver has a prefix of its own, '${prefix}', where the global middlewares would not run: ` +
+          'create it without the prefix, and use the routePrefix option.',
+      );
+    }
     if (this.cors) this.koa.use(this.cors);
   }
 
@@ -149,9 +156,9 @@ export class KoaDriver extends BaseDriver {
   registerMiddleware(middleware: MiddlewareMetadata): void {
     const target = middleware.target as ClassConstructor<KoaMiddlewareInterface>;
     if (typeof (target.prototype as Partial<KoaMiddlewareInterface>).use !== 'function') return;
-    const isUnderPrefix = prefixMatcher(this.routePrefix, this.router.opts.sensitive === true);
+    const isUnderPrefix = this.prefixTest();
     const handler: Middleware = async (context: Context, next: Next) => {
-      if (!isUnderPrefix(context.path)) return next() as Promise<unknown>;
+      if (!isUnderPrefix(context)) return next() as Promise<unknown>;
       let downstream: { error: unknown } | undefined;
       const guardedNext: Next = () =>
         next().catch((error: unknown) => {
@@ -183,9 +190,11 @@ export class KoaDriver extends BaseDriver {
   registerAction(actionMetadata: ActionMetadata, executeCallback: (options: Action) => Promise<unknown>): void {
     let route = actionMetadata.fullRouteWithPrefix(this.routePrefix);
 
-    // @koa/router is strict about trailing slashes, allow accessing routes without them
-    if (typeof route === 'string' && route.length > 1 && route.endsWith('/')) {
-      route = route.slice(0, -1);
+    // A default router answers '/list' with a trailing slash too, on both drivers. That of Express drops the trailing
+    // slashes of a route other than '/', so that '/list/' answers '/list' as well, and that of @koa/router keeps them:
+    // they are dropped here. A strict router answers each route only as it is written, on both drivers.
+    if (typeof route === 'string' && route !== '/' && this.router.opts.strict !== true) {
+      route = route.replace(/\/+$/, '');
     }
 
     const middlewares: RouterMiddleware[] = [this.routeParams(route)];
@@ -208,7 +217,7 @@ export class KoaDriver extends BaseDriver {
       ),
     );
 
-    this.routeMethod(actionMetadata.type).call(this.router, route, guardedRoute(middlewares));
+    this.routeMethod(actionMetadata.type).call(this.router, route, guardedRoute(middlewares, this.prefixTest()));
   }
 
   /**
@@ -476,6 +485,18 @@ export class KoaDriver extends BaseDriver {
   // -------------------------------------------------------------------------
 
   /**
+   * The test that tells whether the path that the router matches is under the prefix, for the global middlewares and
+   * the routes alike. The path is that of the request, unless the application gives another one to the router, with its
+   * `routerPath` option, or to the context, as its `newRouterPath`.
+   */
+  private prefixTest(): (context: Context) => boolean {
+    const { sensitive, routerPath } = this.router.opts;
+    const isUnderPrefix = prefixMatcher(this.routePrefix, sensitive === true);
+    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- an empty path counts as none, as in @koa/router.
+    return context => isUnderPrefix(routerPath || (context as Partial<RouterContext>).newRouterPath || context.path);
+  }
+
+  /**
    * Checks the parameters of the action's route, as the router of Express does: a parameter that is not valid
    * percent-encoding, which @koa/router would keep as written, answers the request with a 400 before any step of the
    * action runs, in the format of an error that no action answers. A regular expression route gets its parameters,
@@ -580,11 +601,16 @@ function isRouteMethod(value: unknown): value is RouteMethod {
  * Runs the steps of an action as one middleware, so that an action starts once per request. A request that an earlier
  * matching route started skips all the steps of this route, and goes on to what comes after the routes, such as the
  * global after middlewares, as on Express. @koa/router chains the steps of every route that matches a request, so a
- * guard among the steps could only stop the whole chain.
+ * guard among the steps could only stop the whole chain. So does a request outside the prefix, for which the global
+ * middlewares did not run: an expression with the flag i matches the prefix in any letter case, on a case-sensitive
+ * router too.
  */
-function guardedRoute(steps: readonly RouterMiddleware[]): RouterMiddleware {
+function guardedRoute(
+  steps: readonly RouterMiddleware[],
+  isUnderPrefix: (context: Context) => boolean,
+): RouterMiddleware {
   return (context: RouterContext, next: Next) => {
-    if (startedRequests.has(context.req)) return next() as Promise<unknown>;
+    if (startedRequests.has(context.req) || !isUnderPrefix(context)) return next() as Promise<unknown>;
     startedRequests.add(context.req);
     // As in koa-compose, which @koa/router runs the steps with: each step calls next once, and a step that throws
     // gives a rejected promise.

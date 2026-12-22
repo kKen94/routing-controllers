@@ -234,7 +234,7 @@ export class RoutingControllers<T extends BaseDriver> {
         );
       }
     }
-    checkRoutes(controllers);
+    checkRoutes(controllers, this.driver.routePrefix);
   }
 }
 
@@ -251,12 +251,13 @@ function unansweredErrorFormat(controllers: readonly ControllerMetadata[]): Base
 }
 
 /**
- * Stops each string route that would not answer the path its decorators spell, as `checkActionRoute` tells.
+ * Stops each route that would not answer the path its decorators spell, for lack of a slash, as `checkActionRoute`
+ * tells.
  */
-function checkRoutes(controllers: readonly ControllerMetadata[]): void {
+function checkRoutes(controllers: readonly ControllerMetadata[], routePrefix: string): void {
   for (const controller of controllers) {
     for (const action of controller.actions) {
-      checkActionRoute(controller.route, action.route, `${controller.target.name}.${action.method}`);
+      checkActionRoute(routePrefix, controller.route, action.route, `${controller.target.name}.${action.method}`);
     }
   }
 }

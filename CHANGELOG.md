@@ -84,6 +84,7 @@ routing-controllers-openapi 5.0.1 is folded in. The [migration guide][migration-
 - `InvalidParamError`, now `ParamNormalizationError`.
 - `ErrorHandlerMetadataArgs`, the `'error-code'` response handler type, `ActionMetadata.appendParams` and
   `ActionMetadata.methodOverride`, and `MiddlewareMetadata.instance`.
+- `ActionMetadata.appendBaseRoute`: a driver registers `action.fullRouteWithPrefix(this.routePrefix)`.
 - `BaseDriver.processJsonError`, `processTextError` and `merge`, and the driver loaders `ExpressDriver.loadExpress`,
   `loadBodyParser`, `loadMulter` and `KoaDriver.loadKoa`. The drivers take the application and the `cors`, `multer` and
   `bodyParser` options in their constructors: `new ExpressDriver(app?, { cors, multer, bodyParser })` and
@@ -332,10 +333,25 @@ routing-controllers-openapi 5.0.1 is folded in. The [migration guide][migration-
 - On Koa, a route parameter that is not valid percent-encoding, such as `/users/%E0%A4%A`, is a 400 before any step of
   the action runs, as on Express, instead of reaching the action as written, for regular expression routes as for the
   others.
-- A base route without any slash, such as `@Controller('users')`, gets its leading slash in front of string routes too,
-  as in front of regular expression routes: under `routePrefix: '/api'`, its routes moved from `/apiusers`, where the
-  global middlewares of the prefix never ran, to `/api/users`, and without a prefix, from routes that no request reached
-  to `/users`.
+- A base route without any slash, or with none but those at its end, such as `@Controller('users')` and
+  `@Controller('users/')`, gets its leading slash, in front of a string route as in front of a regular expression: under
+  `routePrefix: '/api'`, the string routes of the first moved from `/apiusers`, where the global middlewares did not run
+  on Express, to `/api/users`, and without a prefix, from routes that no request reached to `/users`.
+- A base route loses its trailing slashes in front of a route that starts with a slash, as the route prefix does, on
+  both drivers and in `routingControllersToSpec`: `@Get('/list')` in `@Controller('/users/')` moved from `/users//list`,
+  which `/users/list` never reached, to `/users/list`, under a prefix too, and `@Get(/\/(\d+)/)` there from `/users//42`
+  to `/users/42`. The routes of `@Controller('/')` that start with a slash are those of `@Controller()`. In front of the
+  empty route, and of a regular expression that does not start with a slash, a base route that ends with slashes keeps
+  one: `@Get()` in `@Controller('/users/')` is still the route `/users/`, and `@Get(/(\d+)/)` there still answers
+  `/users/42`.
+- No route answers a path glued to the route prefix, where the global middlewares of the prefix do not run: after the
+  prefix, the path ends or goes on with a slash, whatever a regular expression route matches. Under
+  `routePrefix: '/api'`, `@Get(/(?:users|posts)/)` in `@Controller()` answered `/apiusers`, and answers nothing now:
+  `@Get(/\/(?:users|posts)/)` answers `/api/users`. An expression that lacks its slash for certain stops the server, as
+  described under Checks at startup.
+- On Koa, a strict router given to `KoaDriver` answers a string route that ends with a slash only with it, as a strict
+  router does on Express: `@Get('/')` in `@Controller('/users')` moved from `/users` to `/users/`. A default router
+  still answers both.
 
 #### Checks at startup
 
@@ -355,25 +371,26 @@ A misconfiguration that 0.x found per request, or never, stops the server when i
   every session fields of their own, such as `cookie` with express-session and `isNew` with koa-session.
 - `@Authorized()` without an `authorizationChecker` throws `AuthorizationCheckerNotDefinedError`.
 - A `cors` or `multer` option that is not a function, a `bodyParser` option that does not hold the options of the
-  parsers of the driver, a class list that holds a string, a route prefix with route syntax, a route method that the
-  router does not know, a `responseValidation` with `whitelist` and without `forbidNonWhitelisted`, and the removed
-  options throw a `TypeError`.
+  parsers of the driver, a class list that holds a string, a route prefix with route syntax, a router with a prefix of
+  its own given to `KoaDriver`, a route method that the router does not know, a `responseValidation` with `whitelist`
+  and without `forbidNonWhitelisted`, and the removed options throw a `TypeError`.
 - The route of an action without its leading slash, such as `@Get('list')` in `@JsonController('/users')`, which 0.x
   glued to the base route as `/userslist`, throws a `TypeError` that names the controller, the action and the fix, on
-  both drivers and in `routingControllersToSpec`. An optional part that starts with a slash, as in `@Get('{/:id}')`,
-  gives the route its slash; the empty route is the base route itself, and a regular expression route is composed as
-  written.
-- A base route that ends with a slash in front of the route of an action, such as `@Controller('/users/')` or
-  `@Controller('/')`, throws a `TypeError` that names the controller, the action and the fix, on both drivers and in
-  `routingControllersToSpec`. The route of an action starts with a slash, which the base route would double: 0.x
-  registered `@Get('/list')` there as `/users//list`, which `/users/list` never reached, and `@Get('list')`, which it
-  served as `/users/list`, now needs its slash. The fix is the base route without its trailing slash, `/users`, or no
-  base route rather than `/`.
+  both drivers and in `routingControllersToSpec`. So does `@Get('list')` in `@Controller('/users/')`, which 0.x served
+  as `/users/list`: the fix, `@Get('/list')`, answers `/users/list`, since the base route loses its trailing slash. An
+  optional part that starts with a slash, as in `@Get('{/:id}')`, gives the route its slash; the empty route is the base
+  route itself.
 - A route that does not start with `/` once the base route of its controller is in front of it, such as any route of
-  `@Controller('api/users')`, throws a `TypeError` that names the action, on both drivers and in
-  `routingControllersToSpec`, under a prefix too: no request reached it, and under a prefix it was glued to the prefix.
-  An optional part that starts with a slash gives the route its slash there too, as `@Get('{/:id}')` in `@Controller()`
-  does.
+  `@Controller('api/users')`, a string or a regular expression, throws a `TypeError` that names the controller, the
+  action and the fix, on both drivers and in `routingControllersToSpec`, under a prefix too: no request reached it, and
+  under a prefix a string route was glued to the prefix. An optional part that starts with a slash gives a string route
+  its slash there too, as `@Get('{/:id}')` in `@Controller()` does.
+- A regular expression route behind a base route with route syntax, such as any of `@Controller('/users/:id')`, throws
+  such a `TypeError` too. The base route is plain text in front of an expression, so that the route answered no user:
+  the parameter goes in the expression, as a named group.
+- In a controller without a base route, a regular expression that starts for certain with something else than a slash
+  throws such a `TypeError` too: `@Get(/^users$/)`, which no request reached, and, under a prefix, `@Get(/users/)`,
+  which 0.x glued to it as `/apiusers`. One whose start does not tell, such as a group or a character class, does not.
 - With `responseValidation`, a class of `@ResponseSchema()` without validation rules, while `forbidUnknownValues` is on,
   its default, or with a `@ValidateNested()` property without a class, throws a `TypeError` that lists each action and
   the fix: every response of the action would fail its validation and get a 500, or leave the property unchecked.
@@ -563,7 +580,8 @@ A misconfiguration that 0.x found per request, or never, stops the server when i
   of its parameter, such as a user that a cache shares through the session or the state, is validated as it is, without
   `whitelist` and `forbidNonWhitelisted`, which deleted the properties it does not declare, for this request and the
   later ones.
-- Regular expression routes work with flags, anchors and a route prefix, and Koa gives their captures as parameters.
+- Regular expression routes work with flags, with the anchors of each of their alternatives and with a route prefix, and
+  Koa gives their captures as parameters.
 - `errorOverridingMap` crashed the process; `errorFormatter` replaces it.
 - The message of an error sent as text can no longer be read as HTML, which made a reflected XSS on Express.
 - The values of a `@Redirect()` template are encoded, so a value can no longer add a segment, a query or a host:
@@ -581,6 +599,8 @@ A misconfiguration that 0.x found per request, or never, stops the server when i
 - A required `@CurrentUser()` answers an anonymous request with its 401 before the other parameters are read and
   validated, where the 400 of an invalid body, which tells what the action expects, could answer first, depending on how
   long the `currentUserChecker` took.
+- `@Get()` in a controller without a base route, on a server without a prefix, has the route `/`, instead of an empty
+  one that a strict router never answered.
 - A regular expression route with the `g` or `y` flag answers every request without a prefix or a base route in front of
   it, as with one, where its state made it miss one request in two.
 - A parameter decorator that reads a named value, called without its name from JavaScript, reads no value, where 0.x

@@ -35,6 +35,8 @@ parameters arrive converted and validated, and what the methods return becomes t
 - [Controllers](#controllers)
   - [Routes](#routes)
   - [Route order and the prefix](#route-order-and-the-prefix)
+  - [Base routes and slashes](#base-routes-and-slashes)
+  - [Strict routers](#strict-routers)
   - [The request and the response](#the-request-and-the-response)
 - [Parameters](#parameters)
   - [Types and conversion](#types-and-conversion)
@@ -367,8 +369,9 @@ after the global `after` middlewares, and the other requests go on to the middle
 `useKoaServer`.
 
 `KoaDriver` takes a router of your own, such as one made with `new Router({ sensitive: true })` of @koa/router, and
-`createExecutor` registers the routes in it. The `cors`, `multer` and `bodyParser` options go to the driver, and
-`createExecutor` throws for one that the driver did not get:
+`createExecutor` registers the routes in it. Give the prefix in `routePrefix`: a router with a prefix of its own stops
+the server at startup. The `cors`, `multer` and `bodyParser` options go to the driver, and `createExecutor` throws for
+one that the driver did not get:
 
 ```typescript
 import Router from '@koa/router';
@@ -532,10 +535,13 @@ getOne(@Param('id') id: number) {
 ```
 
 A regular expression route gives its named groups as parameters by name, and the other groups by position, from
-`@Param('0')`. It is composed with the prefix and the base route of the controller: its own `^` and `$` anchors are
-dropped, and its flags kept, except `g` and `y`, which every regular expression route loses, with or without a prefix:
-with them, each match would start where the match of another request ended, and the route would answer one request and
-miss the next.
+`@Param('0')`. The prefix and the base route of the controller go in front of it as plain text, so that a base route
+with parameters, such as `/users/:id`, fits string routes only: in front of a regular expression, it stops the server at
+startup. The result matches whole paths, with or without a trailing slash, in place of the `^` at the start of each
+alternative of the expression and of the `$` at its end: in `@JsonController('/users')`, `/^\/list$|^\/all$/` answers
+`/users/list` and `/users/all`. Without a prefix and a base route, the expression is used as written: one without a `^`,
+such as `/\/list$/`, matches the end of any path. Its flags are kept, except `g` and `y`: with them, each match would
+start where the match of another request ended, and the route would answer one request and miss the next.
 
 ### Route order and the prefix
 
@@ -545,28 +551,76 @@ middlewares, as any other. Put a controller with `/users/me` before one with `/u
 
 `routePrefix` is normalized once: `api/v1`, `/api/v1/` and `/api//v1` all mean `/api/v1`. It applies to every route and
 to the global middlewares, on both drivers. It must be a plain path: route parameters, wildcards and patterns stop the
-server at startup.
+server at startup. The [base route](#base-routes-and-slashes) of the controller comes after it: with
+`routePrefix: 'api/'`, `@Get('/list')` in `@JsonController('/users/')` answers `/api/users/list`.
 
 The global middlewares run for every path under the prefix that the router would match. Both routers ignore letter case
 by default, so `/API/users` reaches the routes of `/api` and runs their global middlewares, an authentication guard
 included. With a case-sensitive router (the `case sensitive routing` setting of Express, or `sensitive: true` of
-@koa/router), the prefix is compared case-sensitively too. A regular expression route with the `i` flag matches its
-prefix in any letter case even then, while the global middlewares run only for the prefix as written: keep guards on
-such routes in `@UseBefore()` or `@Authorized()`.
+@koa/router), the prefix is compared case-sensitively too, in front of a regular expression route with the `i` flag as
+well.
 
-A base route without any slash gets its leading one: the routes of `@Controller('articles')` are those of
-`@Controller('/articles')`, under the prefix too. The route of an action is appended to the base route as written, and
-must start with a slash, or with an optional part that does, such as `{/:id}`: `@Get('list')` in
-`@JsonController('/articles')` would answer `/articleslist`, and stops the server at startup, as it stops
-`routingControllersToSpec`, with a `TypeError` that names the controller, the action and the fix. So a base route must
-not end with a slash: `@Get('/list')` in `@JsonController('/articles/')` would answer `/articles//list`, and stops the
-server at startup in the same way. Write `@JsonController('/articles')`, and `@JsonController()` for routes at the root,
-rather than `@JsonController('/')`. The empty route, `@Get('')` or `@Get()`, is the base route itself, and a regular
-expression route is composed as written. A route that still does not start with a slash once the base route is in front
-of it, such as any route of `@Controller('api/articles')`, stops the server at startup, and `routingControllersToSpec`,
-with a `TypeError` that names the action: no request would reach it, and under a prefix it would be glued to the prefix,
-as `/apiapi/articles`, where the global middlewares of the prefix never run. An optional part that starts with a slash
-counts there too: `@Get('{/:id}')` in `@JsonController()` answers `/` and `/42`.
+No route answers a path glued to the prefix, such as `/apiusers` under `/api`, where the global middlewares do not run:
+after the prefix, the path ends or goes on with a slash, whatever the pattern of a regular expression route matches.
+Without a base route, such a route must match that slash itself: under `/api`, `@Get(/^\/(?:users|posts)$/)` in
+`@JsonController()` answers `/api/users`, and `@Get(/^(?:users|posts)$/)` answers nothing.
+
+### Base routes and slashes
+
+The base route of a controller goes in front of the route of each of its actions, by the same rules on both drivers, in
+the metadata of the action and in the paths of [`routingControllersToSpec`](#openapi):
+
+| Base route                      | `@Get('/list')` | `@Get()`  | `@Get(/^\/(\d+)$/)` | `@Get(/^(\d+)$/)` |
+| ------------------------------- | --------------- | --------- | ------------------- | ----------------- |
+| `/users`, `users`               | `/users/list`   | `/users`  | `/users/42`         | `/users42`        |
+| `/users/`, `users/`, `/users//` | `/users/list`   | `/users/` | `/users/42`         | `/users/42`       |
+| `/`, `//`                       | `/list`         | `/`       | `/42`               | `/42`             |
+| none                            | `/list`         | `/`       | `/42`               | nothing           |
+
+- In front of a route that starts with a slash, the base route loses its trailing slashes, as the prefix does: these
+  routes of `@Controller('/')` are those of `@Controller()`. Every string route but the empty one starts with a slash. A
+  regular expression does when its pattern does, after an optional `^`, in each of its alternatives. A slash in a group
+  or in a character class does not count, nor one that a request may leave out, as in `/^\/?(\d+)$/`.
+- In front of any other route, a base route that ends with slashes keeps one.
+- A base route without any slash, or with none but those at its end, gets a leading one.
+- A route that composes to nothing is the root, `/`. Under a prefix, the root is the prefix itself: `/api` without a
+  base route, and `/api/` for the base route `/`.
+
+A base route with parameters follows the same rules: `@Get('/posts')` in `@Controller('/users/:id/')` answers
+`/users/7/posts`. It goes in front of string routes only: a regular expression route takes a base route without route
+syntax, and stops the server at startup behind any other.
+
+A route that lacks its leading slash stops the server at startup, and `routingControllersToSpec`, with a `TypeError`
+that names the controller, the action and the fix:
+
+- a string route: `@Get('list')` would answer `/userslist` behind `/users`. For string routes, an optional part that
+  starts with a slash, such as `{/:id}`, counts as a leading slash, in the base route as in the route of the action;
+- any route, a string or a regular expression, behind a base route that has a slash but not in front, such as
+  `api/users`: no request would reach it, and under the prefix `/api` a string route would be glued to it, as
+  `/apiapi/users`;
+- without a base route, a regular expression that starts for certain with something else than a slash, in each of its
+  alternatives, such as `/^list$/` or `/^\d+$/`. A pattern that starts with a group or a character class, such as
+  `/^(\d+)$/`, does not tell, and the server starts. Without a prefix, a pattern without a `^` matches anywhere in the
+  path, and needs no slash.
+
+### Strict routers
+
+A default router ignores a trailing slash, and a strict router answers a string route only as it is written. The router
+is strict when `useExpressServer` takes an application with the `strict routing` setting, or an
+`express.Router({ strict: true })`, and when [`KoaDriver`](#koa) takes a `new Router({ strict: true })` of @koa/router.
+The answers are the same on both drivers:
+
+| Action                                            | Default router                         | Strict router             |
+| ------------------------------------------------- | -------------------------------------- | ------------------------- |
+| `@Get()` in `@Controller('/users')`               | `/users`, `/users/`                    | `/users`                  |
+| `@Get()` in `@Controller('/users/')`              | `/users`, `/users/`                    | `/users/`                 |
+| `@Get('/')` in either of them                     | `/users`, `/users/`                    | `/users/`                 |
+| `@Get('{/:id}')` in `@Controller()`               | `/`, `/42`, `/42/`                     | `/42`                     |
+| `@Get('{/:id}')` in `@Controller()`, under `/api` | `/api`, `/api/`, `/api/42`, `/api/42/` | `/api`, `/api/42`         |
+| `@Get(/^\/(\d+)$/)` in `@Controller('/users')`    | `/users/42`, `/users/42/`              | `/users/42`, `/users/42/` |
+
+A strict router answers no request to the root for `{/:id}`: the path of such a request is `/`, and the route without
+its optional part is empty. A regular expression route is the same on both routers.
 
 ### The request and the response
 
@@ -1505,10 +1559,11 @@ wrong and the fix:
   `validate`;
 - an `AuthorizationCheckerNotDefinedError` when an action has `@Authorized()` and there is no `authorizationChecker`;
 - a `TypeError` for a list that holds anything but classes, a `routePrefix` with route syntax, the route of an action
-  without its leading slash, such as `@Get('list')`, a base route that ends with a slash in front of the route of an
-  action, such as `@Controller('/users/')`, a route that does not start with `/` once the base route of its controller
-  is in front of it, a `cors` or `multer` option that is not a function, a `bodyParser` option that does not hold the
-  options of the parsers of the driver, any of the three that `createExecutor` gets and the driver does not, an
+  without its leading slash, such as `@Get('list')`, a string or regular expression route that does not start with `/`
+  once the base route of its controller is in front of it, or a regular expression route behind a base route with route
+  syntax ([Base routes and slashes](#base-routes-and-slashes)), a `cors` or `multer` option that is not a function, a
+  `bodyParser` option that does not hold the options of the parsers of the driver, any of the three that
+  `createExecutor` gets and the driver does not, a router with a prefix of its own in [`KoaDriver`](#koa), an
   `errorFormatter` or `onLateError` that is not a function, an `authorizationChallenge` that is not the value of a
   header, a `responseValidation` with `whitelist` and without `forbidNonWhitelisted`, and the options of earlier
   versions `classToPlainTransformOptions`, `plainToClassTransformOptions` and `errorOverridingMap`;
@@ -1976,8 +2031,10 @@ writeFileSync('openapi.json', JSON.stringify(document, null, 2));
 ```
 
 Each action gives an operation, with its parameters, its request body and its response, and the classes they use give
-the component schemas. `@OpenAPI()` changes the operations of a controller or of an action, and `@ResponseSchema()`
-describes a response:
+the component schemas. The paths are the [routes that the servers register](#base-routes-and-slashes): `@Get('/list')`
+in `@JsonController('/users/')` is the path `/users/list`, `@Get()` there `/users/`, and `@Get()` in `@JsonController()`
+the root, `/`. `@OpenAPI()` changes the operations of a controller or of an action, and `@ResponseSchema()` describes a
+response:
 
 ```typescript
 import { Get, JsonController, Param } from '@kken94/routing-controllers';
@@ -2187,7 +2244,12 @@ document, through a converter from 3.0 to 2.0.
   with `@OpenAPI({ requestBody })`.
 - `@ValidateNested()` alone does not make a property required, in the schema or in validation: add `@IsDefined()`.
 - `@Header('Content-Type', ...)` does not change the media type of the document: `@ContentType()` does.
-- A route `/` under a base route gives a path with a trailing slash, such as `/users/`, as the server registers it.
+- A path ends with a slash when the route that the server registers does: `/users/` for `@Get('/')` under a base route,
+  or for `@Get()` under one that ends with a slash.
+- The document describes the requests that a default router answers. Two actions on `/users` and `/users/` are refused,
+  since that router gives the requests of both to the first one, though a [strict router](#strict-routers) tells them
+  apart. A route whose parts are all optional, such as `@Get('{/:id}')` without a base route or a prefix, has the path
+  `/`, which a strict router does not answer.
 - Summaries and tags split names into words by case: `getHTTPResponse` becomes `Get http response`.
 
 ## Differences between the drivers
@@ -2205,6 +2267,10 @@ Both drivers follow the same rules, with these differences:
   starts with `<`.
 - `@ContentType()` with a value that is not a media type is sent as `text/html` by Express, and as written by Koa.
 - The parameter of a wildcard such as `*path` is the list of its segments on Express, and the matched path on Koa.
+- A strict or case-sensitive router is a setting of the application given to `useExpressServer`, `strict routing` or
+  `case sensitive routing`, or an option of the `express.Router()` given to it, `strict` or `caseSensitive`; on Koa, it
+  is an option of the @koa/router given to [`KoaDriver`](#koa), `strict` or `sensitive`. It answers the same requests on
+  both ([Strict routers](#strict-routers)).
 - A route parameter that is not valid percent-encoding gets a 400 on both drivers. In an application of your own, given
   to `useExpressServer`, Express's router raises it before any step of routing-controllers, so that it goes on to the
   error middlewares of the application; on Koa, and in what `createExpressServer` and `createExpressRouter` create,
@@ -2281,7 +2347,8 @@ class MemoryDriver extends BaseDriver {
   }
 
   registerAction(action: ActionMetadata, execute: (action: Action) => Promise<unknown>): void {
-    this.app.set(`${action.type.toUpperCase()} ${String(action.fullRoute)}`, execute);
+    const route = action.fullRouteWithPrefix(this.routePrefix);
+    this.app.set(`${action.type.toUpperCase()} ${String(route)}`, execute);
   }
 
   registerRoutes(): void {

@@ -1,4 +1,4 @@
-import { prependRoute, withLeadingSlash } from '../utils/route.util.js';
+import { composeRoute } from '../utils/route.util.js';
 import type { Action } from '../interfaces/action.interface.js';
 import type { ActionMetadataArgs } from '../interfaces/metadata-args/action-metadata-args.interface.js';
 import type { ActionType } from '../interfaces/action-type.type.js';
@@ -75,7 +75,8 @@ export class ActionMetadata {
   route?: string | RegExp;
 
   /**
-   * Full route to this action (includes controller base route).
+   * Full route to this action, without the global prefix: `fullRouteWithPrefix('')`. The drivers register the route
+   * with the prefix.
    */
   declare fullRoute: string | RegExp;
 
@@ -174,19 +175,6 @@ export class ActionMetadata {
   }
 
   // -------------------------------------------------------------------------
-  // Static Methods
-  // -------------------------------------------------------------------------
-
-  /**
-   * Puts a base route, such as the route of a controller, in front of a route. A base route without any slash gets a
-   * leading one. A regular expression route becomes one anchored expression that keeps its flags, except g and y,
-   * with the base route matched literally.
-   */
-  static appendBaseRoute(baseRoute: string, route: RegExp | string): string | RegExp {
-    return prependRoute(withLeadingSlash(baseRoute), route);
-  }
-
-  // -------------------------------------------------------------------------
   // Public Methods
   // -------------------------------------------------------------------------
 
@@ -232,7 +220,7 @@ export class ActionMetadata {
       contentTypeHandler !== undefined
         ? String(contentTypeHandler.value).includes('json')
         : this.controllerMetadata.type === 'json';
-    this.fullRoute = this.buildFullRoute();
+    this.fullRoute = this.fullRouteWithPrefix('');
     this.headers = this.buildHeaders(responseHandlers);
 
     this.isAuthorizedUsed = this.controllerMetadata.isAuthorizedUsed || authorizedHandler !== undefined;
@@ -244,11 +232,20 @@ export class ActionMetadata {
   // -------------------------------------------------------------------------
 
   /**
-   * The route the drivers register for this action: the full route under the normalized global prefix. A regular
-   * expression route is composed once, from the prefix, the controller route and its own expression.
+   * The route the drivers register for this action, and the OpenAPI document describes: the normalized global prefix,
+   * the base route of the controller and the route of the action. In front of a route that starts with a slash, the
+   * base route loses its trailing slashes, so that '/users/' gives '/users/list' with '/list', and answers '/users/42'
+   * with `/^\/(\d+)$/`. In front of any other route, a base route that ends with slashes keeps one: '/users/' and ''
+   * give '/users/'. A base route without a leading slash gets one when it has no other slash, but those at its end. A
+   * route that composes to nothing is '/'.
+   *
+   * A regular expression route becomes one anchored expression, with the prefix and the base route matched as plain
+   * text: it never answers a path glued to the prefix, such as '/apiusers' under '/api', where the global middlewares
+   * do not run. Without a prefix or a base route in front, its pattern is kept as written. Either way it keeps its
+   * flags, except g and y.
    */
   fullRouteWithPrefix(routePrefix: string): string | RegExp {
-    return prependRoute(`${routePrefix}${withLeadingSlash(this.controllerMetadata.route ?? '')}`, this.route ?? '');
+    return composeRoute(routePrefix, this.controllerMetadata.route, this.route);
   }
 
   /**
@@ -265,13 +262,6 @@ export class ActionMetadata {
   // -------------------------------------------------------------------------
   // Private Methods
   // -------------------------------------------------------------------------
-
-  /**
-   * Builds the full route of the action, from the base route of its controller, with its leading slash, and its own.
-   */
-  private buildFullRoute(): string | RegExp {
-    return ActionMetadata.appendBaseRoute(this.controllerMetadata.route ?? '', this.route ?? '');
-  }
 
   /**
    * Builds action response headers.

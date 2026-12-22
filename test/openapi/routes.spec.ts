@@ -2,7 +2,7 @@ import { IsString } from '@kken94/class-validator';
 import { Controller, Get, getMetadataArgsStorage, JsonController, Param, Post } from '../../src';
 import { OpenAPI, ResponseSchema, routingControllersToSpec, type SkippedAction } from '../../src/openapi';
 import { summaryOf, tagOf } from '../../src/openapi/utils/words.util';
-import { drivers } from '../utilities/drivers';
+import { drivers, strictServers } from '../utilities/drivers';
 import { listen } from '../utilities/listen';
 import { documentOf, operationsById, responseOf } from '../utilities/openapi';
 
@@ -214,7 +214,7 @@ describe('routes of the document', () => {
       expect(Object.keys(document.paths ?? {})).toEqual(['/api/users/{id}']);
     });
 
-    it('documents the empty route as /', async () => {
+    it('documents the root as /, and under a prefix as the prefix, with the slash that the base route has', async () => {
       @Controller()
       class RootController {
         @Get()
@@ -222,8 +222,30 @@ describe('routes of the document', () => {
           return;
         }
       }
+      @Controller('/')
+      class RootSlashController {
+        @Get('')
+        root() {
+          return;
+        }
+      }
+      @Controller('//')
+      class RootSlashesController {
+        @Get()
+        root() {
+          return;
+        }
+      }
 
-      expect(Object.keys((await documentOf({ controllers: [RootController] })).paths ?? {})).toEqual(['/']);
+      for (const [controller, prefixed] of [
+        [RootController, '/api'],
+        [RootSlashController, '/api/'],
+        [RootSlashesController, '/api/'],
+      ] as const) {
+        const controllers = [controller];
+        expect(Object.keys((await documentOf({ controllers })).paths ?? {})).toEqual(['/']);
+        expect(Object.keys((await documentOf({ controllers, routePrefix: '/api' })).paths ?? {})).toEqual([prefixed]);
+      }
     });
 
     it('skips and reports the routes that no OpenAPI path describes', async () => {
@@ -267,38 +289,168 @@ describe('routes of the document', () => {
           return;
         }
       }
-      const error = new TypeError(
-        "The route 'api/users/:id' of NestedController.one must start with '/': give the base route of the controller " +
-          'and the route of the action their leading slash.',
-      );
+      // The trailing slash that the base route loses does not give it a leading one.
+      @Controller('api/users/')
+      class NestedSlashController {
+        @Get('/:id')
+        one() {
+          return;
+        }
+      }
 
-      for (const routePrefix of [undefined, '/api']) {
-        expect(() => routingControllersToSpec({ routePrefix, controllers: [NestedController] })).toThrow(error);
-        for (const [, create] of drivers) {
-          expect(() => create({ routePrefix, controllers: [NestedController] })).toThrow(error);
+      for (const controller of [NestedController, NestedSlashController]) {
+        const error = new TypeError(
+          `The route 'api/users/:id' of ${controller.name}.one must start with '/': give the base route of the ` +
+            'controller and the route of the action their leading slash.',
+        );
+        for (const routePrefix of [undefined, '/api']) {
+          expect(() => routingControllersToSpec({ routePrefix, controllers: [controller] })).toThrow(error);
+          for (const [, create] of drivers) {
+            expect(() => create({ routePrefix, controllers: [controller] })).toThrow(error);
+          }
         }
       }
     });
 
-    // The route of an action starts with a slash: after a base route that ends with one, the path would hold an empty
-    // segment, as /users//list, which the servers refuse at startup.
-    it('throws the error of the servers for a base route that ends with a slash', () => {
-      @JsonController('/users/')
-      class UsersController {
-        @Get('/list')
+    // The document leaves the regular expression routes out, but a server with one of these does not start.
+    it('throws the error of the servers for a regular expression route without its leading slash', () => {
+      @Controller('api/users')
+      class NestedController {
+        @Get(/^\/(\d+)$/)
+        one() {
+          return;
+        }
+      }
+      @Controller()
+      class AnchoredController {
+        @Get(/^users$/)
         list() {
           return;
         }
       }
-      const error = new TypeError(
-        "The base route '/users/' of the controller of UsersController.list must not end with '/': give the controller " +
-          "the base route '/users', and the action the route '/list'. The route of an action starts with a slash and " +
-          "is appended to the base route as written, so that the path would hold an empty segment, as '/users//list'.",
+      @Controller()
+      class UnanchoredController {
+        @Get(/users/)
+        list() {
+          return;
+        }
+      }
+      const nested = new TypeError(
+        "The base route 'api/users' of NestedController.one must start with '/', as '/api/users': a regular expression " +
+          'route matches the base route of its controller as plain text, and without its slash it would answer no ' +
+          'request.',
+      );
+      const anchored = new TypeError(
+        "The route /^users$/ of AnchoredController.list must start with '/', as /^\\/users$/: every path has a slash at " +
+          'its start, and after the routePrefix, so that without its slash the route would answer no request.',
+      );
+      // Without a prefix in front of it, this one is searched for anywhere in the path.
+      const unanchored = new TypeError(
+        "The route /users/ of UnanchoredController.list must start with '/', as /\\/users/: every path has a slash at " +
+          'its start, and after the routePrefix, so that without its slash the route would answer no request.',
       );
 
-      expect(() => routingControllersToSpec({ controllers: [UsersController] })).toThrow(error);
-      for (const [, create] of drivers) {
-        expect(() => create({ controllers: [UsersController] })).toThrow(error);
+      for (const [controller, routePrefix, error] of [
+        [NestedController, undefined, nested],
+        [NestedController, '/api', nested],
+        [AnchoredController, undefined, anchored],
+        [AnchoredController, 'api/', anchored],
+        [UnanchoredController, 'api/', unanchored],
+      ] as const) {
+        expect(() => routingControllersToSpec({ routePrefix, controllers: [controller] })).toThrow(error);
+        for (const [, create] of drivers) {
+          expect(() => create({ routePrefix, controllers: [controller] })).toThrow(error);
+        }
+      }
+      expect(routingControllersToSpec({ controllers: [UnanchoredController] }).paths).toEqual({});
+      for (const [, create] of drivers) expect(() => create({ controllers: [UnanchoredController] })).not.toThrow();
+    });
+
+    // The servers drop the trailing slashes of a base route in front of a route that starts with a slash, as they drop
+    // those of the prefix, and keep one in front of the empty route: the document describes the routes that they
+    // register, the only paths that a strict router answers.
+    it('keeps one slash between a base route and a route, and one after a base route alone, as the servers do', async () => {
+      @JsonController('/users/')
+      class UsersController {
+        @Get('/list')
+        list() {
+          return { action: 'list' };
+        }
+
+        @Get()
+        all() {
+          return { action: 'all' };
+        }
+
+        @Post('/')
+        create() {
+          return { action: 'create' };
+        }
+
+        @Get(/^(?<name>[a-z]+)$/)
+        named() {
+          return { action: 'named' };
+        }
+      }
+      @JsonController('/')
+      class RootController {
+        @Get()
+        root() {
+          return { action: 'root' };
+        }
+      }
+      @JsonController('//')
+      class HealthController {
+        @Get('/health')
+        health() {
+          return { action: 'health' };
+        }
+      }
+      @JsonController('teams//')
+      class TeamsController {
+        @Get('/list')
+        list() {
+          return { action: 'teams' };
+        }
+      }
+      @JsonController('/accounts/:id/')
+      class AccountsController {
+        @Get('/posts')
+        posts(@Param('id') id: string) {
+          return { action: 'posts', id };
+        }
+      }
+      const controllers = [UsersController, RootController, HealthController, TeamsController, AccountsController];
+
+      for (const [routePrefix, prefix] of [
+        [undefined, ''],
+        ['/api', '/api'],
+        ['api/', '/api'],
+      ] as const) {
+        const document = await documentOf({ routePrefix, controllers });
+        expect(Object.entries(document.paths ?? {}).map(([path, item]) => [path, Object.keys(item)])).toEqual([
+          [`${prefix}/users/list`, ['get']],
+          [`${prefix}/users/`, ['get', 'post']],
+          [`${prefix}/`, ['get']],
+          [`${prefix}/health`, ['get']],
+          [`${prefix}/teams/list`, ['get']],
+          [`${prefix}/accounts/{id}/posts`, ['get']],
+        ]);
+      }
+      // Both drivers answer the paths of the document, with a default router and with a strict one.
+      const factories = [...drivers.map(([, create]) => create), ...strictServers.map(([, , create]) => create)];
+      for (const create of factories) {
+        const server = await listen(create({ routePrefix: '/api', controllers }));
+        expect(await (await fetch(`${server.url}/api/users/list`)).json()).toEqual({ action: 'list' });
+        expect(await (await fetch(`${server.url}/api/users/`)).json()).toEqual({ action: 'all' });
+        const created = await fetch(`${server.url}/api/users/`, { method: 'POST' });
+        expect(await created.json()).toEqual({ action: 'create' });
+        expect(await (await fetch(`${server.url}/api/`)).json()).toEqual({ action: 'root' });
+        expect(await (await fetch(`${server.url}/api/health`)).json()).toEqual({ action: 'health' });
+        expect(await (await fetch(`${server.url}/api/teams/list`)).json()).toEqual({ action: 'teams' });
+        expect(await (await fetch(`${server.url}/api/accounts/7/posts`)).json()).toEqual({ action: 'posts', id: '7' });
+        expect(await (await fetch(`${server.url}/api/users/abc`)).json()).toEqual({ action: 'named' });
+        await server.close();
       }
     });
 
@@ -317,7 +469,8 @@ describe('routes of the document', () => {
     });
 
     // The servers stop at startup on such a route, which the routers would glue to the base route of its controller,
-    // as /userslist: the document of a server that cannot start is refused with the same error.
+    // as /userslist, even when the base route ends with a slash, which it loses: the document of a server that cannot
+    // start is refused with the same error.
     it('throws the error of the servers for the route of an action without its leading slash', () => {
       @JsonController('/users')
       class UsersController {
@@ -326,14 +479,23 @@ describe('routes of the document', () => {
           return;
         }
       }
-      const error = new TypeError(
-        "The route 'list' of UsersController.list must start with '/', as '/list': the route of an action is " +
-          'appended to the base route of its controller as written, so that without its slash it would be glued to it.',
-      );
+      @JsonController('/users/')
+      class SlashController {
+        @Get('list')
+        list() {
+          return;
+        }
+      }
 
-      expect(() => routingControllersToSpec({ controllers: [UsersController] })).toThrow(error);
-      for (const [, create] of drivers) {
-        expect(() => create({ controllers: [UsersController] })).toThrow(error);
+      for (const controller of [UsersController, SlashController]) {
+        const error = new TypeError(
+          `The route 'list' of ${controller.name}.list must start with '/', as '/list': the route of an action is ` +
+            'appended to the base route of its controller as written, so that without its slash it would be glued to it.',
+        );
+        expect(() => routingControllersToSpec({ controllers: [controller] })).toThrow(error);
+        for (const [, create] of drivers) {
+          expect(() => create({ controllers: [controller] })).toThrow(error);
+        }
       }
     });
 

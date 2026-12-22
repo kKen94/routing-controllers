@@ -32,6 +32,7 @@ import { HttpError } from '../http-error/http-error.js';
 import { InternalServerError } from '../http-error/internal-server-error.js';
 import { NotFoundError } from '../http-error/not-found-error.js';
 import { PROBLEM_JSON } from '../utils/problem-details.util.js';
+import { prefixMatcher } from '../utils/route.util.js';
 import { sendActionResult } from './utils/action-result.util.js';
 import { checkExpressDriverOptions } from './utils/driver-options.util.js';
 import { requestValue } from './utils/request-values.util.js';
@@ -118,6 +119,15 @@ export class ExpressDriver extends BaseDriver {
    */
   private get router(): Router {
     return this.express;
+  }
+
+  /**
+   * Whether the router tells letter cases apart: an application gives its 'case sensitive routing' setting to a router
+   * of its own, and a router has it as an option.
+   */
+  private get isCaseSensitive(): boolean {
+    const { router = this.express } = this.express as { router?: { caseSensitive?: boolean } };
+    return (router as { caseSensitive?: boolean }).caseSensitive === true;
   }
 
   // -------------------------------------------------------------------------
@@ -439,11 +449,14 @@ export class ExpressDriver extends BaseDriver {
   /**
    * Starts the action of a request once, and marks the request as one whose errors routing-controllers answers. A
    * request that an earlier matching route started skips the steps of this route, and goes on to what comes after
-   * the routes, such as the global after middlewares.
+   * the routes, such as the global after middlewares. So does a request outside the prefix, for which the global
+   * middlewares did not run: an expression with the flag i matches the prefix in any letter case, on a case-sensitive
+   * router too.
    */
   private routeGuard(actionMetadata: ActionMetadata): RequestHandler {
+    const isUnderPrefix = prefixMatcher(this.routePrefix, this.isCaseSensitive);
     return (request: Request, _response: Response, next: NextFunction) => {
-      if (startedRequests.has(request)) {
+      if (startedRequests.has(request) || !isUnderPrefix(request.path)) {
         next('route');
         return;
       }
