@@ -1,8 +1,8 @@
 // Type-checks the TypeScript examples of the documents against the build in dist/, as the code of an application that
-// installed the package, once with standard decorators and once with experimentalDecorators: each example is a module
-// of its own, and the names it uses without declaring them come from the prelude of example-settings.mjs. The files
-// exist only in memory, in a folder of the repository, so that the examples import the package by its name. This file
-// is the same in class-transformer, class-validator and routing-controllers.
+// installed the package, once with the compiler settings of each kind of decorators that example-settings.mjs has. Each
+// example is a module of its own, and the names it uses without declaring them come from the prelude of that file. The
+// files exist only in memory, in a folder of the repository, so that the examples import the package by its name. This
+// file is the same in class-transformer, class-validator and routing-controllers.
 import { join } from 'node:path';
 import ts from 'typescript';
 import { DOCUMENTS, readExamples, root } from './documents.mjs';
@@ -53,6 +53,7 @@ if (failures.length > 0) {
   console.error(`The examples of the documents do not compile:\n${failures.join('\n')}`);
   process.exit(1);
 }
+const kinds = Object.keys(COMPILER_OPTIONS).join(' and ');
 console.log(
-  `The ${examples.length} TypeScript examples of ${DOCUMENTS.length} documents compile with both decorator implementations.`,
+  `The ${examples.length} TypeScript examples of ${DOCUMENTS.length} documents compile with ${kinds} decorators.`,
 );
