@@ -201,7 +201,7 @@ function checkRawBody(param: ParamMetadata, report: Report): void {
 /**
  * Reports the class of a map of strings, such as the query string, whose properties have no types. The controller has
  * its own, so reflect-metadata and the compiler work: a class without them was defined apart. Without types anywhere,
- * the type problem of the parameter, or the README, says what to do.
+ * the type problem of the parameter, or the guide docs/setup.md, says what to do.
  */
 function checkPropertyTypes(param: ParamMetadata, reportOnce: Report): void {
   if (param.classType === undefined || !param.hasDesignTypes || !isStringMap(param.type)) return;

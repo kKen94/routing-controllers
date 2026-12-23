@@ -1,11 +1,11 @@
 {
-  // The API reference of the package, from the TSDoc comments of what each entry of package.json exports, into docs/,
-  // which git ignores. CI runs it as a check of the comments: any warning, such as an export or a member without a
+  // The API reference of the package, from the TSDoc comments of what each entry of package.json exports, into
+  // api-docs/, which git ignores. CI runs it as a check of the comments: any warning, such as an export or a member without a
   // comment, a link to a name that does not exist or a public type that uses a type the package does not export, fails
   // the run.
   "entryPoints": ["src/index.ts", "src/express/index.ts", "src/koa/index.ts", "src/openapi/index.ts"],
   "tsconfig": "tsconfig.json",
-  "out": "docs",
+  "out": "api-docs",
   "treatWarningsAsErrors": true,
   "validation": {
     "notExported": true,

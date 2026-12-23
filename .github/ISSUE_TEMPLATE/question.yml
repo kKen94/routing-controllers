@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        The [README](https://github.com/kKen94/routing-controllers#readme) documents every decorator and option, with examples.
+        The [guides](https://github.com/kKen94/routing-controllers#guides) document every decorator and option, and the [recipes](https://github.com/kKen94/routing-controllers/blob/main/docs/recipes.md) answer the questions that come up most.
   - type: textarea
     id: question
     attributes:

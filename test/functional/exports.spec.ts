@@ -136,8 +136,21 @@ describe('package exports', () => {
     ]);
   });
 
-  it('documents every error class of the root entry in the tables of the README', () => {
-    const readme = readFileSync(join(__dirname, '..', '..', 'README.md'), 'utf8');
+  it('documents every decorator of the root and OpenAPI entries in the tables of the guide', () => {
+    const guide = readFileSync(join(__dirname, '..', '..', 'docs', 'decorators.md'), 'utf8');
+    const tables = guide.split('\n').filter(line => line.startsWith('| `@'));
+    const documented = tables.flatMap(line => [...line.split(' | ')[0]!.matchAll(/@(\w+)/g)].map(([, name]) => name));
+    // A decorator is a function with a name in upper case, and no class.
+    const decorators = Object.entries({ ...api, ...openapi })
+      .filter(([name, value]) => /^[A-Z]/.test(name) && !/^class\b/.test(String(value)))
+      .map(([name]) => name);
+
+    expect(decorators).toContain('ResponseSchema');
+    expect(documented.sort()).toEqual(decorators.sort());
+  });
+
+  it('documents every error class of the root entry in the tables of the guide', () => {
+    const guide = readFileSync(join(__dirname, '..', '..', 'docs', 'errors.md'), 'utf8');
     const errorClasses = Object.entries(api)
       .filter(
         ([, value]) => typeof value === 'function' && (value as { prototype?: unknown }).prototype instanceof Error,
@@ -145,7 +158,7 @@ describe('package exports', () => {
       .map(([name]) => name);
 
     expect(errorClasses).toContain('ParamConfigurationError');
-    expect(errorClasses.filter(name => !readme.includes(`\n| \`${name}\``))).toEqual([]);
+    expect(errorClasses.filter(name => !guide.includes(`\n| \`${name}\``))).toEqual([]);
   });
 
   it('no longer exports from the root what moved to the driver entries or became internal', () => {

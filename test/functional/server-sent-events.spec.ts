@@ -23,7 +23,7 @@ import { later } from '../utilities/requests';
 // An action whose media type is `text/event-stream` sends the values of an async iterable as server-sent events. The
 // text of an event has its own tests, in test/unit/server-sent-event.spec.ts.
 
-/** A signal that aborts when the client leaves, as the README makes it, for the two frameworks. */
+/** A signal that aborts when the client leaves, as the guide makes it, for the two frameworks. */
 const ClientSignal = createParamDecorator({
   value: (action: Action) => {
     const left = new AbortController();

@@ -14,7 +14,7 @@ coverage/**
 reports/
 
 # The API reference that `npm run docs` generates
-docs/
+api-docs/
 
 # Environment files
 .env

@@ -15,5 +15,5 @@ for example "fix: answer 400 when a required header is missing".
 
 - [ ] `npm run verify` passes.
 - [ ] A bug fix comes with a test that fails without the fix.
-- [ ] A change in behavior updates the README and the CHANGELOG.
-- [ ] A breaking change is described above, with how to migrate.
+- [ ] A change in behavior updates its guide in docs/ and the CHANGELOG.
+- [ ] A breaking change is described above, and in MIGRATION.md with how to migrate.

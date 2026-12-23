@@ -1,40 +1,159 @@
 # Migrating to routing-controllers 2.0
 
-Two guides, each straight to 2.0:
+Two guides, each straight to 2.0: [from 0.11](#from-011), the original `routing-controllers`, and [from 1.x](#from-1x),
+the earlier versions of `@kken94/routing-controllers`.
 
-- [From 1.x](#from-1x), for the earlier versions of `@kken94/routing-controllers`;
-- [From 0.11](#from-011), for the original `routing-controllers`.
+Some changes give no error, and answer clients in another way than before. These need your attention first:
 
-The [changelog](CHANGELOG.md) lists every change with its reasons, and the [README](README.md) describes the library as
-it is now.
+| Look at                                           | Because now                                                                         | From      |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------- | --------- |
+| clients that read the body of an error            | it has [another shape](#error-responses), and says nothing of an `Error` of yours   | 0.11      |
+| clients that read the `errors` of a 400           | they have [the names that the client sent](#the-errors-of-a-validation)             | 0.11, 1.x |
+| `@UseBefore()` middlewares that find the user     | they run [after the authorization](#the-order-of-a-request)                         | 0.11      |
+| clients that send dates, forms, or lists          | some of them [get a 400 or a 415](#what-a-request-may-hold)                         | 0.11, 1.x |
+| Koa applications with a `routePrefix`             | global middlewares run [under the prefix only](#koa)                                | 0.11      |
+| the `authorizationChecker`                        | only `true` [allows a request](#the-order-of-a-request), not the user that it found | 0.11      |
+| classes with `@ValidateNested()` or discriminator | a missing object and an unknown name [are a 400](#what-a-request-may-hold)          | 0.11, 1.x |
 
-## From 1.x
+## From 0.11
 
-1. Still on 1.x, run
-   [the script of class-validator](https://github.com/kKen94/class-validator/blob/main/MIGRATION.md#conditions-of-subclasses)
-   in your entry file, after the import of your controllers. It prints the optional properties of a class that a
-   subclass will make required.
-2. Install the three packages at 2.0 with one command, since each asks for the others at that version, and npm stops
-   with `ERESOLVE` otherwise:
+This guide is for those who use the original [`routing-controllers`](https://github.com/typestack/routing-controllers),
+up to 0.11.3. Three packages move together, and so does the framework, to Express 5 or Koa 3.
+
+1. Check that you have Node.js 22.12 or later, and TypeScript 5.6 or later.
+2. Uninstall the old packages first, with the framework, its modules and their types. npm stops with `ERESOLVE` when it
+   finds Express 4 or Koa 2 next to the new packages:
 
    ```bash
-   npm install @kken94/routing-controllers@2 @kken94/class-transformer@2 @kken94/class-validator@2
+   npm uninstall routing-controllers routing-controllers-openapi class-transformer class-validator class-validator-jsonschema
+
+   # Express
+   npm uninstall express multer @types/express @types/multer
+
+   # Koa
+   npm uninstall koa @koa/router koa-bodyparser @koa/multer multer @types/koa @types/koa__multer
    ```
 
-   Then run `npm ls @kken94/routing-controllers @kken94/class-transformer @kken94/class-validator`: no dependency may
-   bring 1.x. The versions do not know each other's classes, and 2.0 refuses a class decorated with 1.x, by its name.
+3. Install the new ones, as in [Setup](docs/setup.md#installation), with the modules for uploads, CORS and sessions,
+   which npm no longer installs for you:
 
-3. Follow the guides from 1.x
-   [of class-transformer](https://github.com/kKen94/class-transformer/blob/main/MIGRATION.md#from-1x), then
-   [of class-validator](https://github.com/kKen94/class-validator/blob/main/MIGRATION.md#from-1x): your request and
-   response classes are theirs.
-4. Compile, and start the server once. The startup errors name what [stops the server](#what-stops-the-server).
-5. Go through the other tables. Their changes give no error before a request comes in.
+   ```bash
+   npm install @kken94/routing-controllers @kken94/class-transformer @kken94/class-validator reflect-metadata express
+   npm install --save-dev @types/express
+   ```
 
-### Errors that clients read
+4. Change the imports to the `@kken94` packages, in your request and response classes too. What belongs to a framework
+   comes from [an entry of its own](#imports).
+5. Run [the script that finds the places](#find-the-places), and compare them with
+   [the changes that give no error](#changes-that-give-no-error).
+6. Follow the guides of the other two packages, whose decorators your classes use:
+   [class-transformer](https://github.com/kKen94/class-transformer/blob/main/MIGRATION.md#from-05), then
+   [class-validator](https://github.com/kKen94/class-validator/blob/main/MIGRATION.md#from-015). Each has a script too.
+7. Compile, and settle [what the compiler finds](#what-the-compiler-finds).
+8. Make `import 'reflect-metadata'` the first import of your entry file, and start the server.
+   [It stops](#errors-when-the-server-starts) at each parameter, option and route to fix, and names the fix.
+9. Run your tests, and look at the answers that your clients read.
 
-An error has the names and the values that the client sent, and each wrong item of a list an error of its own. For the
-body `{ "first_name": 1, "tags": ["a", 5] }` of this class
+### Find the places
+
+Run this in the folder of your project. It changes nothing, and works for 0.11 and for 1.x. Where a title has no lines
+below it, the script found nothing:
+
+```bash
+find_in() { grep -rn --include='*.ts' --exclude='*.d.ts' --exclude-dir=node_modules --exclude-dir=dist "$@" .; }
+look() { printf '\n== %s\n' "$1"; find_in -E -e "$2"; }
+q="[\"'\`]"
+
+look 'Imports' "$q(routing-controllers(-openapi)?|class-(transformer|validator)(-jsonschema)?)(/[^\"'\`]*)?$q"
+look 'Classes given as glob strings' "\*[^ ]*\.(\{|[cm]?[jt]s)"
+look 'Options' 'cors: *(true|\{)|errorOverridingMap|(classToPlain|plainToClass)TransformOptions|defaultErrorHandler'
+look 'Routes' "@(Get|Post|Put|Patch|Delete|Head|All)\($q([^/\"'\`]|[^\"'\`]*[?(*])"
+look 'Base routes' "@(Json)?Controller\($q([^/\"'\`]|[^\"'\`]*(/$q|:))"
+look 'Regular expression routes' '@(Get|Post|Put|Patch|Delete|Head|All)\(/'
+look 'Authorization' 'authorizationChecker|currentUserChecker|RoleChecker'
+look 'Middlewares before an action' '@UseBefore\('
+look 'Interceptors' '@(Use)?Interceptor\('
+look 'Error classes' 'extends [A-Za-z]*Error\b|setPrototypeOf|httpCode|toJSON\('
+look 'Dates, booleans and numbers' '@(Param|QueryParam|HeaderParam|CookieParam|BodyParam)\(.*: *(Date|boolean|number)\b'
+look 'Required bodies' '@Body\(.*required|paramOptions'
+look 'Session and state' '@(State|Session|SessionParam)\('
+look 'Uploads' '@UploadedFiles?\('
+look 'Content types' '@ContentType\(|Content-Type'
+look 'Answers written by hand' '@(Res|Ctx)\(|headersSent'
+look 'Containers' 'useContainer|IocAdapter|getFromContainer'
+look 'OpenAPI' 'routingControllersToSpec|@OpenAPI\(|@ResponseSchema\(|validationMetadatasToSchemas'
+look 'Drivers and metadata' '(Express|Koa|Base)Driver|getMetadataArgsStorage'
+look 'Handlers after the routes, and Koa middlewares' 'use(Express|Koa)Server\('
+```
+
+### Changes that give no error
+
+The most common ones come first. "Before" is 0.11, and 1.x too where the text says so.
+
+#### Error responses
+
+The body of an error is a problem details object of [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html), sent as
+`application/problem+json`. For `throw new NotFoundError('There is no such user.')`, 0.11 answered:
+
+```json
+{ "name": "NotFoundError", "message": "There is no such user.", "stack": "..." }
+```
+
+and 2.0 answers:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Not Found",
+  "status": 404,
+  "detail": "There is no such user.",
+  "name": "NotFoundError"
+}
+```
+
+- Clients read the text in `detail`, no longer in `message`. It is left out when it only repeats the `title`.
+- Any error that is no `HttpError`, a string or an object that you throw included, is
+  `{ "type": "about:blank", "title": "Internal Server Error", "status": 500, "name": "InternalServerError" }`. Before,
+  its message and all its fields went out. The 4xx errors of middlewares, such as those of passport, keep their status.
+- The stack is in the body only with `development: true`. `NODE_ENV` does not change it.
+- The other fields of your own error classes stay on the server. To send them, write a `toJSON()` that adds them:
+
+  <!-- not compiled: a method, shown without its class -->
+
+  ```typescript
+  toJSON() {
+    return { ...this.toProblemDetails(), orderId: this.orderId };
+  }
+  ```
+
+- `toJSON()` counts for `HttpError` classes only. An `HttpError` whose code is not from 400 to 599 is a 500.
+- The messages no longer quote the request: `Query parameter "limit" is required.`, without the URL and the value.
+- Errors in text are the message of the `HttpError`, or its name, as `text/plain`. An empty message gives no `detail`.
+- The errors without an action, such as those of global middlewares, are problem details when all the actions of the
+  server are JSON, text when none is, and else what the `Accept` header prefers. They were text.
+- A custom rule that throws is a 500, where it was a 400.
+- An error response has no header that the action sets for its successes, and has `Cache-Control: no-store` and
+  `X-Content-Type-Options: nosniff`.
+
+To keep the old shape for your clients while they change, use an `errorFormatter`:
+
+```typescript
+import { createExpressServer } from '@kken94/routing-controllers/express';
+
+const app = createExpressServer({
+  controllers: [UserController],
+  errorFormatter: (error, action, response) => {
+    if (typeof response.body !== 'object' || response.body === null) return response; // an error in text
+    const { name, detail, title, errors } = response.body as Record<string, unknown>;
+    return { status: response.status, body: { name, message: detail ?? title, errors } };
+  },
+});
+```
+
+#### The errors of a validation
+
+From 0.11 and from 1.x. The errors have the names and the values that the client sent, and each wrong item of a list has
+an error of its own. For the body `{ "first_name": 1, "tags": ["a", 5] }` of this class
 
 ```typescript
 import { Expose } from '@kken94/class-transformer';
@@ -50,7 +169,7 @@ export class SignUp {
 }
 ```
 
-the `detail` of the answer was `Request body is invalid: firstName (isString), tags (isString)`, and its `errors` were:
+the `errors` were, in 0.11 with a `target` in each:
 
 ```json
 [
@@ -94,412 +213,318 @@ Now the `detail` is `Request body is invalid: first_name (isString), tags[1] (is
 ]
 ```
 
-| 1.x                                                                                         | 2.0                                                                                                                                                                      |
-| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| the names of the class                                                                      | the names that the client sent; `validation: { propertyPath: property => [property] }` gives those of the class                                                          |
-| the `value` is what class-transformer made of the one sent, and `{}` for a `Set` or a `Map` | the `value` is the one that the client sent                                                                                                                              |
-| the failures of the items of a list are in the `constraints` of its property                | they are in its `children`, one for each item: code that reads the `constraints` of a list, such as a form that shows them under the field, must read the `children` too |
-| the error of a wrong item of a list body has an empty `constraints`                         | it has none, only its `children`: `Object.values(error.constraints)` throws, use `error.constraints ?? {}`                                                               |
-| every wrong value has its error                                                             | the first 1,000 have one: `validation: { maxErrors }` changes the limit                                                                                                  |
-| every issue of a `schema` is in the `errors`                                                | the first 1,000 are, up to 100,000 characters; the `issues` of the error have them all                                                                                   |
+- A form that shows the `constraints` of a list under its field must read its `children` too. An error that has only
+  `children` has no `constraints`: read `error.constraints ?? {}`.
+- `validation: { propertyPath: property => [property] }` gives the names of the classes again.
+- The first 1,000 wrong values are reported: `validation: { maxErrors }` changes the limit. Of a `schema`, the first
+  1,000 issues are, up to 100,000 characters, and the `issues` of the error have them all.
+- From 0.11: the error is a `ParamValidationError`, no longer named `BadRequestError`, which it still extends. Its text
+  was `Invalid body, check 'errors' property for more info.`
+- From 0.11: `validation: { validationError: { target: true } }` gives the `target` again. The errors of the headers,
+  the cookies, the session and the state have no values, unless the `validate` option of the parameter gives them back.
+- From 0.11: a required body that was not sent is a `ParamRequiredError`, without `errors`. With
+  `@Body({ required: false })` each field has its error, as before.
 
-### What a request may hold
+#### What a request may hold
 
-| 1.x                                                                                                                                                                              | 2.0                                                                                       |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| a missing object with `@ValidateNested()` was accepted                                                                                                                           | a 400; `@IsOptional()` accepts it                                                         |
-| a discriminator with an unknown name, or without one, gave an instance of the base class, whose rules alone ran                                                                  | a 400 that lists the names; a `fallback` class in the discriminator accepts it            |
-| one value for a list was a string, which the rules with `each` did not look at: the only checked box of a form, the `?tag_list=a` of a renamed property, a string in a JSON body | a list of one, but in a JSON body, where it is a 400                                      |
-| `?tags=a` for a `Set` was a 400                                                                                                                                                  | a `Set` of one                                                                            |
-| a property that no request can fill, with `@Exclude({ toClassOnly: true })` or an `@Expose()` for another group, answered every request with a 400 when it had rules             | its rules do not run on a request; `validation: { properties: () => true }` runs them     |
-| `?page_size=5` for a number with `@Expose({ name: 'page_size' })`, or under a naming policy, was a 400                                                                           | converted, as `?page=5` always was                                                        |
-| `?page[size]=5` for a number with `@Expose({ path: ['page', 'size'] })` was not read, or a 400 with the extended parser of Express                                               | read and converted, with every parser                                                     |
-| a parameter declared as a `bigint` received the string, and a `bigint` property of a query a number                                                                              | both receive the `bigint`, and a text that is not made of digits is a 400                 |
-| a required body sent as `{}` or `[]` was a `ParamRequiredError`                                                                                                                  | validated, or given to an action without a class: check that it holds what you need       |
-| a body that a middleware read before the action, and did not keep, was `{}`                                                                                                      | a 500 that names the cause: register that middleware after the routes, or for other paths |
-| an action of a `@JsonController()` with a `@ContentType()` that is not JSON, such as `text/csv`, answered its errors in text, and read text bodies on Express and forms on Koa   | it answers problem details, reads JSON bodies, and refuses the others with a 415          |
+From 0.11 and from 1.x:
 
-### What goes out
+| The client sends                                       | Before                               | In 2.0                                                                 |
+| ------------------------------------------------------ | ------------------------------------ | ---------------------------------------------------------------------- |
+| no object where `@ValidateNested()` expects one        | accepted                             | a 400: `@IsOptional()` accepts it                                      |
+| an unknown discriminator, or none                      | an instance of the base class        | a 400 that lists the names: a `fallback` accepts it                    |
+| one value for a list, in a form or a renamed parameter | a string that `each` did not look at | a list of one                                                          |
+| one value for a list, in a JSON body                   | a string that `each` did not look at | a 400                                                                  |
+| `?page_size=5` for a renamed number                    | a 400                                | the number 5                                                           |
+| `?page[size]=5` for `@Expose({ path })`                | not read                             | the number 5                                                           |
+| digits for a `bigint`                                  | the string, or a number in a class   | the `bigint`, and a 400 for any other text                             |
+| a value for a property that no request can fill        | a 400 when the property had rules    | its rules [do not run](docs/validation.md#what-validation-never-skips) |
+| `{}` or `[]` for a required body                       | 1.x: a `ParamRequiredError`          | validated: check that it holds what you need                           |
 
-| 1.x                                                                                                                      | 2.0                                                                                                                                                                            |
-| ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| an action that returned an async iterable sent `{}`, and one that returned a stream of objects cut the connection        | their values go out one by one                                                                                                                                                 |
-| an object that is an async iterable too, such as a page of the client of an API, went out with its own data              | the values of its iterator go out, which may fetch every page: return `page.data` or `{ ...page }`                                                                             |
-| an `ObjectId`, a decimal or a date of a library in a result went out with its internals, or as a 500                     | what its `toJSON()` returns goes out, as `JSON.stringify()` writes it                                                                                                          |
-| a `bigint` in a result was a 500, or what the `json replacer` of Express made of it                                      | its decimal text goes out                                                                                                                                                      |
-| `@Header('Content-Type', ...)` changed the header alone                                                                  | it means `@ContentType(...)`: a string goes out as it is under `text/csv`, and as JSON under `application/json`                                                                |
-| `responseValidation` answered a right result with a 500 when the class has names, exclusions or groups for one direction | the result is read with the names that went out, and what stays out is not validated                                                                                           |
-| `responseValidation` gave a missing property the default of its class                                                    | the property is missing for the rules too: an error when it is required, no error when it is optional                                                                          |
-| the OpenAPI document had the properties and the rules of every group, and no naming policy                               | it follows the options of the server; `schemas` changes the groups of the rules                                                                                                |
-| a property with an initializer, such as `quantity = 1`, was `required` in the document                                   | it is optional in a request, with its `default`; a class that serves a request and a response has two schemas, `Item` and `ItemOutput`, and a generated client a type for each |
-| under NDJSON, JSON Lines or `application/json-seq`, a string went out as one JSON string                                 | it goes out as it is; an action of a `@Controller()` with such a type answers its errors in text                                                                               |
-| under `text/event-stream`, a list, an object or an Observable went out as JSON, which the client dropped                 | a 500, whose error says what the action returned: return an async iterable, or events already written in a text or a stream                                                    |
+A body that a middleware read before the action, and did not keep, is a 500 that names the cause, where it was `{}`:
+register that middleware after the routes, or for other paths.
 
-### The order of a request
+From 0.11:
 
-| 1.x                                                                                                                              | 2.0                                                                                                                         |
-| -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| the global interceptors ran before all the others                                                                                | one order by priority: a global interceptor with a negative priority runs after those of the controllers and of the actions |
-| `@UseInterceptor()` ignored the priority of `@Interceptor({ priority })`                                                         | it counts; `@UseInterceptor(..., { priority })` gives another                                                               |
-| Express: no `after` middleware ran after binary data or a stream                                                                 | they run, once a stream was sent whole                                                                                      |
-| Express: a `HEAD` request for a stream, or a stream with a 204, was answered at the end of the stream, or never when it has none | answered at once, and the stream is destroyed                                                                               |
+| The client sends                                     | Before                           | In 2.0                                                    |
+| ---------------------------------------------------- | -------------------------------- | --------------------------------------------------------- |
+| a date alone, such as `2026-12-16`, for a `Date`     | midnight in UTC                  | a 400: declare it as a `string`                           |
+| a date without an offset                             | a time in the zone of the server | a 400: send `2026-12-16T10:00:00Z`                        |
+| `0x10` or `Infinity` for a `number`                  | 16, `Infinity`                   | a 400: a finite decimal number only                       |
+| an empty string for a `boolean`                      | `true`                           | a 400, but in the query string, where `?debug` is true    |
+| a repeated parameter, `?limit=1&limit=2`             | a list                           | a 400, unless the type is an array or `isArray` is `true` |
+| an object, such as `?name[$ne]=x`, for a `string`    | the object                       | a 400, also among the items of a list                     |
+| `123` for a `string` of `@BodyParam()`               | the number                       | a 400                                                     |
+| a list, such as `[{}]`, for a class                  | the list, not validated          | a 400                                                     |
+| a form, or another type, to a `@JsonController()`    | Koa: read; Express: no body      | a 415: [forms opt in](docs/parameters.md#request-bodies)  |
+| a file over 10 MiB, or more than ten for a parameter | accepted                         | a 413: [change the limits](docs/parameters.md#uploads)    |
+| a value nested over 64 levels                        | a 500                            | a 400                                                     |
 
-### What stops the server
+- `?filter[name]=Ada` is an object only with the extended parser, which Express 5 no longer uses:
+  [set it](docs/parameters.md#query-strings) on your own application.
+- Koa and Express have the limits of their body parsers, 1mb and 100kb for JSON: the new option `bodyParser` sets them
+  for every action.
+- `@BodyParam('constructor')` and the like no longer read the prototype of the body.
+- A multipart body that cannot be read, and on Koa a body that cannot be decompressed, is a 400, where it was a 500. An
+  upload over a limit is a 413, and another fault of an upload a 400.
+- A 400 for a query given several times to a parameter with a class is gone: each value is parsed and validated.
+- `@State()` is no longer validated, unless it asks: `@State('user', { validate: true })`.
+- `whitelist` never deletes the properties of an object of your application, such as a cached user in the session, and
+  the conversions no longer change `request.query` and the like.
+- `defaults.paramOptions.required` holds for its own server only, no longer for the other servers of the process.
+- `required` holds for custom decorators, and for the ones without a name, such as `@QueryParams()`.
+- Code of yours that calls `plainToInstance()` or `validate()` on what a client sent, such as the message of a
+  WebSocket, must catch `MaxDepthExceededError` and `ValidationDepthExceededError`.
 
-| 1.x                                                                                                                                         | 2.0                                                                                                                                             |
-| ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| a class without its decorator in `controllers`, `middlewares` or `interceptors` was ignored                                                 | a `TypeError` that names every such class of the list: leave out the services and the base classes                                              |
-| a discriminator without classes chose none of them, and two properties with one name under a naming policy answered each request with a 500 | a startup error that names the class and the property, for the parameters, and with `responseValidation` for the classes of `@ResponseSchema()` |
-| `@Interceptor({ priority: NaN })` left the interceptors in no certain order                                                                 | a `TypeError` for a priority that is no finite number                                                                                           |
-| a global middleware whose `use` is a field that holds a function was ignored, and with `@UseBefore()` answered each request with a 500      | a `TypeError` that names the class: write `use()` as a method, and `error()` and `intercept()` too                                              |
+#### The order of a request
 
-### Drivers and metadata of your own
+- The middlewares of `@UseBefore()` run after the body parser, the authorization and the uploads. Move one that sets
+  `request.user` for a checker to a global middleware, or into the checker.
+- Only `true`, or a promise of `true`, from the `authorizationChecker` allows a request. Before, any truthy value did,
+  such as the user that it found.
+- An omitted or empty list of `controllers`, `middlewares` or `interceptors` registers nothing. It registered every
+  decorated class.
+- The routes are in the order of the `controllers` list, no longer in that of the imports.
+- After an action answered, the request ends. What your application registers after the routes, such as a 404 handler,
+  sees only the requests that no action answered, and no longer needs to check `headersSent`.
+- From 0.11 and from 1.x: all the interceptors of an action run in one order, by priority. For equal ones the global
+  come first, in the order of the list. A global interceptor with a negative priority runs after the others, and
+  `@UseInterceptor()` keeps the priority of the class.
+- Inherited actions have the parameters, middlewares, interceptors and responses that the base class declares. Before,
+  they lost them: an `@Authorized()` or a `@UseBefore()` of a base class now applies.
+- On Express, the error middlewares of your application run before the default handler, and can answer. The default
+  handler no longer calls `next`, nor closes the connection.
+- An `HttpError` that a middleware passes to `next` on Express, or throws on Koa, is answered with its status.
+- From 0.11 and from 1.x: on Express the `after` middlewares run after binary data and streams too.
+- The container receives the action for the middlewares too, and is asked on each request.
 
-| 1.x                                                                                                     | 2.0                                                                                                                                 |
-| ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `checkResponse(result, action)`                                                                         | `checkResponse(result, action, options)`, with the `Action` of the request last                                                     |
-| `getParamFromRequest()` could return `{}` for a missing body                                            | it returns `undefined`: `{}` counts as sent                                                                                         |
-| `handleSuccess()` sent an async iterable as JSON                                                        | `openValues()` opens it as a stream of bytes, and gives `undefined` for any other result; `jsonText()` gives the JSON of each value |
-| no parameter had the type `raw-body`                                                                    | those of `@RawBody()` have it: give the bytes, or refuse it in `findParamProblem()`                                                 |
-| `Symbol.for('@kken94/routing-controllers.metadata-args-storage.v1')` was the key of the shared metadata | the key ends in `.v2`: read the metadata with `getMetadataArgsStorage()`, which needs no key                                        |
+#### What goes out
 
-## From 0.11
+From 0.11 and from 1.x:
 
-The steps that bring an application from routing-controllers 0.11 to `@kken94/routing-controllers` 2.0, then the
-changes, area by area.
+- An action that returns an async iterable sends its values, where it sent `{}`. An object with data of its own that is
+  an async iterable too, such as a page of an API client, may then fetch every page: return `page.data`.
+- An `ObjectId`, a decimal or a date of a library goes out as its `toJSON()` writes it, and a `bigint` as the text of
+  its digits, where both were a 500 or internal fields.
+- `@Header('Content-Type', ...)` means the same as `@ContentType()`, and decides whether a string is sent as JSON.
+- An action of a `@JsonController()` with `@ContentType('text/csv')` answers its errors as problem details, and reads
+  JSON bodies only.
+- Under NDJSON and JSON Lines a string goes out as it is, and an action of a `@Controller()` answers its errors in text.
+  Under `text/event-stream` a list or an object is a 500: return an async iterable.
+- On Express, a `HEAD` request for a stream, and a stream with a 204, are answered at once.
 
-1. Uninstall the old packages first, then the framework with its modules and their types:
+From 0.11:
+
+- Bytes and streams without a `@ContentType()` are `application/octet-stream` on Express too.
+- `createExpressServer` no longer sends `X-Powered-By`.
+- `@Redirect('/users/:id')` encodes the values, and is a 500 when one is missing. It has the 3xx status of
+  `@HttpCode()`, else a 302.
+- `null` is a 204, or the status of `@OnNull()`, whatever `@HttpCode()` says. On Express, a `@Render()` action that
+  returns `null` sends its page.
+- On Express, a result with a `pipe()` method that is no stream goes out as JSON.
+- A stream that fails before its first byte is a 500, where it stopped the process. After it, the response is cut, and
+  the new option `onLateError` receives the error.
+- An action that wrote its answer through `@Res()` is left alone, where returning `undefined` stopped the process.
+
+#### Koa
+
+- The global middlewares run only for the paths under the `routePrefix`, as on Express. Move what the other paths need
+  to the application, with `app.use()` before `useKoaServer()`.
+- The body is parsed only for the actions that read it: a route of your own needs a body parser.
+- A string that a JSON action returns is JSON, with its quotes, also in the `context.body` that an `after` middleware
+  reads. `null` is the JSON `null` when its status has a body, and `undefined` an empty body.
+- `createKoaServer` answers the requests that no route matches in the format of the other errors: a 404, 405 or 501.
+- The errors of all the middlewares go through the error handling of the library, no longer to that of Koa.
+- A strict router answers `@Get('/')` in `@Controller('/users')` at `/users/`, no longer at `/users`.
+- The text types of `@ContentType()` have their charset, and a parameter of the route that is not valid percent-encoding
+  is a 400.
+
+#### Express
+
+- The requests that no action answers get the 404 of Express, in HTML: register
+  [`notFoundHandler()`](docs/errors.md#errors-that-no-action-answers) after the routes for problem details.
+- With `createExpressServer`, the errors that the router of Express raises, such as a malformed percent-encoding, are
+  answered as the others, no longer in HTML.
+
+#### Slashes and prefixes
+
+- `@Controller('users')` gets its leading slash: under the prefix `/api` it answers `/api/users`, no longer `/apiusers`.
+- `@Get('/list')` in `@Controller('/users/')` answers `/users/list`, no longer `/users//list`. `@Get()` there is still
+  `/users/`.
+- No regular expression route answers a path glued to the prefix: under `/api`, `@Get(/(?:users|posts)/)` answers
+  nothing, and `@Get(/\/(?:users|posts)/)` answers `/api/users`.
+- `routePrefix` is put in order: `api/v1` and `/api/v1/` mean `/api/v1`.
+
+### What the compiler finds
+
+#### Imports
+
+| In 0.11                                                                      | In 2.0                                      |
+| ---------------------------------------------------------------------------- | ------------------------------------------- |
+| `createExpressServer`, `useExpressServer`, `ExpressDriver`, their interfaces | from `@kken94/routing-controllers/express`  |
+| `createKoaServer`, `useKoaServer`, `KoaDriver`, `KoaMiddlewareInterface`     | from `@kken94/routing-controllers/koa`      |
+| everything of routing-controllers-openapi                                    | from `@kken94/routing-controllers/openapi`  |
+| the rest                                                                     | from `@kken94/routing-controllers`          |
+| deep imports, such as the classes of `error/`                                | from the root: the build folders are closed |
+
+#### Names and types
+
+- `action.request`, `action.response` and `action.context` are `unknown`: cast them, as `(action.request as Request)`,
+  in checkers, interceptors, containers and custom decorators.
+- `classToPlainTransformOptions` is `instanceToPlainOptions`, `plainToClassTransformOptions` is
+  `plainToInstanceOptions`, and an `errorFormatter` takes the place of `errorOverridingMap`. JavaScript code gets a
+  `TypeError` when the server starts.
+- `controllers`, `middlewares` and `interceptors` take classes only, no strings.
+- `cors: true` and `cors: { ... }` are `cors: cors({ ... })`, with the module `cors` or `@koa/cors` that you import. The
+  option `multer` takes the module in the same way.
+- `IocAdapter` is `IocContainer`. Its `get(cls, action?)` may return `undefined`, and the library then makes the
+  instance: the option `fallback` is gone. Cast the class to the constructor that you call. `getFromContainer` is gone.
+- `RoleChecker` and `@Authorized(CheckerClass)` are gone: roles are strings, for the `authorizationChecker`.
+- `InvalidParamError` is `ParamNormalizationError`.
+- The errors take other arguments: `AuthorizationRequiredError(message?, options?)` and
+  `AccessDeniedError(message?, options?)`, `ParamRequiredError(param, options?)`,
+  `ParamNormalizationError(name, type, options?)` and `ParameterParseJsonError(name, options?)`.
+- `options` of `@Body()` and of the uploads is an `object`, no longer `any`, and the functions of
+  `createParamDecorator()` return `unknown`.
+- The server factories return `Application` and `Koa`, no longer `any`.
+- The decorators have the types `ClassDecorator`, `MethodDecorator` and the like, no longer `Function`.
+- `createExecutor()` has no type parameter.
+- `Object.setPrototypeOf` in your error classes can go. `name` is no own field of an error any more, so
+  `JSON.stringify(error)` leaves it out.
+
+### Errors when the server starts
+
+The server stops, and names what is wrong and the fix, for:
+
+- a parameter whose type is unknown: reflect-metadata is missing or late, the class came with `import type`, or the type
+  is an interface or a union: see [the type option](docs/parameters.md#the-type-option);
+- a class without rules, which 0.11 let through: `forbidUnknownValues` is on, the default of class-validator. Give the
+  class its rules, or `validate: false` to the parameter;
+- a glob string, or a class without the decorator of its list. A function
+  [loads the classes of a folder](docs/recipes.md#how-do-i-load-all-the-controllers-of-a-folder);
+- `@Authorized()` without an `authorizationChecker`, `@CurrentUser()` without a `currentUserChecker`, uploads without
+  `multer`, and `@State()` on Express;
+- `@Param()` with a class, `classTransformer: false` with a validated class, `whitelist` alone with
+  `transformRequest: false`, and `forbidNonWhitelisted` for a class of headers, cookies or the session;
+- a decorator in the wrong place, a status outside 100 to 999, and a decorator compiled without
+  `experimentalDecorators`.
+
+#### Routes
+
+Routes follow path-to-regexp 8, as those of Express 5. The
+[guide of Express](https://expressjs.com/en/guide/migrating-5.html) lists its other changes.
+
+| In 0.11                                    | In 2.0                                                                 |
+| ------------------------------------------ | ---------------------------------------------------------------------- |
+| `/users/:id?`                              | `/users{/:id}`, with `@Param('id', { required: false })`               |
+| `/files/*`                                 | `/files/*path`                                                         |
+| `/:id(\\d+)`                               | a regular expression, `/^\/(?<id>\d+)$/`                               |
+| `@Get('list')`                             | `@Get('/list')`: it answered `/userslist`, and now stops the server    |
+| `@Controller('api/users')`                 | `@Controller('/api/users')`                                            |
+| `@Get(/^users$/)`                          | `@Get(/^\/users$/)`                                                    |
+| `@Get(/…/)` in `@Controller('/users/:id')` | the parameter in the expression: `/^\/(?<id>\d+)\/posts$/` in `/users` |
+
+### OpenAPI
+
+For those who use routing-controllers-openapi 5. `routingControllersToSpec()` takes the options of the server:
+
+```typescript
+import { routingControllersToSpec } from '@kken94/routing-controllers/openapi';
+
+// Before: routingControllersToSpec(getMetadataArgsStorage(), serverOptions, { info, components: { schemas } })
+const document = routingControllersToSpec(serverOptions, {
+  document: { info: { title: 'Shop', version: '1.0.0' } },
+});
+```
+
+- The schemas come from the classes that the routes use: `validationMetadatasToSchemas()` is not needed. More classes go
+  in `schemas.classes`.
+- The document is OpenAPI 3.1. For 3.0, and for Amazon API Gateway,
+  [convert it](docs/openapi.md#converting-to-openapi-30).
+- It describes the problem details of the errors, cookies, `@Params()` and inherited actions, and leaves out `@All()`
+  and regular expression routes, which `onSkip` receives.
+- `@OpenAPI({ ... })` merges key by key, and a list replaces a list, but for `parameters`, merged by `in` and `name`. It
+  applies after `@ResponseSchema()`. A function receives `(operation, route)`, whose `route.action` is the action.
+- `@ResponseSchema(String)` is `{ type: 'string' }`, and an empty name is a `TypeError`. The default description is the
+  reason phrase of the status, such as `OK`.
+- Security comes from the new option `authorized`.
+- The module does not import reflect-metadata: load it before the module that makes the document, as for the server.
+- An action route without its slash, and a parameter without a type, throw the errors that stop the server.
+- `OpenAPIParam` is `OperationPatch`, `IRoute` is `OpenApiRoute`, the types of openapi3-ts are `OpenApiDocument`,
+  `OperationObject` and the like, and `JsonSchema` comes from `@kken94/class-validator/json-schema`. `getSpec`,
+  `parseRoutes` and the other parts are gone: the options `operation` and `operationId` take their place.
+- Paths have the slashes of the routes: `/users/list` where they had `/users//list`. A path parameter has no `pattern`.
+- Uploaded files also have `contentMediaType`.
+
+### Drivers of your own
+
+- `new ExpressDriver(app?, { cors, multer, bodyParser })` and `new KoaDriver(koa?, router?, { ... })` take the modules:
+  nothing is loaded by name. `createExecutor()` throws for one of these options that the driver did not get.
+- `ActionMetadata.appendBaseRoute(prefix, route)` is `action.fullRouteWithPrefix(prefix)`. `appendParams` and
+  `methodOverride` are gone, and so is `MiddlewareMetadata.instance`.
+- `processJsonError`, `processTextError` and `merge` of `BaseDriver` are gone: `errorResponse()` builds an answer. Its
+  fields have the names of the options: `instanceToPlainOptions`, `plainToInstanceOptions` and `errorFormatter`.
+- `app` is `unknown`, optional metadata fields have optional types, and a decorator that reads a whole object has no
+  `name`.
+- `getMetadataArgsStorage()` gives read-only arrays: `reset()` empties them.
+- `filter*ForClasses()` take `readonly AnyClass[]`, `ActionMetadata.bodyExtraOptions` is an `object`, and
+  `ErrorHandlerMetadataArgs` and the response handler type `error-code` are gone.
+- The function of a custom decorator in the metadata receives `(action, value?)`.
+- [The changes from 1.x](#drivers-and-metadata) apply too.
+
+## From 1.x
+
+1. Still on 1.x, run
+   [the script of class-validator](https://github.com/kKen94/class-validator/blob/main/MIGRATION.md#conditions-of-subclasses)
+   in your entry file, after the import of your controllers. It prints the optional properties that a subclass will make
+   required.
+2. Install the three packages with one command. Each asks for the others at 2.0, and npm stops with `ERESOLVE`
+   otherwise:
 
    ```bash
-   npm uninstall routing-controllers routing-controllers-openapi class-transformer class-validator class-validator-jsonschema
-
-   # Express
-   npm uninstall express multer @types/express @types/multer
-
-   # Koa
-   npm uninstall koa @koa/router koa-bodyparser @koa/multer multer @types/koa @types/koa__multer
+   npm install @kken94/routing-controllers@2 @kken94/class-transformer@2 @kken94/class-validator@2
    ```
 
-   npm stops with `ERESOLVE` when it finds Express 4 or Koa 2 next to the new packages, and it installs the original
-   packages again for routing-controllers-openapi and class-validator-jsonschema, whose place
-   `@kken94/routing-controllers/openapi` and `@kken94/class-validator/json-schema` take. With `legacy-peer-deps`, an
-   install over the old packages can leave @koa/router, in a workspace, where `@kken94/routing-controllers` does not
-   find it.
+   `npm ls @kken94/routing-controllers @kken94/class-transformer @kken94/class-validator` must show no 1.x: the server
+   refuses a class that 1.x decorated, by its name.
 
-2. Install the new packages, then the framework and the modules of the features you use, which npm no longer installs
-   for you, with the commands of [Installation](README.md#installation): Express 5, or Koa 3 with @koa/router 15 or 16
-   and @koa/bodyparser 6; multer or @koa/multer; cors or @koa/cors; express-session or koa-session. Their types too:
-   @types/express 5 or @types/koa 3.
-3. Change the imports to the `@kken94/` packages, those of your request and response classes included, and import the
-   server factories from `@kken94/routing-controllers/express` or `@kken94/routing-controllers/koa`. The other two
-   packages have steps of their own: follow those
-   [of class-transformer](https://github.com/kKen94/class-transformer/blob/main/MIGRATION.md#from-05) and
-   [of class-validator](https://github.com/kKen94/class-validator/blob/main/MIGRATION.md#from-015) too.
-4. Move your routes to the syntax of Express 5: a pattern such as `/:id(\\d+)` becomes a regular expression route, `*` a
-   named wildcard such as `/*path`, and `:id?` an optional part, `{/:id}`. The
-   [Express 5 migration guide](https://expressjs.com/en/guide/migrating-5.html) lists the other changes of Express. If
-   you read nested query objects, set `app.set('query parser', 'extended')` and use `useExpressServer`.
-5. Make `import 'reflect-metadata'` the first import of your entry file, or start Node.js with
-   `--import reflect-metadata`.
-6. List your controllers, middlewares and interceptors as classes, the controllers in the order their routes should
-   match. Glob strings stop the server, and so does a class without the decorator of its list, such as a service. An
-   omitted list registers nothing.
-7. Replace the removed options and APIs, with the tables below. Pass `cors: cors()` and `multer` to use them.
-8. Start the server once. The startup errors name each parameter, decorator and option to fix, such as a parameter whose
-   type is unknown or a validated class without rules.
-9. If a `@UseBefore()` middleware sets `request.user` for the `authorizationChecker` or the `currentUserChecker`, move
-   it to a global middleware or into the checker: the middlewares of an action now run after the authorization. Make the
-   `authorizationChecker` return `true`, or a promise of `true`, to allow a request: any other value now denies it, the
-   user that it found included.
-10. On Koa, check your global middlewares and your own routes. With a `routePrefix`, the global middlewares now run only
-    for the paths under it, as on Express: move what the other paths need, such as the error handling of a health check,
-    to the application, with `app.use()` before `useKoaServer()`. The body is parsed only for the actions that read it:
-    a route of your own needs a body parser of its own. A string that a JSON action returns is JSON in the
-    `context.body` that an `after` middleware reads, with its quotes.
-11. Review the error responses your clients read. Bodies are problem details of RFC 9457, as `application/problem+json`:
-    clients read the message in `detail`, which is left out when it only repeats the `title`, where 0.11 sent it in
-    `message`. Errors other than `HttpError`s are a generic 500, except the client errors, with their 4xx status; an
-    `HttpError` with a code outside 400 to 599 is a 500 too; messages no longer quote the request, and only
-    `development: true` adds the stack. Give your error classes a `toJSON()` that adds the fields your clients need to
-    `this.toProblemDetails()`, or shape every response with `errorFormatter`, which must change `body.status` when it
-    changes the status. Your error classes no longer need `Object.setPrototypeOf`. On Express, register
-    `notFoundHandler()` after your routes for a 404 in the same format; `createKoaServer` answers unmatched requests in
-    it already.
-12. If your clients read the `errors` of a validation error, compare the two lists of
-    [Errors that clients read](#errors-that-clients-read): 0.11 gave the first one, with a `target` in each error, and
-    now the names and the values are those that the client sent, and each wrong item of a list has an error of its own.
-    A required body that was not sent is now a `ParamRequiredError`, which has none: `@Body({ required: false })` gives
-    the errors of each field, as before. If they read `target`, pass
-    `validation: { validationError: { target: true } }`. The errors of the headers, the cookies, the session and the
-    state no longer carry the values, nor the targets, whatever the server's options: the `validate` option of a
-    parameter gives them back. `@State()` is validated only when its options ask for it, such as
-    `@State('user', { validate: true })`.
-13. Where your own code calls `plainToInstance()` or `validate()` on what a client sent, such as the message of a
-    WebSocket, catch the errors that they now throw for a value nested past 64 levels, `MaxDepthExceededError` and
-    `ValidationDepthExceededError`: in an action they would be a 500, and elsewhere nothing would answer them. The
-    parameters of an action get a 400 without any code of yours.
-14. Check the upload limits, 10 MiB per file and ten files per `@UploadedFiles()` by default, and raise them where your
-    actions need more.
-15. If clients send forms, or other bodies that are not JSON, to the actions of a `@JsonController()`, opt in to the
-    forms: `@Body({ options: { enableTypes: ['json', 'form'] } })` on Koa, `@UseBefore(express.urlencoded())` on
-    Express. Any other media type gets a 415.
-16. Check the slashes of your routes:
-    - Give the base routes of your controllers their leading slash. One without any slash, or with none but those at its
-      end, such as `@Controller('users')`, now gets it: under `routePrefix: '/api'`, its routes answer `/api/users`, no
-      longer `/apiusers`. A route that still does not start with `/`, such as any route of `@Controller('api/users')`, a
-      string or a regular expression, stops the server at startup.
-    - Give the routes of your actions theirs too: `@Get('list')` in `@JsonController('/users')` answered `/userslist`,
-      and now stops the server at startup; `@Get('{/:id}')` keeps its slash. No regular expression route answers a path
-      glued to the prefix any more: under `/api`, `@Get(/users/)` in `@Controller()` answered `/apiusers`, and now stops
-      the server at startup, and `@Get(/(?:users|posts)/)`, whose start does not tell, answers nothing.
-      `@Get(/\/users/)` answers `/api/users`.
-    - Move the parameters of a base route in front of a regular expression into the expression: any such route of
-      `@Controller('/users/:id')`, which matched `:id` as text, now stops the server at startup. In
-      `@Controller('/users')`, `@Get(/^\/(?<id>\d+)\/posts$/)` answers `/users/7/posts`, with the parameter `id`.
-    - A base route now loses its trailing slashes in front of a route that starts with a slash, as `routePrefix` does:
-      in `@Controller('/users/')`, `@Get('/list')` answers `/users/list`, where it answered only `/users//list`, and
-      `@Get(/\/(\d+)/)` answers `/users/42`, where it answered only `/users//42`. `@Get('list')` there answered
-      `/users/list`, and now stops the server at startup with the fix, `@Get('/list')`. In front of the empty route, and
-      of a regular expression that does not start with a slash, the base route keeps one trailing slash: `@Get()` there
-      is still `/users/`, and `@Get(/(\d+)/)` still answers `/users/42`.
-    - On Koa, if you give a strict router to `KoaDriver`, a route that ends with a slash now answers only with it, as on
-      Express: `@Get('/')` in `@Controller('/users')` answers `/users/`, no longer `/users`.
-17. Check the body limits of your driver: Express takes JSON and text bodies up to 100kb, Koa JSON bodies up to 1mb and
-    forms up to 56kb, and a larger body gets a 413. Set them with the `bodyParser` option for every action, or with the
-    `options` of `@Body()` and `@BodyParam()` for one action.
-18. In place of routing-controllers-openapi, import from `@kken94/routing-controllers/openapi`, and call
-    `routingControllersToSpec(options, { document })` with the options of your server. The document is OpenAPI 3.1, and
-    describes the problem details of the error responses. Where only 3.0 is read, convert it as in
-    [Converting to OpenAPI 3.0](README.md#converting-to-openapi-30), then, for the REST APIs of Amazon API Gateway, as
-    in [Importing into Amazon API Gateway](README.md#importing-into-amazon-api-gateway).
-19. Fix what no longer compiles with the [types table](#types-and-extension-points). The objects of an `Action` are
-    `unknown`: cast them to the types of your framework, as `(action.request as Request)`, in your checkers,
-    interceptors, containers and custom parameter decorators.
-20. Read [What a request may hold](#what-a-request-may-hold) and [What goes out](#what-goes-out) too: what their left
-    column says of 1.x holds for 0.11, but for the required bodies, which have a row of their own below.
-21. Check what your clients send to `number` and `Date` parameters: a number must be a finite decimal number, and a date
-    a date-time of RFC 3339 with an offset, such as `2026-12-16T10:00:00Z`. Declare a parameter that takes a date alone,
-    such as `2026-12-16`, as a `string`, and read the date yourself.
+3. Follow the guides from 1.x
+   [of class-transformer](https://github.com/kKen94/class-transformer/blob/main/MIGRATION.md#from-1x), then
+   [of class-validator](https://github.com/kKen94/class-validator/blob/main/MIGRATION.md#from-1x).
+4. Run [the script that finds the places](#find-the-places). Compare them with
+   [the errors of a validation](#the-errors-of-a-validation), [what a request may hold](#what-a-request-may-hold),
+   [the order of a request](#the-order-of-a-request) and [what goes out](#what-goes-out), where "from 1.x" is written.
+5. Compile, start the server, and run your tests.
 
-The changes, area by area:
+### Response validation and the OpenAPI document
 
-### Packages, entries and requirements
+- `responseValidation` reads the names that go out, and does not check what stays out. A right result with a renamed or
+  excluded property was a 500.
+- `responseValidation` no longer gives a missing property the default of its class: it is an error when the property is
+  required, and none when it is optional.
+- The OpenAPI document follows the groups, the versions and the naming policy of the server. It had the properties and
+  the rules of every group.
+- A property with an initializer, such as `quantity = 1`, is optional in a request, with its `default`. A class that
+  serves a request and a response has two schemas, `Item` and `ItemOutput`: a client generated from the document has a
+  type for each.
 
-| 0.11                                                                                                                                      | 2.0                                                                                                                                                                                                             |
-| ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `routing-controllers`                                                                                                                     | `@kken94/routing-controllers`                                                                                                                                                                                   |
-| `class-transformer`, `class-validator`                                                                                                    | peers `@kken94/class-transformer` ^2.0.0 and `@kken94/class-validator` ^2.0.0; classes import their decorators from them                                                                                        |
-| reflect-metadata as a dependency                                                                                                          | optional peer ^0.2.2, imported by the application before its controllers; a missing or late one is a startup error                                                                                              |
-| cookie, glob and template-url as dependencies                                                                                             | removed; path-to-regexp, which only `/openapi` loads, is the only dependency                                                                                                                                    |
-| express and koa installed for everyone (optionalDependencies)                                                                             | optional peers: express 5, or koa 3, @koa/router 15 or 16 and @koa/bodyparser 6, plus multer or @koa/multer, cors or @koa/cors, and express-session when used; @types/express 5 or @types/koa 3 for their types |
-| Express 4                                                                                                                                 | Express 5 only, with the route syntax of path-to-regexp 8: no `:id(\\d+)` (use a regular expression route), named wildcards (`/*path`), braces for optional parts (`{/:id}`)                                    |
-| Express 4's extended query parser (nested objects)                                                                                        | Express 5's simple parser; `app.set('query parser', 'extended')` with `useExpressServer` gives nested objects                                                                                                   |
-| koa-bodyparser                                                                                                                            | @koa/bodyparser 6                                                                                                                                                                                               |
-| deep imports into the build folders                                                                                                       | blocked by the `exports` map: import from the root, `/express`, `/koa` or `/openapi`                                                                                                                            |
-| CommonJS only                                                                                                                             | ESM and CommonJS builds; Node.js 22.12 or later, TypeScript 5.6 or later                                                                                                                                        |
-| `createExpressServer`, `useExpressServer`, `ExpressDriver`, `ExpressMiddlewareInterface`, `ExpressErrorMiddlewareInterface` from the root | from `@kken94/routing-controllers/express`                                                                                                                                                                      |
-| `createKoaServer`, `useKoaServer`, `KoaDriver`, `KoaMiddlewareInterface` from the root                                                    | from `@kken94/routing-controllers/koa`                                                                                                                                                                          |
-| routing-controllers-openapi                                                                                                               | `@kken94/routing-controllers/openapi`: see the last table                                                                                                                                                       |
+### What stops the server from 1.x
 
-### Exports
+- A class without its decorator in `controllers`, `middlewares` or `interceptors`, which was ignored: leave out the
+  services and the base classes.
+- A middleware whose `use`, or an interceptor whose `intercept`, is missing or a field that holds a function. A global
+  middleware with such a field never ran: write a method.
+- A value that is no class and no function in `@UseBefore()`, `@UseAfter()` and `@UseInterceptor()`.
+- A priority of `@Interceptor()` that is no finite number, such as `NaN`.
+- A discriminator without classes, and two properties to which the naming policy gives one name.
 
-| 0.11                                               | 2.0                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `IocAdapter`                                       | `IocContainer`; `get(cls, action?)` may return `undefined` or `null`, and the library then creates the instance                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `getFromContainer`                                 | removed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `RoleChecker`, `@Authorized(RoleCheckerClass)`     | `authorizationChecker(action, roles)` with role strings; `@Authorized(role)` or `@Authorized([roles])`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `InvalidParamError` (deep import)                  | `ParamNormalizationError`, exported from the root                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| the classes of `error/`, reachable by deep imports | all exported from the root                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `ErrorHandlerMetadataArgs` (deep import)           | removed: it was unused                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| the response handler type `'error-code'`           | removed: nothing produced it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| (none)                                             | `ErrorFormatter`, `ErrorResponse`, `HttpErrorOptions`, `LateErrorHandler`, `ProblemDetails`, `ParamConfigurationError`, `ParamValidationError`, `ParamSchemaError`, `ParamDepthExceededError`, `PayloadTooLargeError`, `UnsupportedMediaTypeError`, `ResponseValidationError`, `SchemaIssue`, `StandardSchemaV1`, `StandardJSONSchemaV1`, `AnyClass`, `ClassOrMethodDecorator`, `ParamDecorator`, `ParamProblem`, `ParamConversion`, `ParamType`, `ActionType`, `ResponseHandlerType`, `BodyParamOptions`, `ControllerOptions`, `HandlerOptions` and the `*MetadataArgs` interfaces; on `/express` `createExpressRouter`, `notFoundHandler`, `NotFoundHandlerOptions`, `ExpressServerOptions`, `ExpressBodyParserOptions`, `ExpressMulter`, `ExpressUploadField`; on `/koa` `KoaServerOptions`, `KoaBodyParserOptions`, `KoaMulter`, `KoaUploadField` |
+### Drivers and metadata
 
-### Options
-
-| 0.11                                                               | 2.0                                                                                                                                            |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `classToPlainTransformOptions`                                     | `instanceToPlainOptions`; the old name stops the server with a `TypeError`                                                                     |
-| `plainToClassTransformOptions`                                     | `plainToInstanceOptions`; the old name stops the server with a `TypeError`                                                                     |
-| `errorOverridingMap`                                               | `errorFormatter: (error, action, response) => ({ status, body })`; the old name stops the server with a `TypeError`                            |
-| `cors: true` or `cors: corsOptions`                                | `cors: cors(corsOptions)` on Express, `cors: koaCors(options)` on Koa; anything else is a `TypeError` at startup                               |
-| multer loaded by name                                              | the `multer` option, with multer from 'multer' on Express and from '@koa/multer' on Koa; an action with uploads and no multer stops the server |
-| `controllers`, `middlewares` and `interceptors` as glob strings    | lists of classes only, each with the decorator of its list; a string, or another class, stops the server                                       |
-| omitted or empty lists register every decorated class              | they register nothing: only the listed classes count, in list order                                                                            |
-| `development` on whenever `NODE_ENV !== 'production'`              | off unless `development: true`                                                                                                                 |
-| `useContainer(container, { fallback })`                            | `fallback` removed: `undefined` or `null` from the container always falls back to the library's instance; `fallbackOnErrors` kept              |
-| `@Body({ options: any })`, `@UploadedFile(name, { options: any })` | `options?: object`                                                                                                                             |
-| body parser options only through `@Body({ options })`              | the `bodyParser` option for every action; `@Body({ options })` and `@BodyParam(name, { options })` for one action                              |
-
-### Error responses and error classes
-
-| 0.11                                                                                                                                                                                                                  | 2.0                                                                                                                                                                                                                                                                                |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| the JSON body of an error copied every own field of any error                                                                                                                                                         | an `HttpError` sends its problem details of RFC 9457, `{ type, title, status, detail, name }` as `application/problem+json`, or its class's `toJSON()`; anything else sends `500 {"type":"about:blank","title":"Internal Server Error","status":500,"name":"InternalServerError"}` |
-| thrown objects and strings sent as they were                                                                                                                                                                          | the generic 500                                                                                                                                                                                                                                                                    |
-| `toJSON()` honored on any thrown value                                                                                                                                                                                | honored on `HttpError` classes only                                                                                                                                                                                                                                                |
-| the stack in every body outside production                                                                                                                                                                            | only with `development: true`, which also shows the name and message of other errors, never their fields                                                                                                                                                                           |
-| text errors as text/html on Express, with the message, or the error object when empty                                                                                                                                 | text/plain with nosniff: the `HttpError`'s message, or its name when empty; `Internal Server Error` for anything else                                                                                                                                                              |
-| JSON errors kept a Content-Type a middleware set                                                                                                                                                                      | `application/problem+json` for problem details, `application/json` for another JSON body, with `X-Content-Type-Options: nosniff`                                                                                                                                                   |
-| error responses kept the success headers of the action                                                                                                                                                                | removed; `Cache-Control: no-store`                                                                                                                                                                                                                                                 |
-| messages ending `for request on GET /path?query`                                                                                                                                                                      | no request in messages: `Query parameter "limit" is required.`, `Authorization is required.`, `Access is denied.`                                                                                                                                                                  |
-| `ParamNormalizationError` and `ParameterParseJsonError` quoted the value                                                                                                                                              | no value: `Given parameter page is invalid: its value cannot be parsed into number.`; the error of `JSON.parse` is the `cause`                                                                                                                                                     |
-| the validation error named `BadRequestError`, `Invalid body, check 'errors' property for more info.`, the names of the classes, `target` in each error                                                                | `ParamValidationError`, still a 400 `BadRequestError`, with the message `Request body is invalid: email (isEmail), ...`, the names that the client sent, and no `target` unless `validationError.target` is `true`                                                                 |
-| a validator that throws answered 400 with `"errors": {}`                                                                                                                                                              | 500                                                                                                                                                                                                                                                                                |
-| `Object.setPrototypeOf` in every class: subclasses failed `instanceof` and lost their methods                                                                                                                         | plain ES2022 subclasses; a `setPrototypeOf` left in your classes is harmless                                                                                                                                                                                                       |
-| a second stack, whose first line was a bare `Error`                                                                                                                                                                   | the native stack, whose first line is `Name: message`                                                                                                                                                                                                                              |
-| `name` an own field of each error                                                                                                                                                                                     | on the prototype; `JSON.stringify(error)` no longer includes it                                                                                                                                                                                                                    |
-| `{"name":"NotFoundError"}` for an empty message                                                                                                                                                                       | `{"type":"about:blank","title":"Not Found","status":404,"name":"NotFoundError"}`, without a `detail`                                                                                                                                                                               |
-| `new AccessDeniedError(action)`, `new AuthorizationRequiredError(action)`                                                                                                                                             | `(message?, options?)`                                                                                                                                                                                                                                                             |
-| `new ParamRequiredError(action, param)`                                                                                                                                                                               | `(param, options?)`                                                                                                                                                                                                                                                                |
-| `new InvalidParamError(value, name, type)`                                                                                                                                                                            | `new ParamNormalizationError(name, type, options?)`                                                                                                                                                                                                                                |
-| `new ParameterParseJsonError(name, value)`                                                                                                                                                                            | `(name, options?)`                                                                                                                                                                                                                                                                 |
-| `new InternalServerError(message)`, with a required message                                                                                                                                                           | an optional message; every HTTP error takes `HttpErrorOptions` last: `cause` and `headers`                                                                                                                                                                                         |
-| `instanceof HttpError` failed across copies of the library                                                                                                                                                            | every error class works across the ESM and CommonJS builds                                                                                                                                                                                                                         |
-| `Promise.reject()` or `throw null` answered a `TypeError` about reading `httpCode`                                                                                                                                    | a 500 `InternalServerError`                                                                                                                                                                                                                                                        |
-| Express used any truthy `error.httpCode`, Koa only an `HttpError`'s                                                                                                                                                   | the code of an `HttpError` from 400 to 599, else a 500, or the 4xx `status` or `statusCode` of a client error: exposed, or raised by a middleware before the action, a checker or a parameter decorator; anything else is a 500                                                    |
-| Express: the errors its router raises, such as for a malformed percent-encoding, answered by Express's final handler as HTML, with the stack outside production                                                       | with `createExpressServer` or `createExpressRouter`, answered by the default error handler with their 4xx status, without quoting the request; with `useExpressServer`, passed on to the application                                                                               |
-| body parser errors as HTML or text on JSON actions                                                                                                                                                                    | 400, 413 or the parser's 4xx in the action's format, with fixed messages                                                                                                                                                                                                           |
-| upload limit errors answered 500                                                                                                                                                                                      | 413 `PayloadTooLargeError`; other upload faults 400                                                                                                                                                                                                                                |
-| uploads without limits                                                                                                                                                                                                | 10 MiB per file, 10 files per `@UploadedFiles()`, 100 fields, parts = files + fields, field names 5 levels deep with array indexes up to 100 (a 400 past them); `options.limits`, an object or a function of the request, changes them, `Infinity` lifts one                       |
-| validation errors carried the values of the headers, the cookies, the session and the state                                                                                                                           | left out; the `validate` option of the parameter gives them back with `validationError: { value: true }`                                                                                                                                                                           |
-| the Express default handler answered first, then called `next(error)`: Express's final handler closed the connection and logged the error, and the error middlewares of the application could not change the response | registered last: the error middlewares of the application run first and can answer; the default handler never calls `next` after answering, and the connection stays open                                                                                                          |
-| the errors without an action, such as those of global middlewares, answered as text                                                                                                                                   | the format of the server's actions: problem details when they are all JSON, text when none is, else as the `Accept` header prefers, with `Vary: Accept`                                                                                                                            |
-| Koa answered the requests that no route matched with its own 404, 405 and 501 in text                                                                                                                                 | `createKoaServer` answers them as the other errors of the server; `notFoundHandler()` does it on Express, registered after the routes                                                                                                                                              |
-| no headers from errors: a 405 without `Allow`, a 401 without `WWW-Authenticate`                                                                                                                                       | the `headers` option of the error classes, the `Allow`, `Retry-After` and `WWW-Authenticate` of exposed client errors, and the `authorizationChallenge` option                                                                                                                     |
-| an error after the response started, such as that of a stream after its first byte, was lost                                                                                                                          | `onLateError` receives it; Express closes a response cut short                                                                                                                                                                                                                     |
-
-### Validation, parameters and startup checks
-
-| 0.11                                                                                                                                                                 | 2.0                                                                                                                                             |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `forbidUnknownValues` forced to `false`                                                                                                                              | class-validator's default, `true`; a validated class without rules is a startup error                                                           |
-| arrays, `@Param()`, `transformRequest: false` and `classTransformer: false` skipped validation silently                                                              | arrays validated item by item; the configurations that cannot validate are startup errors                                                       |
-| a list sent where a class is expected, such as `[{}]`, reached the action                                                                                            | a 400 that says `the value must be an object, not an array`                                                                                     |
-| parameters with an unknown type (no reflect-metadata, `import type` and others) left unvalidated                                                                     | one startup `ParamConfigurationError` that lists every parameter and its fix                                                                    |
-| `required` ignored for custom and unnamed parameters                                                                                                                 | honored for every parameter                                                                                                                     |
-| a required body that was not sent had the validation errors of each field, as one sent as `{}`                                                                       | `ParamRequiredError`, without `errors`; `{}` still has the errors of each field                                                                 |
-| `defaults.paramOptions.required` written into the shared metadata, so one server's default changed another's                                                         | read by each server when it builds its metadata                                                                                                 |
-| request objects (`req.query` and others) changed by conversion                                                                                                       | never changed                                                                                                                                   |
-| a class-typed query parameter given several times answered 400                                                                                                       | each value parsed as JSON and validated                                                                                                         |
-| inherited actions lost their parameter, middleware, interceptor and response-handler metadata                                                                        | the nearest class wins for each kind of metadata; the decorators of a base class apply to its subclasses                                        |
-| standard decorators and misplaced decorators accepted silently                                                                                                       | a `TypeError` that names the setting or the place                                                                                               |
-| `@CurrentUser()` without `currentUserChecker` failed per request                                                                                                     | startup error                                                                                                                                   |
-| `@Authorized()` without `authorizationChecker` failed per request                                                                                                    | `AuthorizationCheckerNotDefinedError` at startup                                                                                                |
-| any truthy result of the `authorizationChecker` allowed the request                                                                                                  | only `true`, or a promise of `true`; anything else denies it                                                                                    |
-| `@State()` on Express                                                                                                                                                | startup error                                                                                                                                   |
-| `@State()` validated like client input, without options                                                                                                              | not validated unless its options ask for it, `@State(name, { validate: true })`; it takes `required`, `type`, `validate` and `transform`        |
-| validation with `whitelist` deleted the undeclared properties of an instance of the application, such as a cached user in the session                                | such an instance is validated as it is, never changed                                                                                           |
-| `@HttpCode()`, `@OnNull()`, `@OnUndefined()` with any number                                                                                                         | a `TypeError` when applied, outside the integers from 100 to 999                                                                                |
-| `@SessionParam()` without a session middleware: a `TypeError` reading a property of `undefined`                                                                      | a `TypeError` that names the fix (500)                                                                                                          |
-| a `string`, `number`, `boolean` or `Date` parameter received a list or an object                                                                                     | a 400 `ParamNormalizationError`; declare an array, or give `isArray: true`, to take a list                                                      |
-| `Number(value)` for a `number` parameter: a blank string was 0, `0x10` 16, `Infinity` a number                                                                       | a finite decimal number, or a 400 `ParamNormalizationError`                                                                                     |
-| `new Date(value)` for a `Date` parameter: a date alone was midnight UTC, other formats a time of the server's time zone                                              | a date-time of RFC 3339 with an offset, or a 400; declare a date alone as a `string`                                                            |
-| an empty string was `true` for every `boolean` parameter                                                                                                             | `true` in the query string only, where `?debug` is a flag; elsewhere, such as `debug=` in a form, a 400 `ParamNormalizationError`               |
-| a value nested deeply enough to overflow the stack: a 500                                                                                                            | a 400 `ParamDepthExceededError` past the `maxDepth` of class-transformer and class-validator, 64 levels by default                              |
-| the items of an untyped array, such as `?ids[0][$ne]=x`, reached the action as objects                                                                               | items from the route, the query, the headers and the cookies are strings, or a 400; a JSON body keeps its items, which `type` or a class checks |
-| a JSON value of another type, such as `123` for a string `@BodyParam()` or `1` for a boolean one, reached the action                                                 | a 400 `ParamNormalizationError`; a JSON value of the declared type, or a string that converts to it                                             |
-| named parameters read the prototype: `@BodyParam('constructor')` received a function                                                                                 | own properties only                                                                                                                             |
-| a class read from strings whose module was evaluated before reflect-metadata: its strings left unconverted                                                           | startup error, when the class has rules                                                                                                         |
-| `transformRequest: false` with `whitelist`: the action received the properties the whitelist strips                                                                  | startup error, unless `forbidNonWhitelisted` is set                                                                                             |
-| a `@HeaderParams()`, `@CookieParams()` or validated `@Session()` class with `forbidNonWhitelisted` refused every request                                             | startup error, unless the parameter sets `forbidNonWhitelisted: false`                                                                          |
-| the route of an action without its leading slash, such as `@Get('list')` in `@JsonController('/users')`, was glued to the base route: `/userslist`                   | a startup `TypeError` that names the controller, the action and the fix                                                                         |
-| `@Get('list')` after a base route that ended with a slash, such as `@Controller('/users/')`, answered `/users/list`                                                  | a startup `TypeError` that names the controller, the action and the fix: `@Get('/list')`, which answers `/users/list`                           |
-| a route that did not start with `/` once composed, such as any string or regular expression of `@Controller('api/users')`, never answered or was glued to the prefix | a startup `TypeError` that names the controller, the action and the fix                                                                         |
-| any regular expression route of `@Controller('/users/:id')`, whose parameter was text in front of the expression, answered no user                                   | a startup `TypeError` that names the controller, the action and the fix: the parameter in the expression, as a named group                      |
-| `@Get(/^users$/)` in `@Controller()`, a regular expression without its slash, never answered; under a prefix, `@Get(/users/)` was glued to it: `/apiusers`           | a startup `TypeError` with the fix, `/^\/users$/`; `/(?:users\|posts)/`, whose start does not tell, answers nothing under a prefix              |
-
-### Request pipeline and responses
-
-| 0.11                                                                                                                                                                                              | 2.0                                                                                                                                                                                               |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@UseBefore()` middlewares ran before the body parser and the authorization                                                                                                                       | route guard, body parser, authorization, uploads, `@UseBefore()`, action, `@UseAfter()`; a `request.user` set in a `@UseBefore()` middleware must move to a global middleware or into the checker |
-| controllers in decoration order                                                                                                                                                                   | list order                                                                                                                                                                                        |
-| global interceptors before all the others, those of equal priority in reverse order                                                                                                               | one order for all the interceptors of an action: by priority, then the global ones in list order, those of the controller and those of the action                                                 |
-| `routePrefix` used as given; Koa global middlewares ignored it                                                                                                                                    | normalized once (`api/v1` is `/api/v1`); both drivers honor it, in every letter case the router matches; route syntax characters rejected                                                         |
-| Koa: an error of a global middleware went to Koa's own handler: an `HttpError` was a 500, a `context.throw()` error kept its status                                                               | the error handling of routing-controllers, as on Express: an `HttpError` has its status, a client error its 4xx status, `context.throw()` ones included, any other error is the generic 500       |
-| Express: an `HttpError` that a global middleware passed to `next` went to Express's own handler, as a 500 with its stack                                                                          | the error handling of routing-controllers, with its status, as one it throws, and so does a client error; other errors passed to `next` go on as they are                                         |
-| Koa: the errors of a middleware function of an action went to Koa's own handler                                                                                                                   | the error handling of routing-controllers, in the format of the action, as those of a middleware class                                                                                            |
-| after an action answered, the request went on to the application's middlewares after the routes, which had to check `headersSent`                                                                 | the request ends after the global `after` middlewares; the application sees only the requests that no action answered                                                                             |
-| Express: a result with `pipe()` that was not a stream crashed the response                                                                                                                        | sent as JSON, as on Koa                                                                                                                                                                           |
-| a multipart body that cannot be read was a 500                                                                                                                                                    | a 400 `BadRequestError`                                                                                                                                                                           |
-| regular expression routes broke with flags, anchors or a prefix                                                                                                                                   | composed as `^prefix(?=\/\|$)base(?:source)\/?$`, with the `^` and the `$` of each alternative left out, which never answers a path glued to the prefix; Koa gives the captures as parameters     |
-| Koa parsed every request body                                                                                                                                                                     | only for the actions that read the body                                                                                                                                                           |
-| JSON actions: Koa parsed forms, Express gave the action no body                                                                                                                                   | JSON only; another media type is a 415 `UnsupportedMediaTypeError`; forms opt in through the options of `@Body()` on Koa, a middleware on Express                                                 |
-| `createExpressServer` sent `X-Powered-By: Express`                                                                                                                                                | off; `app.enable('x-powered-by')` turns it back on                                                                                                                                                |
-| `@Redirect()` templates through template-url                                                                                                                                                      | `:name` placeholders with encoded values; a missing or non-scalar value is a 500                                                                                                                  |
-| Express: a returned stream that failed crashed the process                                                                                                                                        | errors before the first byte are answered as errors of the action; after it the response is cut; the stream is destroyed when the client leaves                                                   |
-| Express: writing through `@Res()` and returning `undefined` crashed the process                                                                                                                   | an action that answered by itself is left alone (Express: the response returned or headers sent; Koa: the context or response returned, a body already set, headers sent, or `respond === false`) |
-| Koa: a string from a JSON action sent as text                                                                                                                                                     | a JSON string, as on Express                                                                                                                                                                      |
-| Koa: `@ContentType()` text types without a charset                                                                                                                                                | with the charset, as on Express                                                                                                                                                                   |
-| the container did not receive the action for middlewares                                                                                                                                          | it receives the action for every class it creates (controllers, interceptors, middlewares), on each request; `MiddlewareMetadata.instance` removed                                                |
-| Express: `@HttpCode(301)` with `@Redirect()` sent a 302; Koa gave a redirect the status of `@HttpCode()`, or of `@OnNull()`, `@OnUndefined()` and their defaults when the action returned nothing | the 3xx status of `@HttpCode()`, else a 302, on both drivers; the error classes of `@OnNull()` and `@OnUndefined()` are thrown for redirects too                                                  |
-| Express: a `null` result of a `@Render()` action was a 204 without the page                                                                                                                       | the page, with the status of `@HttpCode()`, else a 200                                                                                                                                            |
-| Koa: a `null` result took the status of `@HttpCode()`; a JSON action sent `null` as an empty body, and `undefined` as the reason phrase of the status, such as `Created`                          | `null` is a 204, or the status of `@OnNull()` or of the default; the JSON `null` when that status has a body; `undefined` an empty body, as on Express                                            |
-| Express: a `Buffer`, another typed array or a stream without `@ContentType()` had no `Content-Type`                                                                                               | `application/octet-stream`, as on Koa                                                                                                                                                             |
-| Koa: a route parameter that is not valid percent-encoding reached the action as written                                                                                                           | a 400 before any step of the action, as on Express                                                                                                                                                |
-| a base route without a slash, or with none but those at its end, such as `@Controller('users')`, was glued to the prefix, as `/apiusers`                                                          | given its leading slash, as `/api/users`                                                                                                                                                          |
-| a base route that ended with a slash, such as `@Controller('/users/')`, gave its actions an empty segment: `@Get('/list')` answered `/users//list`, and `@Get(/\/(\d+)/)` `/users//42`            | its trailing slashes dropped, as those of `routePrefix`, in front of a route that starts with a slash: `/users/list` and `/users/42`; one kept in front of any other: `@Get()` is still `/users/` |
-| `@Get()` in `@Controller()` had an empty route, which a strict router never answered                                                                                                              | the route `/`                                                                                                                                                                                     |
-| Koa: a strict router given to `KoaDriver` answered a route that ends with a slash, such as `@Get('/')` in `@Controller('/users')`, only without it: `/users`                                      | only with it, as on Express: `/users/`                                                                                                                                                            |
-| Koa: a compressed body that could not be decompressed was a 500                                                                                                                                   | a 400 `BadRequestError`, as on Express                                                                                                                                                            |
-| Express: a 4xx error that a `@UseBefore()` middleware class passed to `next` was a 500                                                                                                            | its 4xx status, as one that it throws                                                                                                                                                             |
-| the body parsers had the limits of each driver, set only through `@Body({ options })`                                                                                                             | the same limits, documented, and the `bodyParser` option for every action                                                                                                                         |
-
-### Types and extension points
-
-| 0.11                                                                                                                | 2.0                                                                                                                                                                                                    |
-| ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `createExpressServer(): any`, `createKoaServer(): any`                                                              | `Application`, `Koa`; `useExpressServer` and `useKoaServer` return the application they were given                                                                                                     |
-| `controllers?: Function[] \| string[]`                                                                              | `readonly AnyClass[]`                                                                                                                                                                                  |
-| decorator factories returning `Function`                                                                            | `ClassDecorator`, `MethodDecorator`, `ClassOrMethodDecorator`, `ParamDecorator`                                                                                                                        |
-| `Authorized(role: any)`, roles `any[]`                                                                              | `string \| readonly string[]`; `AuthorizationChecker` receives `string[]`                                                                                                                              |
-| `BodyOptions.type`, `ParamOptions.type`: `any`                                                                      | `AnyClass`                                                                                                                                                                                             |
-| middleware interfaces typed with `any`                                                                              | Express and Koa types                                                                                                                                                                                  |
-| `ActionMetadata.appendParams`, `methodOverride`                                                                     | removed                                                                                                                                                                                                |
-| `ActionMetadata.bodyExtraOptions: any`                                                                              | `object`: the options of `@Body()` and `@BodyParam()`, merged                                                                                                                                          |
-| `ActionMetadata.appendBaseRoute(this.routePrefix, action.fullRoute)` in a driver of your own                        | `action.fullRouteWithPrefix(this.routePrefix)`, which never answers a path glued to the prefix; `appendBaseRoute` is removed                                                                           |
-| `ParamMetadataArgs.transform` (deep import) typed `(value?, request?, response?)` but called with `(action, value)` | typed `(action, value?)`                                                                                                                                                                               |
-| `CustomParameterDecorator.value` returning `any`                                                                    | returns `unknown`                                                                                                                                                                                      |
-| `BaseDriver.app: any`                                                                                               | `unknown`; `ExpressDriver.app: Application \| Router`, `KoaDriver.app: Koa`                                                                                                                            |
-| `BaseDriver.processJsonError`, `processTextError`, `merge`                                                          | `errorResponse`, `errorBodyFormat`, `isJsonError`, `isNegotiatedError`, `errorResponseHeaders`, `errorHeaders`, `jsonErrorBody`, `textErrorBody`, `serverErrorResponse`, `reportLateError` (protected) |
-| `BaseDriver.classToPlainTransformOptions`, `plainToClassTransformOptions`, `cors`, `errorOverridingMap`             | `instanceToPlainOptions`, `plainToInstanceOptions`, the drivers' `cors`, `errorFormatter`                                                                                                              |
-| `new ExpressDriver(express?)`, `loadExpress`, `loadBodyParser`, `loadMulter`                                        | `new ExpressDriver(app?, { cors, multer, bodyParser })`; nothing is loaded by name                                                                                                                     |
-| `new KoaDriver(koa?, router?)`, `loadKoa`                                                                           | `new KoaDriver(koa?, router?, { cors, multer, bodyParser })`                                                                                                                                           |
-| `createExecutor(driver, { cors })`, which gave the option to the driver                                             | the `cors`, `multer` and `bodyParser` options in the constructor of the driver: `createExecutor` throws a `TypeError` for one that the driver did not get                                              |
-| `MetadataArgsStorage.filter*ForClasses(classes: Function[])`                                                        | `readonly AnyClass[]`                                                                                                                                                                                  |
-| optional metadata fields typed as always set                                                                        | typed as optional                                                                                                                                                                                      |
-| `ParamMetadata.name: string`                                                                                        | `string \| undefined`: the decorators that read a whole object give none                                                                                                                               |
-| `Action` with `request: any`, `response: any`, `context?: any`                                                      | `Action<Req = unknown, Res = unknown, Ctx = unknown>`; cast the objects, as `(action.request as Request)`                                                                                              |
-| `IocAdapter.get(cls)` with a class of any constructor arguments                                                     | `IocContainer.get(cls: ClassConstructor<T>)`, `new (...args: never[]) => T`; cast the class to the constructor you call                                                                                |
-| `createExecutor<T extends BaseDriver>(driver: T, options?)`                                                         | `createExecutor(driver, options?)`, without a type parameter                                                                                                                                           |
-| `MetadataArgsStorage` with arrays that code can replace                                                             | read-only arrays of the shared metadata; `reset()` empties them for every copy                                                                                                                         |
-
-### OpenAPI, for users of routing-controllers-openapi 5.0.1
-
-| 5.0.1                                                                                                                                                                                                                                                                                                                                                                  | 2.0                                                                                                                                               |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `import … from 'routing-controllers-openapi'`                                                                                                                                                                                                                                                                                                                          | `import … from '@kken94/routing-controllers/openapi'`                                                                                             |
-| `routingControllersToSpec(getMetadataArgsStorage(), options, additionalProperties)`                                                                                                                                                                                                                                                                                    | `routingControllersToSpec(options, { document: additionalProperties })`                                                                           |
-| `components: { schemas: validationMetadatasToSchemas({ refPointerPrefix: '#/components/schemas/' }) }`                                                                                                                                                                                                                                                                 | nothing: generated for the referenced classes; more classes go in `schemas.classes`, other options in `schemas`                                   |
-| output `openapi: '3.0.0'`, 3.0 schemas (`nullable`, `#/definitions`)                                                                                                                                                                                                                                                                                                   | `openapi: '3.1.1'`, JSON Schema 2020-12; `document.openapi` overrides the string; for 3.0, and for Amazon API Gateway, the scripts of the README  |
-| `@OpenAPI({...})` merged by lodash, arrays by position                                                                                                                                                                                                                                                                                                                 | objects by key; arrays replace; `parameters` by `in` and `name`; `schema` replaces                                                                |
-| `@OpenAPI((source, route: IRoute) => …)`                                                                                                                                                                                                                                                                                                                               | `@OpenAPI((operation, route: OpenApiRoute) => …)`; `route.action` is the `ActionMetadata`                                                         |
-| `OpenAPIParam`                                                                                                                                                                                                                                                                                                                                                         | `OperationPatch`                                                                                                                                  |
-| `@OpenAPI` and `@ResponseSchema` applied in written order                                                                                                                                                                                                                                                                                                              | `@ResponseSchema` first, then `@OpenAPI`                                                                                                          |
-| `@ResponseSchema(String)` gave `$ref String`; `{ type: Number }` gave `$ref Number`                                                                                                                                                                                                                                                                                    | inline `{ type: 'string' }`, `{ type: 'number' }`                                                                                                 |
-| `@ResponseSchema('')` or invalid options were ignored                                                                                                                                                                                                                                                                                                                  | a `TypeError` when the decorator is applied                                                                                                       |
-| `@ResponseSchema` without `description` gave `''`; the default response said `'Successful response'`                                                                                                                                                                                                                                                                   | the reason phrase of the status (`'OK'`, `'Created'`…); no content for 204 and 304                                                                |
-| no `security`                                                                                                                                                                                                                                                                                                                                                          | the `authorized` option                                                                                                                           |
-| no document-level `tags`                                                                                                                                                                                                                                                                                                                                               | the given tags, then those the operations use                                                                                                     |
-| `IRoute`, `parseRoutes`, `getSpec`, `getPaths`, `getOperation`, `getOperationId`, `getFullPath`, `getFullExpressPath`, `getHeaderParams`, `getPathParams`, `getQueryParams`, `getRequestBody`, `getContentType`, `getStatusCode`, `getResponses`, `getSummary`, `getTags`, `expressToOpenAPIPath`, `applyOpenAPIDecorator`, `getOpenAPIMetadata`, `setOpenAPIMetadata` | removed; `operation`, `operationId` and the exported types cover their uses                                                                       |
-| openapi3-ts types                                                                                                                                                                                                                                                                                                                                                      | `OpenApiDocument`, `OperationObject` and the others from `/openapi`; `JsonSchema` from `@kken94/class-validator/json-schema`                      |
-| the library imported reflect-metadata                                                                                                                                                                                                                                                                                                                                  | it does not: to read parameter types, load reflect-metadata and compile with `emitDecoratorMetadata`, as for routing-controllers                  |
-| path-to-regexp 6 syntax: `:id?`, `:id(\d+)`; `pattern` on path parameters                                                                                                                                                                                                                                                                                              | path-to-regexp 8 syntax: `{/:id}`, `*path`; no `pattern`; optional groups give one path each                                                      |
-| `@All`, `@Method('copy')` gave the keys `all` and `copy`; regular expression routes gave broken paths                                                                                                                                                                                                                                                                  | skipped and reported through `onSkip`                                                                                                             |
-| inherited actions crashed; `controllers` was ignored; a prefix without `/` gave paths without `/`                                                                                                                                                                                                                                                                      | documented as the server registers them                                                                                                           |
-| an action route without `/`, such as `@Get('list')` in `@JsonController('/users')`, gave the path `/userslist`; the routes of `@Controller('api/users')`, paths without `/`                                                                                                                                                                                            | the `TypeError` with which the servers stop at startup                                                                                            |
-| a base route that ends with `/` gave the paths of its actions an empty segment, as `/users//list`                                                                                                                                                                                                                                                                      | the routes that the servers register: `/users/list`, and `/users/` for `@Get()`                                                                   |
-| a missing `design:paramtypes` crashed; `@QueryParams()` of `Object` crashed                                                                                                                                                                                                                                                                                            | the `ParamConfigurationError` with which the servers stop at startup, unless the parameter has a `type` or a `schema`; `Object` describes nothing |
-| cookies, `@Params()`, `@CookieParams()` and several `@QueryParams()` undocumented                                                                                                                                                                                                                                                                                      | documented                                                                                                                                        |
-| no error responses                                                                                                                                                                                                                                                                                                                                                     | `4XX` and `5XX` of the default error handler: problem details (`ProblemDetails`, `ValidationError`) for JSON actions, text for the others         |
-| uploaded files `{ type: 'string', format: 'binary' }`                                                                                                                                                                                                                                                                                                                  | `contentMediaType: 'application/octet-stream'` too, and an Encoding Object for each file field                                                    |
+- `checkResponse(result, action, options)` takes the `Action` of the request last: a driver that calls or overrides it
+  passes it on.
+- `getParamFromRequest()` returns `undefined` for a missing body: `{}` counts as sent.
+- `openValues()` opens an async iterable as a stream of bytes, and gives `undefined` for any other result. `jsonText()`
+  gives the JSON of each of its values.
+- The parameters of `@RawBody()` have the type `raw-body`: give the bytes, or refuse it in `findParamProblem()`.
+- `InterceptorMetadata.priority` is always a number.
+- The key of the shared metadata ends in `.v2`: read it with `getMetadataArgsStorage()`, which needs no key.

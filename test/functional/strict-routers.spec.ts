@@ -7,7 +7,7 @@ import { listen } from '../utilities/listen';
 // A default router answers a string route with a trailing slash in the request and without it, whether the route is
 // written with one or not, and a strict router only as the route is written. Express and Koa answer the same requests,
 // on either kind of router. A strict router does not change a regular expression route: it accepts a trailing slash
-// when the prefix or a base route is in front of it, and follows its pattern alone otherwise. The tables of the README
+// when the prefix or a base route is in front of it, and follows its pattern alone otherwise. The tables of the guide
 // on base routes and on strict routers hold what the tests below expect.
 
 type RoutedServer = [name: string, kind: 'default' | 'strict', create: ServerFactory];

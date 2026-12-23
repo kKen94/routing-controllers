@@ -191,7 +191,7 @@ describe.each(drivers)('the names of the client on %s', (_driver, create) => {
         value: 3,
         constraints: { whitelistValidation: 'property foo_bar should not exist' },
       });
-      // The name of the class is dropped before the validation, as the README says.
+      // The name of the class is dropped before the validation, as the guide says.
       expect(await answerTo(Account, { first_name: 'Ada', eMail: 'a', firstName: 5 }, options)).toMatchObject({
         status: 200,
       });

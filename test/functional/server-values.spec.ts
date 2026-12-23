@@ -72,7 +72,7 @@ function cachedUser(id: unknown = 1): CachedUser {
   return Object.assign(new CachedUser(), { id, roles: ['admin'], passwordHash: 'the-hash' });
 }
 
-// The options of the README that refuse what the classes do not declare.
+// The options of the guide that refuse what the classes do not declare.
 const STRICT: RoutingControllersOptions = { validation: { whitelist: true, forbidNonWhitelisted: true } };
 
 describe('@State() on Koa', () => {

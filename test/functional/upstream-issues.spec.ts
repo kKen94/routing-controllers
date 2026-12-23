@@ -240,7 +240,7 @@ describe.each(cases)('upstream issues on %s', (driver, create) => {
     expect((await fetch(`${server.url}/issues/labels?label=Spam`)).status).toBe(400);
   });
 
-  // A property that TypeScript records as Object, as it does for `keyof T`, is parsed as JSON: the README says to
+  // A property that TypeScript records as Object, as it does for `keyof T`, is parsed as JSON: the guide says to
   // declare such a property with a concrete type.
   it('#748: parses a generic property of a query class as JSON, as any property recorded as Object', async () => {
     const plain = await fetch(`${server.url}/issues/sorted?sortBy=name`);
@@ -259,12 +259,12 @@ describe.each(cases)('upstream issues on %s', (driver, create) => {
   it('#133: gives a custom decorator the body of an action that reads it', async () => {
     const withBody = await fetch(`${server.url}/issues/body-name-with-body`, jsonRequest({ name: 'ada' }));
     expect(await withBody.json()).toEqual({ name: 'ada', body: { name: 'ada' } });
-    // The body parser runs only for the actions that read the body, as the README says.
+    // The body parser runs only for the actions that read the body, as the guide says.
     const withoutBody = await fetch(`${server.url}/issues/body-name`, jsonRequest({ name: 'ada' }));
     expect(await withoutBody.json()).toEqual({ name: null });
   });
 
-  // The interceptors run before the template is filled, so one that wraps the result hides its values: the README
+  // The interceptors run before the template is filled, so one that wraps the result hides its values: the guide
   // says so.
   it('#584: fills a redirect template from the result of the interceptors', async () => {
     const response = await fetch(`${server.url}/issues/redirect`, { redirect: 'manual' });

@@ -1,68 +1,18 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import * as classTransformer from '@kken94/class-transformer';
-import * as classValidator from '@kken94/class-validator';
-import * as jsonSchema from '@kken94/class-validator/json-schema';
-import * as bson from 'bson';
-import ts from 'typescript';
-import * as root from '../../src';
 import { Body, Get, JsonController, Post, QueryParams, type AnyClass } from '../../src';
 import { ResponseSchema } from '../../src/openapi';
+import { blockOf, DOCUMENTS, exportsOf } from '../utilities/document-examples';
 import { drivers } from '../utilities/drivers';
 import { listen } from '../utilities/listen';
 import { problem, SERVER_ERROR } from '../utilities/problems';
 import { jsonRequest } from '../utilities/requests';
 
-// The examples of the README on the validation, the names and the Observables, and that of the migration guide, run as
-// they are written there: scripts/check-readme.mjs only compiles those of the README.
-
-const DOCUMENTS = ['README.md', 'MIGRATION.md']
-  .map(name => readFileSync(join(__dirname, '..', '..', name), 'utf8'))
-  .join('\n');
-
-/** The modules that these examples import. */
-const MODULES: Record<string, unknown> = {
-  '@kken94/class-transformer': classTransformer,
-  '@kken94/class-validator': classValidator,
-  '@kken94/class-validator/json-schema': jsonSchema,
-  '@kken94/routing-controllers': root,
-  bson,
-};
-
-/**
- * The only code block of the documents in a language that holds a text.
- */
-function blockOf(language: string, text: string): string {
-  const [, ...parts] = DOCUMENTS.split(`\n\`\`\`${language}\n`);
-  const found = parts.map(part => part.slice(0, part.indexOf('\n```'))).filter(block => block.includes(text));
-  if (found.length !== 1)
-    throw new Error(`The documents have ${String(found.length)} ${language} blocks with ${text}.`);
-  return found[0]!;
-}
+// The examples of the documents on the validation, the names and the Observables, run as they are written there:
+// scripts/check-examples.mjs only compiles them. Those of docs/recipes.md run in recipes.spec.ts.
 
 /**
  * The classes that an example of the documents exports.
  */
-function classesOf(text: string): Record<string, AnyClass> {
-  const { outputText } = ts.transpileModule(blockOf('typescript', text), {
-    compilerOptions: {
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.CommonJS,
-      experimentalDecorators: true,
-      emitDecoratorMetadata: true,
-      // As the applications that declare their fields without initializers need it.
-      useDefineForClassFields: false,
-    },
-  });
-  // An indirect eval runs in the global scope of the test, whose Array and Reflect are those of the library.
-  const run = globalThis.eval(`(function (exports, require) {${outputText}\n})`) as (
-    exports: object,
-    load: (name: string) => unknown,
-  ) => void;
-  const exported = {};
-  run(exported, name => MODULES[name]);
-  return exported;
-}
+const classesOf = (text: string): Record<string, AnyClass> => exportsOf(text) as Record<string, AnyClass>;
 
 describe.each(drivers)('the examples of the documents on %s', (_driver, create) => {
   /**
@@ -174,7 +124,7 @@ describe.each(drivers)('the examples of the documents on %s', (_driver, create) 
     expect(subscribers).toBe(-1);
   });
 
-  it('answer a wrong body as the README shows', async () => {
+  it('answer a wrong body as the guide shows', async () => {
     const { NewOrder } = classesOf('class NewOrder');
     const sent = { customer: { name: 5 }, lines: [{ product_id: 'a' }] };
 

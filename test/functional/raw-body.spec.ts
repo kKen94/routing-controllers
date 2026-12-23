@@ -574,7 +574,7 @@ describe('@RawBody() behind the parsers of an application', () => {
 describe('the signature of a form', () => {
   const form = 'payload=%7B%22id%22%3A5%7D&event=push';
 
-  // As the README does it, for the senders that sign forms.
+  // As the guide does it, for the senders that sign forms.
   const verify = (request: IncomingMessage, _response: unknown, bytes: Buffer): void => {
     Object.assign(request, { rawBody: bytes });
   };

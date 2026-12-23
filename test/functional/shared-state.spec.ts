@@ -17,7 +17,7 @@ import { listen } from '../utilities/listen';
 import { actionsOf } from '../utilities/metadata';
 
 // The state that routing-controllers shares with its other copies in one process, such as its ESM and its CommonJS
-// build or a second install, as the README documents it: plain data under registered symbols of the global object,
+// build or a second install, as the guide documents it: plain data under registered symbols of the global object,
 // which each copy reads and changes with code of its own.
 const KEY = Symbol.for('@kken94/routing-controllers.metadata-args-storage.v2');
 const CONTAINER_KEY = Symbol.for('@kken94/routing-controllers.container.v1');

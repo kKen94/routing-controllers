@@ -20,5 +20,5 @@ export default {
   thresholds: { high: 80, low: 60, break: null },
   tempDirName: '.stryker-tmp',
   // Stryker copies the project into a sandbox for each test runner: the output of other tools stays out of it.
-  ignorePatterns: ['/coverage', '/dist', '/docs'],
+  ignorePatterns: ['/coverage', '/dist', '/api-docs'],
 };

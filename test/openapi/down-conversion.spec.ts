@@ -145,32 +145,32 @@ import { Body, Controller, Get, JsonController, Post, UploadedFile } from '../..
 import { ResponseSchema, type OpenApiDocument } from '../../src/openapi';
 import { documentOf } from '../utilities/openapi';
 
-// The README converts the document to OpenAPI 3.0 with a script and @apiture/openapi-down-convert, then with another
-// script to what Amazon API Gateway imports. This spec runs the scripts of the README and the converter on a document
+// The guide docs/openapi.md converts the document to OpenAPI 3.0 with a script and @apiture/openapi-down-convert, then with another
+// script to what Amazon API Gateway imports. This spec runs the scripts of the guide and the converter on a document
 // that every default converter of @kken94/class-validator/json-schema writes into, and checks the results against the
 // schema of OpenAPI 3.0.
 
-const README = readFileSync(join(__dirname, '..', '..', 'README.md'), 'utf8');
+const GUIDE = readFileSync(join(__dirname, '..', '..', 'docs', 'openapi.md'), 'utf8');
 
 /**
- * The JavaScript block of the README whose first line names the script.
+ * The JavaScript block of the guide whose first line names the script.
  */
-function readmeScript(name: string): string {
+function guideScript(name: string): string {
   const fence = '```js\n';
-  const start = README.indexOf(`${fence}// ${name}:`);
-  const end = README.indexOf('\n```', start + fence.length);
-  if (start === -1 || end === -1) throw new Error(`The README has no script ${name}.`);
-  return README.slice(start + fence.length, end + 1);
+  const start = GUIDE.indexOf(`${fence}// ${name}:`);
+  const end = GUIDE.indexOf('\n```', start + fence.length);
+  if (start === -1 || end === -1) throw new Error(`The guide has no script ${name}.`);
+  return GUIDE.slice(start + fence.length, end + 1);
 }
 
 /**
- * The document that a script of the README writes from another.
+ * The document that a script of the guide writes from another.
  */
 function runReadmeScript(name: string, document: object): Record<string, unknown> {
   const folder = mkdtempSync(join(tmpdir(), 'openapi-'));
   try {
     const script = join(folder, name);
-    writeFileSync(script, readmeScript(name));
+    writeFileSync(script, guideScript(name));
     writeFileSync(join(folder, 'input.json'), JSON.stringify(document));
     execFileSync(process.execPath, [script, join(folder, 'input.json'), join(folder, 'output.json')]);
     return JSON.parse(readFileSync(join(folder, 'output.json'), 'utf8')) as Record<string, unknown>;
@@ -180,7 +180,7 @@ function runReadmeScript(name: string, document: object): Record<string, unknown
 }
 
 /**
- * The document in OpenAPI 3.0: the script of the README, then the converter. The converter clones the document with
+ * The document in OpenAPI 3.0: the script of the guide, then the converter. The converter clones the document with
  * node:v8, whose objects come from another realm than those of the test: JSON gives them the prototypes of the test.
  */
 function toOpenApi30(document: OpenApiDocument): OpenApiDocument {
@@ -189,7 +189,7 @@ function toOpenApi30(document: OpenApiDocument): OpenApiDocument {
 }
 
 /**
- * A document in OpenAPI 3.0, as the script of the README writes it for Amazon API Gateway.
+ * A document in OpenAPI 3.0, as the script of the guide writes it for Amazon API Gateway.
  */
 function toApiGateway(document: object): OpenApiDocument {
   return runReadmeScript('prepare-api-gateway.mjs', document) as unknown as OpenApiDocument;
@@ -744,7 +744,7 @@ describe('the conversion of the document to OpenAPI 3.0', () => {
     }
   });
 
-  it('gives a valid OpenAPI 3.0 document with the script of the README, then the converter', async () => {
+  it('gives a valid OpenAPI 3.0 document with the script of the guide, then the converter', async () => {
     const result = toOpenApi30(document);
     const validation = await new Validator().validate(structuredClone(result) as unknown as Record<string, unknown>);
 

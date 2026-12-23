@@ -5,7 +5,7 @@
 //   node scripts/peer-floors.mjs
 //
 // class-validator has the same script, for ranges of one major version. Here, create-consumer.mjs installs the peer
-// dependencies with the other packages that the README examples import, and their types, all at the versions of
+// dependencies with the other packages that the examples of the documents import, and their types, all at the versions of
 // devDependencies, which the tests use too.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -67,10 +67,10 @@ useContainer(perRequest);
 useContainer({ get: () => undefined });
 useContainer(undefined);
 
-// The request-scoped container of the README: the library creates the classes with no arguments, so a container that
+// The request-scoped container of the guide: the library creates the classes with no arguments, so a container that
 // passes the request says which constructor it expects.
 declare const requestScoped: ReadonlySet<unknown>;
-export const readmeContainer: IocContainer = {
+export const guideContainer: IocContainer = {
   get<T>(cls: ClassConstructor<T>, action?: Action): T | undefined {
     if (action === undefined || !requestScoped.has(cls)) return undefined;
     const RequestScoped = cls as new (request: Request) => T;

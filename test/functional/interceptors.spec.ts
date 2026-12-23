@@ -178,7 +178,7 @@ describe.each(drivers)('the order of the interceptors on %s', (_driver, create) 
     }
   }
 
-  // The order of the table of the README.
+  // The order of the table of the guide.
   @Controller('/table')
   @UseInterceptor(recorder('controller 10'), { priority: 10 })
   @UseInterceptor(recorder('controller 0'))
@@ -237,7 +237,7 @@ describe.each(drivers)('the order of the interceptors on %s', (_driver, create) 
     ]);
   });
 
-  it('is that of the table of the README', async () => {
+  it('is that of the table of the guide', async () => {
     const calls = await orderOf('/table');
     expect(calls.filter(name => !['global 10', 'global, second'].includes(name))).toEqual([
       'controller 10',

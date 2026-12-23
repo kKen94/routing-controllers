@@ -15,207 +15,126 @@ and its entry under Fixed says so.
 
 ## [Unreleased]
 
-This version works with version 2 of `@kken94/class-transformer` and `@kken94/class-validator`: requests, responses,
-errors and the OpenAPI document all have the names, the groups and the values that these two give. An action can return
-an async iterable, sent as JSON, NDJSON or server-sent events, and read the raw body of its request; controllers can
-share a prefix, and all the interceptors of an action have one order. The [migration guide][migration-guide] has the
-steps, from 1.x and from routing-controllers 0.11.
+In this version the errors of a validation have the names and the values that the client sent, and an action can stream
+its results, as JSON, NDJSON or server-sent events. Your rules and transforms receive the request, a parameter takes one
+of several classes, and `@RawBody()` gives the bytes of a body.
+
+This section lists the changes from 1.0.1. From routing-controllers 0.11, read [its migration guide][from-011] instead,
+which has the changes of 1.0 too. Everyone upgrades the three `@kken94` packages in one command. Then most projects meet
+the first four breaking changes, on what a 400 says and on what is one, which show only when a request comes in: [the
+guide from 1.x][from-1x] has a script that finds the places. Who has a driver of their own reads the last group too.
 
 ### Breaking Changes
 
-- The peer dependencies are `@kken94/class-transformer` ^2.0.0 and `@kken94/class-validator` ^2.0.0. Upgrade the three
-  packages in one command, or npm stops with `ERESOLVE`. The classes of your requests and responses follow what changes
-  in the other two, in the changelogs of [class-transformer][class-transformer-changelog] and of
-  [class-validator][class-validator-changelog]: for example, a missing object with `@ValidateNested()` is a 400.
-- The 400 of a validation has the names and the values that the client sent
-  ([typestack/class-transformer#1705](https://github.com/typestack/class-transformer/issues/1705),
-  [typestack/class-validator#220](https://github.com/typestack/class-validator/issues/220),
-  [typestack/class-validator#1273](https://github.com/typestack/class-validator/issues/1273)). For
-  `@Expose({ name: 'first_name' }) firstName`, its `detail`, its `errors` and their messages say `first_name`, with the
-  value of the body, where they said `firstName`, with the value that class-transformer had made of it. A
-  `ResponseValidationError` has the names that go out in the same way.
-  `validation: { propertyPath: property => [property] }` gives the names of the classes again.
-- Each wrong item of a list has an error of its own, in the `children` of the error of the list, and the `detail` names
-  it, as `tags[1] (isString)`. The failures of all the items were together in the `constraints` of the list.
-- A 400 reports at most 1,000 wrong values, for a list body as for any other: the `maxErrors` of `validation` changes
-  the limit. The `errors` of a `ParamSchemaError` hold at most 1,000 issues, and 100,000 characters of paths and
-  messages, since the path of each issue repeats the keys above it: a body of 100 kB could ask for an answer of 100 MB.
-  Its `issues` still hold them all.
-- The rules of a property that a request cannot fill do not run on it: one with `@Exclude({ toClassOnly: true })`, or
-  with an `@Expose()` for a group that the parameter does not have. They answered every request with a 400.
-  `validation: { properties: () => true }` runs them.
-- An object whose discriminator has an unknown name, or none, is a 400 that lists the names
-  ([typestack/class-transformer#1762](https://github.com/typestack/class-transformer/issues/1762),
-  [typestack/class-validator#2199](https://github.com/typestack/class-validator/issues/2199),
-  [typestack/class-validator#1033](https://github.com/typestack/class-validator/issues/1033)). It became an instance of
-  the base class, and only the rules of that class ran. Name a `fallback` class in the discriminator to accept such an
-  object.
-- A single value for a property that holds a list is a list of one in a form, urlencoded or multipart, where it was a
-  string that the rules with `each` did not look at. In a query, the headers, the cookies and the route parameters,
-  where an array already took one, so do a `Set`, a property with another name in the request, and one that only its
-  rules make a list. In a JSON body, which has lists, a string in the place of a list fails its rules.
-- `controllers`, `middlewares` and `interceptors` take only classes with the decorator of their list. Any other, such as
-  a service or a base class, stops the server with a `TypeError` that names every such class of the list. It was
-  ignored, and its routes were missing without a sign.
-- A middleware class without a `use()` or `error()` method, or without `use()` on Koa, and an interceptor class without
-  `intercept()`, stop the server at startup. A global middleware whose `use` is a field that holds a function, such as
-  an authentication guard, never ran, without a sign; the others answered every request with a 500. Write a method.
-- `@UseBefore()`, `@UseAfter()` and `@UseInterceptor()` throw a `TypeError` for a value that is neither a class nor a
-  function, which answered every request with a 500.
-- A class of a parameter that class-transformer refuses for every value stops the server at startup, with an error that
-  names the class and the property, and so does one of `@ResponseSchema()` with `responseValidation`: a discriminator
-  without classes, or two properties to which the naming policy gives one name. The first chose no class, and the second
-  answered each request with a 500.
-- The schemas of the OpenAPI document follow the defaults of the classes: a property with an initializer that passes its
-  rules, such as `quantity = 1`, has a `default` in a request, and is no longer `required` there. A class that serves a
-  request and a response then has two schemas, `Item` and `ItemOutput`: a client generated from the document finds the
-  type of its responses under the second name.
-- `BaseDriver.checkResponse()` takes the `Action` of the request as a third argument, which the rules receive as their
-  context: a driver of your own that calls it, or overrides it, passes it on.
-- The metadata of the decorators is on `globalThis` under
-  `Symbol.for('@kken94/routing-controllers.metadata-args-storage.v2')`, since its shape is another. A server of 2.x
-  refuses, by its name, a controller that 1.x decorated. The container of `useContainer()` and the identity of the error
-  classes keep their keys, so that both versions share them.
-- All the interceptors of an action run in one order, by descending priority: the global ones, those of the controller
-  and those of the action, in this order for equal priorities. A global interceptor with a negative priority, which ran
-  before those of the controllers and of the actions, runs after them, and a class with `@Interceptor({ priority })`
-  keeps its priority when `@UseInterceptor()` attaches it. `InterceptorMetadata.priority` is always a number.
-- `@Interceptor()` throws a `TypeError` for a priority that is no finite number, such as `NaN`, which left the
-  interceptors in no certain order.
-- An action of a `@JsonController()` is a JSON action whatever its `@ContentType()`, such as `text/csv`: it answers its
-  errors as problem details, which were text, it refuses a body that is not JSON with a 415, and its OpenAPI operation
-  describes these errors. For errors in text, move the action to a `@Controller()`, or shape them with `errorFormatter`.
-- Express: the `@UseAfter()` and the global `after` middlewares run after an action that returns binary data, and after
-  a stream once it was sent whole, as they do after any other result.
-- `@Body({ required: true })` asks that the request carries a body, and an empty object or list is one: `{}` gets the
-  validation errors of the fields that it lacks, or reaches an action without a class. Both got the
-  `Request body is required.` of a missing body. A driver of your own returns `undefined` from `getParamFromRequest()`
-  for a missing body, since the `{}` of a request that had none would count as sent.
-- An action whose body a middleware read before it and left nowhere answers a 500, whose error names the decorator and
-  the fix: register that middleware after the routes, or for other paths. `@Body()` gave `{}`, as if the client had sent
-  no body.
-- A result that is an async iterable, such as that of an `async *` method, goes out value by value (see Added). It was
-  sent as `{}`, or as its own fields when it had some: an object that is also an async iterable, such as a page of an
-  API client, now sends the values of its iterator, which may fetch every page. Return `page.data` or `{ ...page }` to
-  send that page.
-- `@Header('Content-Type', ...)`, with its name in any letter case, means the same as `@ContentType()`: the result goes
-  out as JSON when the type is a JSON one, and as it is otherwise, and the OpenAPI document has that type. With
-  `text/csv`, a JSON action sent a string in quotes, and with `application/json`, an action of a `@Controller()` sent
-  one that was no JSON. NDJSON, JSON Lines and `application/json-seq` are no JSON types: a string goes out as it is,
-  where it was one JSON string, and an action of a `@Controller()` with such a type answers its errors in text. The new
-  `ActionMetadata.contentType` holds the type, whichever decorator gives it.
+#### Requests and the errors of a validation
+
+- `@kken94/class-transformer` and `@kken94/class-validator` must be 2.0: npm stops with `ERESOLVE` otherwise. A missing
+  object with `@ValidateNested()` is then a 400: see their changelogs, [here][class-transformer-changelog] and
+  [here][class-validator-changelog].
+- The 400 of a validation names the properties as the client does, such as `first_name`, with the values that it sent.
+  They were those of the class. `validation: { propertyPath: property => [property] }` gives them again.
+  [class-transformer#1705], [class-validator#220], [class-validator#1273]
+- Each wrong item of a list has an error of its own, in the `children` of the list, as `tags[1] (isString)`. They were
+  together in its `constraints`.
+- An object whose discriminator has an unknown name, or none, is a 400 that lists the names. It was an instance of the
+  base class. [class-transformer#1762], [class-validator#2199], [class-validator#1033]
+- One value for a list is [a list of one][lists-of-one] in a form, a query and the like, also for a `Set` and a renamed
+  property. In a JSON body it is a 400.
+- `@Body({ required: true })` accepts `{}` and `[]`, which are validated: only a request without a body is refused.
+- The rules of a property that [no request can fill][never-skips], such as one with `@Exclude({ toClassOnly: true })`,
+  do not run on a request. They answered every request with a 400.
+- A 400 reports at most 1,000 wrong values, and the `errors` of a `schema` 100,000 characters: the `maxErrors` of
+  `validation` changes the first limit.
+- A body that a middleware read, and did not keep, is a 500 that names the fix, where `@Body()` gave `{}`.
+
+#### Responses
+
+- A result that is an async iterable [goes out value by value][streams], where it was `{}` or its own fields. For a page
+  of an API client, return `page.data`.
+- `@Header('Content-Type', ...)` means the same as `@ContentType()`: with `text/csv`, a string goes out without quotes.
+- An action of a `@JsonController()` with `@ContentType('text/csv')` answers its errors as problem details, no longer in
+  text, and refuses a body that is not JSON with a 415.
+- Under NDJSON, JSON Lines and `application/json-seq`, a string goes out as it is, where it was a JSON string, and an
+  action of a `@Controller()` answers its errors in text.
+- Under `text/event-stream`, a result that holds no events, such as a list, is a 500.
+- The schemas of the OpenAPI document have the defaults of the classes: `quantity = 1` is optional in a request, and a
+  class of a request and a response has two schemas, `Item` and `ItemOutput`.
+
+#### Middlewares, interceptors and what stops the server
+
+- All the interceptors of an action run in [one order][interceptors], by priority. A global one with a negative priority
+  runs last, where it ran before those of the controllers, and `@UseInterceptor()` keeps the priority of a class.
+- `controllers`, `middlewares` and `interceptors` refuse a class without the decorator of their list, which they
+  ignored.
+- A middleware without a `use()` or `error()` method, and an interceptor without `intercept()`, stop the server. A field
+  that holds a function, `use = () => { ... }`, does not count: a global middleware with one never ran.
+- `@UseBefore()`, `@UseAfter()` and `@UseInterceptor()` throw a `TypeError` for a value that is no class and no
+  function, and `@Interceptor()` for a priority that is no finite number.
+- A discriminator without classes, and two properties that the naming policy gives one name, stop the server.
+- Express: `@UseAfter()` and the global `after` middlewares run after binary data and streams too.
+
+#### For drivers of your own
+
+- `BaseDriver.checkResponse()` takes the `Action` as its third argument, and `getParamFromRequest()` returns `undefined`
+  for a missing body.
+- `@RawBody()` gives a parameter the new type `raw-body`: return the bytes, or refuse it in `findParamProblem()`.
+- `InterceptorMetadata.priority` is always a number.
+- The [shared metadata][metadata] has another shape, and a key that ends in `.v2`. A server refuses a controller that
+  1.x decorated.
 
 ### Added
 
-- The functions of `@Transform()`, `@Type()` and `@Exclude({ if })`, and the rules of class-validator with their
-  messages and their conditions, receive the `Action` of the request as their `context`, for the parameters, for the
-  results and in `responseValidation`
-  ([typestack/class-transformer#900](https://github.com/typestack/class-transformer/issues/900),
-  [typestack/class-validator#677](https://github.com/typestack/class-validator/issues/677)): a rule can check the tenant
-  of the user, and a transform write a text in the language of the client. A `context` of your own in the options of
-  class-transformer or class-validator takes its place.
-- A class of `@QueryParams()` reads the parts of a key: with `@Expose({ path: ['page', 'size'] }) size: number`,
-  `?page[size]=20` gives the number 20, on both drivers and with any query parser. The OpenAPI document describes these
-  properties as one parameter, `page`, with the style `deepObject`.
-- A parameter takes one of several classes when it is declared with the class that they extend, abstract or not, and
-  that class has a `@Discriminator()` of class-transformer. The document describes such a class with `oneOf` and
-  `discriminator`. The startup checks look at the classes that a discriminator names, and at those of an `@AnyOf()`.
-- `ParamMetadata.showsValue` tells whether the errors of a parameter may show its value, for a driver of your own that
-  builds them.
-- The `ValidationError` schema of the document has the `constraintValues` that
-  `validation: { validationError: { constraintValues: true } }` adds to the errors.
-- The script of the README that prepares the document for a conversion to OpenAPI 3.0 takes the tuples of `@IsTuple()`
-  too.
-- `@RoutePrefix('/admin')` puts a path in front of the base route of a controller, or of every controller that extends
-  the decorated class: a group of controllers has its prefix written once, next to the `@Authorized()` and the
-  middlewares that it shares
-  ([typestack/routing-controllers#531](https://github.com/typestack/routing-controllers/issues/531)). The prefixes of a
-  class and of its ancestors add up, after the `routePrefix` of the server. `getMetadataArgsStorage().routePrefixes`
-  holds them, as `RoutePrefixMetadataArgs`.
-- `@UseInterceptor(FlushInterceptor, { priority: 10 })`, with the `UseInterceptorOptions` type, gives the interceptors
-  that it lists a priority among all those of an action, the global ones included
-  ([typestack/routing-controllers#860](https://github.com/typestack/routing-controllers/issues/860)).
-- `getResponseBody(response)`, from `@kken94/routing-controllers/express`, gives an `after` middleware, or a listener on
-  the `finish` of the response, the body that was sent before it became text, that of an error included
-  ([typestack/routing-controllers#1479](https://github.com/typestack/routing-controllers/issues/1479)).
-- `createParamDecorator({ body: true, value: (action, body) => ... })` gives the function of the decorator the parsed
-  body, on an action without `@Body()` too, where `action.request.body` was undefined
-  ([typestack/routing-controllers#133](https://github.com/typestack/routing-controllers/issues/133)). The new
-  `ParamMetadata.readsBody` tells the parameters whose value comes from the parsed body.
-- `@RawBody()`, with the `RawBodyOptions` type, gives an action the bytes of the request body, whatever its media type,
-  alone or next to `@Body()`: for the signature of a webhook, or a format that no parser reads
-  ([typestack/routing-controllers#1554](https://github.com/typestack/routing-controllers/issues/1554)). They are also on
-  the request of Node.js as `rawBody`, for the authorization checker and the middlewares of the action. A driver of your
-  own gives them for the new parameter type `raw-body`, or refuses it in `findParamProblem()`:
-  `ActionMetadata.isBodyUsed` counts these actions too, and the new `isBodyParsed` and `isRawBodyUsed` tell what they
-  read.
-- An action can return an async iterable, such as an `async *` method or the cursor of a database, or a stream of
-  objects, of Node.js or of the web: its values go out one at a time, as the client reads them. The media type of the
-  response gives their format: a JSON array, the lines of NDJSON, or strings and bytes as they are. Each value goes
-  through class-transformer and, in a JSON array, through the `responseValidation` option. An error before the first
-  value is answered as any error of the action, and the iterable is closed when the client leaves. A driver of your own
-  opens such a result with `BaseDriver.openValues()`, and `jsonText()` gives the JSON of each value.
-- Server-sent events: with `@ContentType('text/event-stream')`, each value of an async iterable is an event, a string or
-  an object with the fields of the new `ServerSentEvent` type
-  ([typestack/routing-controllers#848](https://github.com/typestack/routing-controllers/issues/848)). A value that the
-  client would drop in silence, and a name or an id that would write another event, are errors, and so is a result that
-  holds no events, such as a list or an RxJS Observable.
-- A parameter declared as a `bigint`, or with `type: BigInt`, alone or in a list, and a `bigint` property of a class of
-  `@QueryParams()` and the like, are read from decimal digits with an optional sign, and any other text is a 400. The
-  parameter received the string, and the property a number that had lost digits. The OpenAPI document describes them,
-  and `@ResponseSchema(BigInt)`, as a string of digits. In a body, use `@Type(() => BigInt)` with `@IsBigInt()`.
-- A class with a private or protected constructor, such as one that makes its instances in a static method, is accepted
-  wherever a class is named: in the `type` of a parameter, in `@ResponseSchema()`, in the options of the server, and by
-  the decorators of classes. `AnyClass` includes them. `AbstractClass` and `ClosedClass` are its two halves.
+#### Requests
+
+- `context`: the rules, the messages and the conditions of class-validator, and the functions of `@Transform()`,
+  `@Type()` and `@Exclude({ if })`, [receive the `Action`][context] of the request. [class-transformer#900],
+  [class-validator#677]
+- `@RawBody()`: the bytes of the body, for [the signature of a webhook][webhook] or a format that no parser reads.
+  [#1554]
+- `@Discriminator()` on the class of a parameter: the parameter takes [one of several classes][unions].
+- `@Expose({ path: ['page', 'size'] })` in a class of `@QueryParams()` reads `?page[size]=20`, with any query parser.
+- `bigint` parameters, `type: BigInt` and the `bigint` properties of a query are read from their digits. In a body, use
+  `@Type(() => BigInt)`.
+- `createParamDecorator({ body: true })` gives the function the parsed body. [#133]
+- Classes with a private or protected constructor are accepted wherever a class is named. `AnyClass` includes them.
+
+#### Responses and controllers
+
+- Async iterables, such as `async *` methods, and streams of objects go out as they are read: [JSON, NDJSON or
+  bytes][streams].
+- [Server-sent events][events], with `@ContentType('text/event-stream')` and the type `ServerSentEvent`. [#848]
+- `@RoutePrefix('/admin')`: a path in front of a controller, or of all those that extend a class. [#531]
+- `@UseInterceptor(..., { priority })`: the place of an interceptor among all those of an action. [#860]
+- `getResponseBody(response)`, for Express, gives an `after` middleware the body that was sent. [#1479]
+
+#### For drivers of your own
+
+- `BaseDriver.openValues()` opens an async iterable, and `jsonText()` writes the JSON of each of its values.
+- `ActionMetadata` has `contentType`, `isBodyParsed` and `isRawBodyUsed`, and `ParamMetadata` `showsValue` and
+  `readsBody`. The metadata storage has `routePrefixes`.
 
 ### Fixed
 
-- `responseValidation` no longer answers a right result with a 500 when a property of its class has a name, an
-  `@Exclude()` or a group for the responses alone: the class reads the names that went out, and what did not go out is
-  not validated.
-- `responseValidation` no longer reads the defaults of the classes: a result without a required property that has a
-  default gives the error that the OpenAPI document implies, and one without an optional property goes out whatever its
-  default. The first went out, and the second was a 500.
-- The strings of a query, a header, a cookie or a route parameter are converted for the properties that have another
-  name there too: `?page_size=20` gives the number 20 to `@Expose({ name: 'page_size' }) pageSize: number`, and to
-  `pageSize` under the `snakeCaseNaming` policy. They stayed strings, which the rules of a number refused.
-- An `ObjectId`, a decimal, or a date of a library such as luxon in a result goes out as its `toJSON()` writes it
-  ([values of other libraries](https://github.com/kKen94/class-transformer/blob/main/docs/values.md#values-of-other-libraries)).
-  It went out with its internal fields, or as a 500.
-- The OpenAPI document follows the options of the server: the naming policies, the groups and the versions of
-  `plainToInstanceOptions` and `instanceToPlainOptions`, and the groups of `validation`. It had the properties and the
-  rules of every group, and the names without the policy. The `groups`, `always`, `strictGroups` and
-  `skipMissingProperties` of the `schemas` option take the place of those of the server.
-- A result that is a `bigint`, or holds one, goes out as its decimal text, where it was a 500, and so does a `bigint` in
-  the body of an error, such as the value that failed a validation. With `classTransformer: false` such a result is
-  still a 500.
-- The body that an `errorFormatter` receives for a validation error is JSON whatever the client sent: a `bigint` in it
-  is its text, and when a value is nested too deep to be written, the errors have no values. A list nested 8,000 levels
-  deep, in the place of an object, turned the 400 into a 500.
-- A stream or an async iterable that an action returned is closed when an interceptor fails after it. Each such request
-  left a file, or a cursor, open.
-- Koa over HTTP/2: a body without a `Content-Length`, which HTTP/2 allows, counts as a body for `required` and for the
-  415 of a body that is not JSON. It counted as missing.
-- A class of `@QueryParams()` and the like whose properties all have a `@Type()` needs no types recorded by the
-  compiler: one compiled with standard decorators stopped the server.
-- A result that is an object without a prototype, such as a row of `node:sqlite`, goes through class-transformer, as one
-  inside a list did.
-- Express: an action of a `@JsonController()` with a `@ContentType()` that is not JSON, such as `text/csv`, reads the
-  JSON bodies of its requests. A text parser refused them, and `@Body()` gave `{}`.
-- Koa: an action whose body a platform such as Cloud Functions read before it takes the parsed body that the platform
-  left on the request of Node.js, `context.req.body`, as on Express, and answers with its own status. It received `{}`,
-  and answered with a 499.
-- An action that returns a Node.js stream of objects no longer stops the process on Node.js 22, with an uncaught
-  `ERR_INVALID_ARG_TYPE`, nor cuts the connection on later versions.
-- Express: a `HEAD` request for a stream, and a stream with a status that has no body, such as a 204, are answered at
-  once, and the stream is destroyed. They were answered once the stream had been read to its end, and never when it had
-  none.
-- Express: a stream of another library, such as readable-stream, or of the legacy Stream API goes out whole. A large one
-  could leave the request open: it closed, as they do at their end, while its last bytes still waited for the client.
-- Express: a stream that closes before its end, without an error, is one that failed: the client gets a 500 before the
-  first byte, and a cut response after it. One that destroys itself right after its last chunk goes out whole. Both left
-  the request open.
-- Express: a stream that the action returns once its client left is destroyed. It stayed open.
+- `responseValidation` accepts a right result whose class has names, exclusions or groups for the responses alone, and
+  no longer takes the default of a class for a property that is missing. Its errors have the names that go out.
+- `?page_size=20` is converted for `@Expose({ name: 'page_size' }) pageSize: number`, and under a naming policy.
+- An `ObjectId`, a decimal or a date of a library in a result goes out as its `toJSON()` writes it, and a `bigint` as
+  its digits.
+- The OpenAPI document follows the naming policies, the groups and the versions of the server, and shows
+  `constraintValues` in `ValidationError`.
+- The script of the guide that prepares OpenAPI 3.0 converts the tuples of `@IsTuple()`.
+- An `errorFormatter` receives a body that can always be written as JSON, also for values nested thousands of levels
+  deep.
+- A stream that an action returned is closed when an interceptor fails after it.
+- A result without a prototype, such as a row of `node:sqlite`, goes through class-transformer.
+- A class of `@QueryParams()` whose properties all have `@Type()` needs no types recorded by the compiler.
+- A stream of objects no longer stops the process on Node.js 22.
+- Express: an action of a `@JsonController()` with `@ContentType('text/csv')` reads its JSON body.
+- Express: a `HEAD` request for a stream, and a stream with a 204, are answered at once.
+- Express: a stream that closes before its end is an error, a large stream of another library goes out whole, and one
+  that the action returns after its client left is destroyed. Each could stay open.
+- Koa: an action takes the body that a platform such as Cloud Functions parsed before it.
+- Koa: a body without a `Content-Length` over HTTP/2 counts as a body.
 
 ## [1.0.1][v1.0.1] - 2026-12-22
 
@@ -1166,6 +1085,38 @@ behind them:
 [#251]: https://github.com/pleerock/routing-controllers/pull/251
 [#240]: https://github.com/pleerock/routing-controllers/pull/240
 [#233]: https://github.com/pleerock/routing-controllers/pull/233
+[#348]: https://github.com/pleerock/routing-controllers/pull/348
+[#301]: https://github.com/pleerock/routing-controllers/pull/301
+[#289]: https://github.com/pleerock/routing-controllers/pull/289
+[from-011]: https://github.com/kKen94/routing-controllers/blob/main/MIGRATION.md#from-011
+[from-1x]: https://github.com/kKen94/routing-controllers/blob/main/MIGRATION.md#from-1x
+[lists-of-one]: https://github.com/kKen94/routing-controllers/blob/main/docs/parameters.md#request-bodies
+[never-skips]: https://github.com/kKen94/routing-controllers/blob/main/docs/validation.md#what-validation-never-skips
+[streams]:
+  https://github.com/kKen94/routing-controllers/blob/main/docs/responses.md#streams-async-iterables-and-binary-data
+[events]: https://github.com/kKen94/routing-controllers/blob/main/docs/responses.md#server-sent-events
+[interceptors]:
+  https://github.com/kKen94/routing-controllers/blob/main/docs/middlewares-and-interceptors.md#interceptors
+[metadata]: https://github.com/kKen94/routing-controllers/blob/main/docs/extending.md#metadata
+[context]:
+  https://github.com/kKen94/routing-controllers/blob/main/docs/validation.md#reading-the-request-in-a-transform-or-a-rule
+[webhook]:
+  https://github.com/kKen94/routing-controllers/blob/main/docs/recipes.md#how-do-i-check-the-signature-of-a-webhook
+[unions]: https://github.com/kKen94/routing-controllers/blob/main/docs/validation.md#one-of-several-classes
+[class-transformer#900]: https://github.com/typestack/class-transformer/issues/900
+[class-transformer#1705]: https://github.com/typestack/class-transformer/issues/1705
+[class-transformer#1762]: https://github.com/typestack/class-transformer/issues/1762
+[class-validator#220]: https://github.com/typestack/class-validator/issues/220
+[class-validator#677]: https://github.com/typestack/class-validator/issues/677
+[class-validator#1033]: https://github.com/typestack/class-validator/issues/1033
+[class-validator#1273]: https://github.com/typestack/class-validator/issues/1273
+[class-validator#2199]: https://github.com/typestack/class-validator/issues/2199
+[#133]: https://github.com/typestack/routing-controllers/issues/133
+[#531]: https://github.com/typestack/routing-controllers/issues/531
+[#848]: https://github.com/typestack/routing-controllers/issues/848
+[#860]: https://github.com/typestack/routing-controllers/issues/860
+[#1479]: https://github.com/typestack/routing-controllers/issues/1479
+[#1554]: https://github.com/typestack/routing-controllers/issues/1554
 [unreleased]: https://github.com/kKen94/routing-controllers/commits/develop
 [v1.0.1]: https://github.com/kKen94/routing-controllers/releases/tag/v1.0.1
 [v1.0.0]: https://github.com/kKen94/routing-controllers/releases/tag/v1.0.0

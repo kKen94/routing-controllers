@@ -15,7 +15,7 @@ import type {
 } from '../../src/index.js';
 import { ExpressDriver } from '../../src/express/index.js';
 
-// The checkers read the objects of the framework through a cast to the types of the framework, as the README does.
+// The checkers read the objects of the framework through a cast to the types of the framework, as the guides do.
 export const options: RoutingControllersOptions = {
   authorizationChecker: (action: Action) => (action.request as Request).headers.authorization !== undefined,
   currentUserChecker: (action: Action) =>

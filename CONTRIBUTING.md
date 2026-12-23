@@ -20,7 +20,9 @@ published on npm as `@kken94/routing-controllers`. Everyone who takes part follo
 
 1. For anything bigger than a small fix, open an issue first to agree on the approach.
 2. Fork the repository and branch from `develop`.
-3. Use the Node.js version in `.nvmrc` (`nvm use`), then run `npm ci`. Its `prepare` script installs two git hooks: the
+3. Use the Node.js version in `.nvmrc` (`nvm use`), then run `npm ci`. The range is in `devEngines`, and npm 11 stops on
+   any other version: lint-staged needs Node.js 22.22.1 and ESLint does not support 23. TypeScript stays at `~6.0.3`,
+   the newest that typescript-eslint 8 and ts-jest 29 support. Its `prepare` script installs two git hooks: the
    pre-commit hook runs secretlint, Prettier and ESLint on the staged files, and the commit-msg hook checks the message
    with commitlint, which expects a [Conventional Commit](https://www.conventionalcommits.org/).
 4. Make the change with its tests. A bug fix comes with a test that fails without the fix.
@@ -33,18 +35,26 @@ published on npm as `@kken94/routing-controllers`. Everyone who takes part follo
    The tests in `test/functional` start real servers on free ports, and run on both drivers unless the scenario belongs
    to one framework. Put the tests of the OpenAPI entry in `test/openapi`, and the checks of the public types in
    `test/types`. The tests connect only within the machine, so a test cannot depend on a service outside it. Jest runs
-   the tests in a random order and prints its seed: `npm test -- --seed=<seed>` runs them again in the same order.
+   the tests in a random order and prints its seed: `npm test -- --seed=<seed>` runs them again in the same order. They
+   run in the America/St_Johns time zone unless `TZ` names another one.
 
 6. Open the pull request against `develop`. Its title becomes the commit message, so write it as a Conventional Commit,
    for example `fix: answer 400 when a required header is missing`. CI checks it with commitlint.
 
 ### What the checks expect
 
-- **README examples.** `npm run check:package` compiles every `typescript` code block of the README against the build,
-  with `experimentalDecorators`, which the decorators of this package need. `scripts/readme-examples.mjs` declares the
-  names the examples share, such as `UserController` and `posts`, and the modules they import from their own folder,
-  such as `./user-controller.js`. A block that cannot compile on its own, such as an action shown without its controller
-  class, gets the comment `<!-- not compiled: <reason> -->` just before it.
+- **Documents.** `npm run check:documents` follows every link to a file of the repository, and its heading. It holds
+  README.md to 300 lines and 20,000 characters, a guide to 600 lines, and a table to three columns and cells of 120
+  characters. A new guide needs a row in the table of the README. A guide of docs/ is never renamed: the other two
+  packages link to it.
+- **Examples.** `npm run check:package` compiles every `typescript` code block of README.md, MIGRATION.md and docs/
+  against the build, with `experimentalDecorators`, which the decorators of this package need.
+  `scripts/example-settings.mjs` declares the names the examples share, such as `UserController` and `posts`. A block
+  that cannot compile on its own, such as an action shown without its controller class, gets the comment
+  `<!-- not compiled: <reason> -->` just before it. The recipes of docs/recipes.md run in
+  `test/functional/recipes.spec.ts`, as they are written there, and other examples in `document-examples.spec.ts`.
+- **Shared scripts.** `scripts/documents.mjs`, `check-documents.mjs` and `check-examples.mjs` are the same in
+  class-transformer, class-validator and routing-controllers: change them in the three.
 - **Size budget.** `scripts/check-builds.mjs` holds the budget of the tarball. A change that needs more raises the
   number in the same pull request, and says why. The script also lists the entries of `exports` one by one, and fails
   when package.json has an entry that its checks do not cover.
@@ -54,9 +64,12 @@ published on npm as `@kken94/routing-controllers`. Everyone who takes part follo
   unless their allowScripts covers them. The package checks install the tarball in a new project with
   `--strict-allow-scripts`, which fails on any.
 - **Documentation comments.** Every export, and every member of an exported class, interface or object, has a TSDoc
-  comment. `npm run docs` builds the API reference of the four entries with TypeDoc into `docs/`, which git ignores, and
-  fails on any warning, such as a missing comment, a link to a name that does not exist, or a public type that uses a
-  type the package does not export.
+  comment. `npm run docs` builds the API reference of the four entries with TypeDoc into `api-docs/`, which git ignores,
+  and fails on any warning, such as a missing comment, a link to a name that does not exist, or a public type that uses
+  a type the package does not export.
+- **Code size and names.** ESLint caps a file at 400 lines and a function at 50, blank lines and comments aside; the
+  tests are exempt. The specs directly in `test/` check the project itself: the names and folders of the files
+  (`naming.spec.ts`), and that no module of `src/` imports itself through others (`import-cycles.spec.ts`).
 - **Unused code.** Knip fails on files, exports and dependencies that nothing uses.
 - **Dependencies.** A new dependency of the package needs a license that `scripts/check-licenses.mjs` accepts. Every
   action in `.github/workflows` is pinned to a full commit SHA, with its version in a comment.
@@ -81,10 +94,10 @@ Besides `npm run verify`, CI runs:
 - the type checks and the tests with the lowest version of each peer dependency, and `npm audit` on these versions;
 - `npm audit --omit=dev --audit-level=high` and `npm audit signatures`, also every Monday, so that a new advisory
   against a dependency or a peer floor shows even in a quiet week;
-- a clean install of the packed package in an empty project, with its peer dependencies, which compiles the README
-  examples and imports every entry with TypeScript 5.6.3, 6.0 and 7, and loads every entry with `import` and `require`
-  and creates a server with each driver on Node.js 22.12.0, Bun and Deno (`scripts/create-consumer.mjs` writes that
-  project);
+- a clean install of the packed package in an empty project, with its peer dependencies, which compiles the examples of
+  the documents and imports every entry with TypeScript 5.6.3, 6.0 and 7, and loads every entry with `import` and
+  `require` and creates a server with each driver on Node.js 22.12.0, Bun and Deno (`scripts/create-consumer.mjs` writes
+  that project);
 - actionlint and zizmor on the files of `.github/workflows`.
 
 `npm run test:mutation` runs Stryker, which changes the code of `src/` one small step at a time and lists the changes

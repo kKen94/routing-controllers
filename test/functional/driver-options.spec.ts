@@ -20,7 +20,7 @@ import { problem } from '../utilities/problems';
 import { jsonRequest, sampleFile } from '../utilities/requests';
 
 // The server factories, such as useKoaServer, create their driver with the cors, multer and bodyParser options of the
-// server. An application that creates the driver itself, as the README does to give KoaDriver a router of its own, gives
+// server. An application that creates the driver itself, as the guide does to give KoaDriver a router of its own, gives
 // them to the driver. createExecutor accepts them only then: it would otherwise drop them without a sign.
 
 const ORIGIN = 'https://example.test';

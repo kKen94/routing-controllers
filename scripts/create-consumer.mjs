@@ -1,5 +1,5 @@
 // Writes a project that installs the packed package as an application does, for the checks of CI that need one: the
-// type check of the README examples and of every entry with each supported version of TypeScript, and the smoke tests
+// type check of the examples of the documents and of every entry with each supported version of TypeScript, and the smoke tests
 // that import and require every entry, and create a server with each driver, on the oldest supported Node.js, on Bun
 // and on Deno. Run it after `npm run build`:
 //
@@ -9,15 +9,14 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { DOCUMENTS, readExamples, root } from './documents.mjs';
+import { COMPILER_OPTIONS, PRELUDE } from './example-settings.mjs';
 import { pack } from './pack.mjs';
-import { COMPILER_OPTIONS, MODULES, PRELUDE, readExamples } from './readme-examples.mjs';
 
 const [target] = process.argv.slice(2);
 if (target === undefined) throw new Error('Usage: node scripts/create-consumer.mjs <folder>');
 const folder = resolve(target);
-const root = fileURLToPath(new URL('..', import.meta.url));
 /**
  * @type {{
  *   name: string;
@@ -30,7 +29,7 @@ const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const entries = Object.keys(manifest.exports)
   .filter(entry => entry !== './package.json')
   .map(entry => manifest.name + entry.slice(1));
-const examples = readExamples(join(root, 'README.md'));
+const examples = DOCUMENTS.flatMap(document => readExamples(document).map(example => ({ document, ...example })));
 
 /**
  * The package of a module specifier, such as `@koa/cors` for `@koa/cors` and `express` for `express`, or undefined for
@@ -47,9 +46,9 @@ function packageOf(specifier) {
     .join('/');
 }
 
-// The application installs the peer dependencies, the packages that the README examples import, and their types, at
+// The application installs the peer dependencies, the packages that the examples import, and their types, at
 // the versions of devDependencies, which the tests use too.
-const imported = [...examples.map(({ code }) => code), ...Object.values(MODULES)].flatMap(code =>
+const imported = [PRELUDE, ...examples.map(({ code }) => code)].flatMap(code =>
   ts.preProcessFile(code, true, true).importedFiles.flatMap(({ fileName }) => packageOf(fileName) ?? []),
 );
 const packages = new Set([...Object.keys(manifest.peerDependencies), ...imported]);
@@ -99,9 +98,8 @@ for (const [mode, compilerOptions] of Object.entries(COMPILER_OPTIONS)) {
   );
 }
 write('prelude.d.ts', PRELUDE);
-for (const [name, text] of Object.entries(MODULES)) write(`examples/${name}`, text);
-for (const { line, code } of examples) {
-  write(`examples/line-${line}.ts`, `${code}\nexport {};\n`);
+for (const { document, line, code } of examples) {
+  write(`examples/${document.replace('/', '-')}-${line}.ts`, `${code}\nexport {};\n`);
 }
 write(
   'entries.ts',

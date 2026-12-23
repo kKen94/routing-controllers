@@ -532,7 +532,7 @@ describe.each(drivers)('a request that two routes match on %s', (driver, create)
 
   @JsonController('/users')
   class UserController {
-    // The README advises declaring the fixed route before the parameter route that also matches it.
+    // The guide advises declaring the fixed route before the parameter route that also matches it.
     @Get('/me')
     @UseAfter(actionAfter)
     me(): unknown {
@@ -571,7 +571,7 @@ describe.each(drivers)('a request that two routes match on %s', (driver, create)
 });
 
 // Express has sent the answer when an @UseAfter middleware fails, while Koa sends nothing before its middlewares end.
-// The README lists this among the differences between the drivers.
+// The guide lists this among the differences between the drivers.
 describe.each([
   ['express', drivers[0][1], 200, { answered: true }, []],
   ['koa', drivers[1][1], 400, problem(400, 'BadRequestError', 'The after middleware failed.'), ['koa']],
