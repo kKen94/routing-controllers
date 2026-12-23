@@ -21,8 +21,14 @@ export async function loadClasses(folder: URL, ending: string): Promise<AnyClass
   return modules.flatMap(module => Object.values(module).filter(value => typeof value === 'function'));
 }
 
-// In the entry file: controllers: await loadClasses(new URL('./controllers/', import.meta.url), '.controller.js')
+// In the entry file, for an ES module:
+//   controllers: await loadClasses(new URL('./controllers/', import.meta.url), '.controller.js')
+// For CommonJS, in an async function, with pathToFileURL of node:url:
+//   controllers: await loadClasses(pathToFileURL(`${__dirname}/controllers/`), '.controller.js')
 ```
+
+A project is an ES module when its `package.json` has `"type": "module"`. For CommonJS, keep `"module": "nodenext"` in
+`tsconfig.json`: with `"commonjs"`, TypeScript turns the `import()` into a `require()`, which reads no URL.
 
 The options take classes, not the glob strings of routing-controllers 0.11. The files are read in the order of their
 names, which is the order of the routes: put `/users/me` before `/users/:id` with it. A file that also exports a class
@@ -178,12 +184,12 @@ export function log(message: string): void {
 Everything that runs for the request finds its id: the other middlewares, the actions, the services that they call and
 the `errorFormatter`. The priority puts this middleware first, and errors carry the header too.
 
-## How do I describe a page of any class in the OpenAPI document?
+## How do I page a list, and describe the page in OpenAPI?
 
 ```typescript
 import { Type } from '@kken94/class-transformer';
-import { IsInt, IsString, ValidateNested } from '@kken94/class-validator';
-import { type AnyClass, Get, JsonController } from '@kken94/routing-controllers';
+import { IsInt, IsString, Max, Min, ValidateNested } from '@kken94/class-validator';
+import { type AnyClass, Get, JsonController, QueryParams } from '@kken94/routing-controllers';
 import { ResponseSchema } from '@kken94/routing-controllers/openapi';
 
 function PageOf<T>(Item: AnyClass<T>) {
@@ -205,18 +211,54 @@ export class Book {
 
 export class BookPage extends PageOf(Book) {}
 
+export class BookQuery {
+  @IsInt()
+  @Min(1)
+  page: number = 1;
+
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit: number = 20;
+}
+
 @JsonController('/books')
 export class BookController {
-  @Get('/')
+  @Get('/') // GET /books?page=2&limit=50
   @ResponseSchema(BookPage)
-  list(): BookPage {
-    return { items: [{ title: 'Emma' }], total: 1 };
+  async list(@QueryParams() { page, limit }: BookQuery): Promise<BookPage> {
+    const [items, total] = await books.findAndCount({ skip: (page - 1) * limit, take: limit });
+    return { items, total };
   }
 }
 ```
 
+A request without `page` or `limit` gets the values that the class gives them, and `?limit=500` is a 400.
+
 TypeScript removes the type arguments of a generic class, so a `Page<Book>` cannot say what it holds. A function that
 takes the class can, and the subclass gives the schema its name, `BookPage`.
+
+## How do I set a cookie on a response?
+
+```typescript
+import type { Response } from 'express';
+import { Body, JsonController, Post, Res } from '@kken94/routing-controllers';
+
+@JsonController('/sessions')
+export class LoginController {
+  @Post('/')
+  async login(@Body() credentials: Credentials, @Res() response: Response) {
+    const token = await signIn(credentials);
+    response.cookie('token', token, { httpOnly: true, secure: true, sameSite: 'lax' });
+    return { signedIn: true };
+  }
+}
+```
+
+The action still returns its result, which goes out with the cookie. Set the cookie last: the answer to an error that
+comes after it has it too. On Koa, call `context.cookies.set()` on the `@Ctx()`. It throws for a `secure` cookie over
+plain HTTP: behind a proxy that takes the HTTPS, set `app.proxy = true`. [`@CookieParam()`](parameters.md) reads a
+cookie.
 
 ## How do I show the document in Swagger UI?
 
@@ -227,25 +269,35 @@ import { routingControllersToSpec } from '@kken94/routing-controllers/openapi';
 const options = { controllers: [UserController] };
 const document = routingControllersToSpec(options, { document: { info: { title: 'Shop', version: '1.0.0' } } });
 
+const page = `<!doctype html>
+<title>Shop</title>
+<link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css">
+<div id="ui"></div>
+<script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+<script>SwaggerUIBundle({ url: '/openapi.json', dom_id: '#ui' });</script>`;
+
 export const app = createExpressServer(options);
 app.get('/openapi.json', (_request, response) => {
   response.json(document);
 });
+app.get('/docs', (_request, response) => {
+  response.send(page);
+});
 ```
 
-Give the address `/openapi.json` to Swagger UI, version 5 or later, to Scalar or to Redoc: they read OpenAPI 3.1. For an
-older tool, [convert the document](openapi.md#converting-to-openapi-30) first.
+Open `/docs`. The page loads Swagger UI from unpkg.com: to serve its files yourself, install `swagger-ui-dist`. Other
+tools that read OpenAPI 3.1, such as Scalar and Redoc, take the address `/openapi.json` too. For an older one,
+[convert the document](openapi.md#converting-to-openapi-30) first.
 
 ## How do I test a controller?
 
 ```typescript
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
-import type { RoutingControllersOptions } from '@kken94/routing-controllers';
-import { createExpressServer } from '@kken94/routing-controllers/express';
+import { createExpressServer, type ExpressServerOptions } from '@kken94/routing-controllers/express';
 
 /** Starts a server on a free port. */
-export async function startServer(options: RoutingControllersOptions) {
+export async function startServer(options: ExpressServerOptions) {
   const server = createExpressServer(options).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const { port } = server.address() as AddressInfo;

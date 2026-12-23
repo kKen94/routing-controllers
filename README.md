@@ -42,16 +42,16 @@ decorators, and of [routing-controllers-openapi](https://github.com/epiphone/rou
 
 The same code, with each package, on Express:
 
-| When you                                                              | routing-controllers 0.11.3                 | This package, 2.0                                 |
-| --------------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------- |
-| receive a list where an action takes one object                       | it reaches the action, not validated       | a 400                                             |
-| throw an `Error` that is no `HttpError`                               | the client gets its message and its fields | the client gets `Internal Server Error`           |
-| return the user, not `true`, from the `authorizationChecker`          | every user is allowed                      | nobody is: only `true` allows a request           |
-| inherit an action with `@Param('id')` from a base class               | the `id` is `undefined`                    | the `id`                                          |
-| receive `?limit=1&limit=2` for `limit: number`                        | the action gets `[1, 2]`                   | a 400                                             |
-| return a stream that fails                                            | the process stops                          | a 500, or a cut response once it started          |
-| return the values of an `async *` method, such as the rows of a query | the client gets `{}`                       | a JSON array, NDJSON or server-sent events        |
-| install it                                                            | Express 4 and Koa, both: 40 MB             | the one you use: 15 MB with Express 5, or a Koa 3 |
+| When you                                                              | routing-controllers 0.11.3                 | This package, 2.0                          |
+| --------------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------ |
+| receive a list where an action takes one object                       | it reaches the action, not validated       | a 400                                      |
+| throw an `Error` that is no `HttpError`                               | the client gets its message and its fields | the client gets `Internal Server Error`    |
+| return the user, not `true`, from the `authorizationChecker`          | every user is allowed                      | nobody is: only `true` allows a request    |
+| inherit an action with `@Param('id')` from a base class               | the `id` is `undefined`                    | the `id`                                   |
+| receive `?limit=1&limit=2` for `limit: number`                        | the action gets `[1, 2]`                   | a 400                                      |
+| return a stream that fails                                            | the process stops                          | a 500, or a cut response once it started   |
+| return the values of an `async *` method, such as the rows of a query | the client gets `{}`                       | a JSON array, NDJSON or server-sent events |
+| install it                                                            | Express 4 and Koa, both: 40 MB             | only the one you use: 15 MB with Express 5 |
 
 Measured on 23 December 2026 with routing-controllers 0.11.3 (5 August 2025), Express 4.22 and Node.js 24.
 
@@ -79,6 +79,8 @@ Then set the decorators in `tsconfig.json`:
   }
 }
 ```
+
+The decorators need `experimentalDecorators`: the standard decorators of TypeScript have none for parameters.
 
 Save the example above as `index.ts`, compile it with `npx tsc`, and run `node index.js`. tsx and esbuild do not record
 the types of the parameters: [Setup][setup] says what to do there, and has swc, Vitest and Jest.
@@ -173,6 +175,7 @@ class AccountController {
 createExpressServer({
   controllers: [AccountController],
   authorizationChecker: async (action, roles) => {
+    // Your function: it verifies the token, and finds its user.
     const user = await userFromToken((action.request as Request).headers.authorization);
     return user !== undefined && roles.every(role => user.roles.includes(role));
   },
@@ -229,22 +232,22 @@ original `class-validator` are not seen, and the server stops when it starts.
 
 ## Guides
 
-| Guide                                                        | What it answers                                                                               |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
-| [Setup][setup]                                               | What do I install for Express or Koa, uploads and CORS? Which settings does my compiler need? |
-| [Servers][server]                                            | Which options are there? How do I add it to my own application? Express or Koa?               |
-| [Controllers][controllers]                                   | How do I write routes, prefixes and base classes, and use the request and the response?       |
-| [Parameters][parameters]                                     | How do I read a query, a body, a file, a cookie, a session? How is it converted?              |
-| [Responses][responses]                                       | How do I set a status or a header, redirect, stream, send events, validate what goes out?     |
-| [Middlewares and interceptors][middlewares-and-interceptors] | How do I run code before or after an action? In which order?                                  |
-| [Errors][errors]                                             | What does the client get? How do I log errors, answer a 404, or change the format?            |
-| [Validation and transformation][validation]                  | How do I use groups, unions, zod, `snake_case` names, or the user in a rule?                  |
-| [Authorization][authorization]                               | How do I check a token and roles, and get the current user?                                   |
-| [Service containers][containers]                             | How do I inject services, one for the server or one for each request?                         |
-| [OpenAPI][openapi]                                           | How do I make a Swagger document, also in OpenAPI 3.0 or for Amazon API Gateway?              |
-| [Extending the library][extending]                           | How do I write a parameter decorator, or a driver? How do I read the metadata?                |
-| [Decorators][decorators]                                     | Which decorators are there, and what do they take?                                            |
-| [Recipes][recipes]                                           | How do I download a file, check a webhook, page a list, test a controller, log a request id?  |
+| Guide                                                        | What it answers                                                                                           |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| [Setup][setup]                                               | What do I install for Express or Koa, uploads and CORS? Which settings does my compiler need?             |
+| [Servers][server]                                            | Which options are there? How do I add it to my own application? Express or Koa?                           |
+| [Controllers][controllers]                                   | How do I write routes, prefixes and base classes, and use the request and the response?                   |
+| [Parameters][parameters]                                     | How do I read a query, a body, a file, a cookie, a session? How is it converted?                          |
+| [Responses][responses]                                       | How do I set a status, a header or a cookie, redirect, stream, send events, validate what goes out?       |
+| [Middlewares and interceptors][middlewares-and-interceptors] | How do I run code before or after an action? In which order?                                              |
+| [Errors][errors]                                             | What does the client get? How do I log errors, answer a 404, or change the format?                        |
+| [Validation and transformation][validation]                  | How do I use groups, unions, zod, `snake_case` names, or the user in a rule?                              |
+| [Authorization][authorization]                               | How do I check a token and roles, and get the current user?                                               |
+| [Service containers][containers]                             | How do I inject services, one for the server or one for each request?                                     |
+| [OpenAPI][openapi]                                           | How do I make a Swagger document, also in OpenAPI 3.0 or for Amazon API Gateway?                          |
+| [Extending the library][extending]                           | How do I write a parameter decorator, or a driver? How do I read the metadata?                            |
+| [Decorators][decorators]                                     | Which decorators are there, and what do they take?                                                        |
+| [Recipes][recipes]                                           | How do I send a file, check a webhook, page a list, show Swagger UI, test a controller, log a request id? |
 
 ## Migrating
 

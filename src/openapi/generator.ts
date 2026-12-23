@@ -14,7 +14,7 @@ import { findUnknownTypes } from '../metadata-builder/param-checks.js';
 import { classList } from '../utils/class-list.util.js';
 import { isApplicationClass } from '../utils/design-types.util.js';
 import { OWN_NAMES, plainNames } from '../utils/plain-names.util.js';
-import { checkActionRoute, normalizeRoutePrefix } from '../utils/route.util.js';
+import { checkActionRoute, normalizeRoutePrefix, readRoute } from '../utils/route.util.js';
 import type {
   HttpMethod,
   OpenApiDocument,
@@ -42,7 +42,7 @@ import {
   pathItemsOf,
 } from './utils/document.util.js';
 import { mergeValue } from './utils/merge.util.js';
-import { pathTemplates, type PathTemplate } from './utils/path-templates.util.js';
+import { pathTemplates } from './utils/path-templates.util.js';
 import { withProblemDetails } from './utils/problem-details-schemas.util.js';
 import { danglingRefs } from './utils/references.util.js';
 import { tagOf } from './utils/words.util.js';
@@ -185,7 +185,7 @@ class DocumentGenerator {
       this.options.onSkip?.({ controller: controller.target, method: action.method, reason }),
     );
     if (route === undefined) return;
-    const templates = templatesOf(route, label);
+    const templates = readRoute(route, label, () => pathTemplates(route));
     const params = documentedParams(action, label);
     this.params.push(...params);
     const classParams = params.filter(
@@ -423,21 +423,6 @@ function documentedRoute(action: ActionMetadata, prefix: string, skip: (reason: 
     return undefined;
   }
   return route;
-}
-
-/**
- * The OpenAPI paths of the route of an action, which the routers read with path-to-regexp 8.
- */
-function templatesOf(route: string, label: string): PathTemplate[] {
-  try {
-    return pathTemplates(route);
-  } catch (error) {
-    throw new TypeError(
-      `The route '${route}' of ${label} is not in the syntax of path-to-regexp 8, which Express 5 and ` +
-        "@koa/router read: write an optional part as '{/:id}' and a wildcard as '*path'.",
-      { cause: error },
-    );
-  }
 }
 
 /**

@@ -26,6 +26,7 @@ import { uploadFields, uploadOptions } from '../utils/upload-options.util.js';
 import { isClass, missingMethodError } from '../utils/method-class.util.js';
 import { hasUnreadBody } from '../utils/request-body.util.js';
 import { requestValue } from '../utils/request-values.util.js';
+import { nameOfAction } from '../utils/class-name.util.js';
 import { routeMethodOf } from '../utils/route-method.util.js';
 import { getFromContainer } from '../container/container.js';
 import type { ClassConstructor } from '../interfaces/class-constructor.type.js';
@@ -33,7 +34,7 @@ import { HttpError } from '../http-error/http-error.js';
 import { InternalServerError } from '../http-error/internal-server-error.js';
 import { NotFoundError } from '../http-error/not-found-error.js';
 import { PROBLEM_JSON } from '../utils/problem-details.util.js';
-import { prefixMatcher } from '../utils/route.util.js';
+import { prefixMatcher, readRoute } from '../utils/route.util.js';
 import { sendActionResult } from './utils/action-result.util.js';
 import { bodyParserOf } from './utils/body-parser.util.js';
 import { checkExpressDriverOptions } from './utils/driver-options.util.js';
@@ -248,7 +249,8 @@ export class ExpressDriver extends BaseDriver {
     );
 
     const method = routeMethodOf(this.router, actionMetadata.type, 'Express') as RouteMethod;
-    method.call(this.router, actionMetadata.fullRouteWithPrefix(this.routePrefix), ...handlers);
+    const route = actionMetadata.fullRouteWithPrefix(this.routePrefix);
+    readRoute(route, nameOfAction(actionMetadata), () => method.call(this.router, route, ...handlers));
   }
 
   /**

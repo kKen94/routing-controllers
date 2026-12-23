@@ -210,6 +210,27 @@ export function checkActionRoute(
 }
 
 /**
+ * Runs what reads a route with path-to-regexp 8, whose own errors name neither the action nor the syntax that takes the
+ * place of the one that it refuses.
+ *
+ * @param route - The whole route, with its prefix.
+ * @param label - The controller and the method of the action, such as 'UserController.list'.
+ * @param read - What reads the route.
+ */
+export function readRoute<T>(route: string | RegExp, label: string, read: () => T): T {
+  try {
+    return read();
+  } catch (error) {
+    throw new TypeError(
+      `The route '${String(route)}' of ${label} is not in the syntax of path-to-regexp 8, which Express 5 and ` +
+        "@koa/router read: write an optional part as '{/:id}', a wildcard as '/*path', and a pattern, such as " +
+        "'/:id(\\d+)', as a regular expression route.",
+      { cause: error },
+    );
+  }
+}
+
+/**
  * Stops a regular expression route that no request can reach. The base route is plain text in front of the expression:
  * it must start with a slash, and route syntax, as in '/users/:id', has a meaning only in front of a string route.
  * Without a base route, each alternative of the pattern must be able to match a slash first: only a pattern that cannot

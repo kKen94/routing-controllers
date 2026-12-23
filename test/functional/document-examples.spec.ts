@@ -1,4 +1,5 @@
-import { Body, Get, JsonController, Post, QueryParams, type AnyClass } from '../../src';
+import { Body, Get, JsonController, Post, QueryParams, UnauthorizedError, type AnyClass } from '../../src';
+import type { createExpressServer } from '../../src/express';
 import { ResponseSchema } from '../../src/openapi';
 import { blockOf, DOCUMENTS, exportsOf } from '../utilities/document-examples';
 import { drivers } from '../utilities/drivers';
@@ -226,4 +227,27 @@ describe.each(drivers)('the examples of the documents on %s', (_driver, create) 
       });
     }
   });
+});
+
+it('the errorFormatter of the migration guide keeps the shape of 0.11 and the headers of the error', async () => {
+  @JsonController('/orders')
+  class OrderController {
+    @Get('/')
+    get(): never {
+      throw new UnauthorizedError('Sign in.', { headers: { 'WWW-Authenticate': 'Bearer realm="api"' } });
+    }
+  }
+  const { app } = exportsOf('Keeps the headers of the error', { UserController: OrderController }) as {
+    app: ReturnType<typeof createExpressServer>;
+  };
+  const server = await listen(app);
+  try {
+    const response = await fetch(`${server.url}/orders`);
+    expect(await response.json()).toEqual({ name: 'UnauthorizedError', message: 'Sign in.' });
+    expect(response.status).toBe(401);
+    expect(response.headers.get('content-type')).toBe('application/json; charset=utf-8');
+    expect(response.headers.get('www-authenticate')).toBe('Bearer realm="api"');
+  } finally {
+    await server.close();
+  }
 });

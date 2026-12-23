@@ -60,14 +60,11 @@ const app = createExpressServer({
 });
 ```
 
-`whitelist` strips the properties that have no rule, and `forbidNonWhitelisted` rejects them. One name goes through:
-that of a property which the request writes under [another name](#names-in-requests-and-responses), such as `maxItems`
-for `max_items`. class-transformer drops it before the validation, so that the property keeps its default: a client that
-sends it gets no error. `validate: false` on a parameter, or `validation: false` on the server, turns validation off;
-`validate: true`, or options, on a parameter turn it on for that parameter even then. The whitelist strips the instance
-that class-transformer builds from the request, never an object of your application: a value that already is an instance
-of the class of the parameter, such as a user in the session or the state, is validated without `whitelist` and
-`forbidNonWhitelisted`, and left as it is.
+`whitelist` strips the properties that have no rule, and `forbidNonWhitelisted` rejects them. `validate: false` on a
+parameter, or `validation: false` on the server, turns validation off; `validate: true`, or options, on a parameter turn
+it on for that parameter even then. The whitelist strips the instance that class-transformer builds from the request,
+never an object of your application: a value that already is an instance of the class of the parameter, such as a user
+in the session or the state, is validated without `whitelist` and `forbidNonWhitelisted`, and left as it is.
 
 ## One of several classes
 

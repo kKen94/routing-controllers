@@ -29,6 +29,10 @@ const app = createExpressServer({
 });
 ```
 
+`userFromToken` is a function of yours, which verifies the token and finds its user. For a JWT, a library such as
+[jose](https://github.com/panva/jose) verifies the signature and the expiry. Catch its error for a wrong token, and
+return `undefined`: an error that leaves the checker is a 500, unless it has a 4xx status.
+
 The checker receives the action and the roles: those of the controller first, then those of the action, here
 `['admin', 'auditor']`. The request of the action is `unknown`, since the library serves either framework: the checker
 casts it to the type of its framework, as `action.request as Request` does above

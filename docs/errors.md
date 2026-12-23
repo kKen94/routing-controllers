@@ -354,8 +354,8 @@ your own after `useExpressServer`.
 
 ## Startup errors
 
-A server whose configuration cannot work stops when it starts, before it registers any route. The error names what is
-wrong and the fix:
+A server whose configuration cannot work stops when it starts. The error names what is wrong and the fix, and comes
+before any route is registered, but for the syntax of a route, which the router reads as it registers it:
 
 - a `ParamConfigurationError` lists every parameter that cannot be handled: an unknown type, a class-typed `@Param()`, a
   validated class without rules or with a `@ValidateNested()` property without a class, a class that class-transformer
@@ -376,6 +376,8 @@ wrong and the fix:
   `errorFormatter` or `onLateError` that is not a function, an `authorizationChallenge` that is not the value of a
   header, a `responseValidation` with `whitelist` and without `forbidNonWhitelisted`, and the options of
   routing-controllers 0.11, `classToPlainTransformOptions`, `plainToClassTransformOptions` and `errorOverridingMap`;
+- a `TypeError` for a route that is not in [the syntax of the routers](controllers.md#routes), such as `/:id?`, whose
+  `cause` is the error of the router;
 - a `TypeError` that lists the actions whose responses `responseValidation` would all refuse, or not check: a class of
   their `@ResponseSchema()` without validation rules, while `forbidUnknownValues` is on, its default, with a
   `@ValidateNested()` property without a class, or that class-transformer refuses for every value. Without the option,

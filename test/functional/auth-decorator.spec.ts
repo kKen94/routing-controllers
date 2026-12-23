@@ -35,6 +35,16 @@ function serveWith(create: ServerFactory, authorizationChecker: AuthorizationChe
 }
 
 describe.each(drivers)('@Authorized() on %s', (_driver, create) => {
+  describe('with a checker that lets the error of a wrong token through', () => {
+    const server = serveWith(create, () => Promise.reject(new Error('signature verification failed')));
+
+    it('answers a 500 that says nothing of it', async () => {
+      const response = await fetch(`${server.url}/auth1`);
+      expect(response.status).toBe(500);
+      expect(await response.text()).not.toContain('signature');
+    });
+  });
+
   describe('Controller responds with value when Authorization succeeds (async)', () => {
     const server = serveWith(create, () => later(true));
 

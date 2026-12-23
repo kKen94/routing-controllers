@@ -33,6 +33,10 @@ declare class PostRecord {
   title: string;
   body: string;
 }
+declare class Credentials {
+  email: string;
+  password: string;
+}
 declare class User {
   id: number;
   email: string;
@@ -68,6 +72,9 @@ declare const reports: Repository<object>;
 declare const audits: Repository<object>;
 declare const tagRepository: Repository<Tag>;
 declare const invoices: { list(tenantId: string): Promise<object[]> };
+declare const books: {
+  findAndCount(options: { skip: number; take: number }): Promise<[{ title: string }[], number]>;
+};
 declare const catalog: { find(id: number): ProductDto };
 declare const prices: import('node:events').EventEmitter;
 declare const webhookSecret: string;
@@ -78,6 +85,7 @@ declare const logger: {
   error(message: string, ...details: unknown[]): void;
 };
 declare function sendWelcome(email: string): Promise<void>;
+declare function signIn(credentials: Credentials): Promise<string>;
 declare function buildReport(query: unknown): string;
 declare function userFromToken(authorization: string | undefined): Promise<User | undefined>;
 `;

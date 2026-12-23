@@ -97,6 +97,10 @@ app.listen(3000);
 
 ## Options
 
+Their type is `ExpressServerOptions`, from `@kken94/routing-controllers/express`, or `KoaServerOptions`, from
+`@kken94/routing-controllers/koa`. `RoutingControllersOptions`, from `@kken94/routing-controllers`, is the part that
+both frameworks share: all but `cors`, `multer` and `bodyParser`.
+
 | Option                   | Default | Description                                                                                                                                     |
 | ------------------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `controllers`            | none    | The controller classes, decorated with `@Controller()` or `@JsonController()`, in the order their routes are registered.                        |

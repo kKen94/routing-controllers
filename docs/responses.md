@@ -75,9 +75,11 @@ source(@Param('id') id: number) {
 }
 ```
 
-The headers of an action apply to its successful responses only, never to its errors. `@ContentType()`, or
-`@Header('Content-Type', ...)`, which means the same, also decides how the result goes out: as JSON when it is a JSON
-type, such as `application/vnd.api+json`, and as it is otherwise, so that a string of CSV has no quotes.
+The headers that these decorators set go out with the successful responses only, never with an error. A cookie is set on
+the `@Res()`: [How do I set a cookie on a response?](recipes.md#how-do-i-set-a-cookie-on-a-response) shows how.
+`@ContentType()`, or `@Header('Content-Type', ...)`, which means the same, also decides how the result goes out: as JSON
+when it is a JSON type, such as `application/vnd.api+json`, and as it is otherwise, so that a string of CSV has no
+quotes.
 
 A redirect has the status 302, or the 3xx status of `@HttpCode()`: `@HttpCode(301)` for a permanent one, or
 `@HttpCode(307)` and `@HttpCode(308)` to have the client send the same method and body again.

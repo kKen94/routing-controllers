@@ -34,12 +34,15 @@ up to 0.11.3. Three packages move together, and so does the framework, to Expres
    npm uninstall koa @koa/router koa-bodyparser @koa/multer multer @types/koa @types/koa__multer
    ```
 
-3. Install the new ones, as in [Setup](docs/setup.md#installation), with the modules for uploads, CORS and sessions,
-   which npm no longer installs for you:
+3. Install the new ones, with the modules for uploads, CORS and sessions, which npm no longer installs for you.
+   [Setup](docs/setup.md#installation) has those for Koa too:
 
    ```bash
    npm install @kken94/routing-controllers @kken94/class-transformer @kken94/class-validator reflect-metadata express
    npm install --save-dev @types/express
+
+   # Uploads
+   npm install multer && npm install --save-dev @types/multer
    ```
 
 4. Change the imports to the `@kken94` packages, in your request and response classes too. What belongs to a framework
@@ -132,20 +135,22 @@ and 2.0 answers:
 - The errors without an action, such as those of global middlewares, are problem details when all the actions of the
   server are JSON, text when none is, and else what the `Accept` header prefers. They were text.
 - A custom rule that throws is a 500, where it was a 400.
-- An error response has no header that the action sets for its successes, and has `Cache-Control: no-store` and
-  `X-Content-Type-Options: nosniff`.
+- An error response has none of the headers that the decorators of the action set, such as `@Header()`, and has
+  `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
 
 To keep the old shape for your clients while they change, use an `errorFormatter`:
 
 ```typescript
 import { createExpressServer } from '@kken94/routing-controllers/express';
 
-const app = createExpressServer({
+export const app = createExpressServer({
   controllers: [UserController],
   errorFormatter: (error, action, response) => {
     if (typeof response.body !== 'object' || response.body === null) return response; // an error in text
     const { name, detail, title, errors } = response.body as Record<string, unknown>;
-    return { status: response.status, body: { name, message: detail ?? title, errors } };
+    // Keeps the headers of the error, such as WWW-Authenticate, but for the type of the problem details.
+    const { 'Content-Type': _type, ...headers } = response.headers ?? {};
+    return { status: response.status, headers, body: { name, message: detail ?? title, errors } };
   },
 });
 ```
@@ -309,8 +314,8 @@ From 0.11 and from 1.x:
 - `@Header('Content-Type', ...)` means the same as `@ContentType()`, and decides whether a string is sent as JSON.
 - An action of a `@JsonController()` with `@ContentType('text/csv')` answers its errors as problem details, and reads
   JSON bodies only.
-- Under NDJSON and JSON Lines a string goes out as it is, and an action of a `@Controller()` answers its errors in text.
-  Under `text/event-stream` a list or an object is a 500: return an async iterable.
+- Under NDJSON, JSON Lines and `application/json-seq` a string goes out as it is, and an action of a `@Controller()`
+  answers its errors in text. Under `text/event-stream` a list or an object is a 500: return an async iterable.
 - On Express, a `HEAD` request for a stream, and a stream with a 204, are answered at once.
 
 From 0.11:
@@ -359,13 +364,17 @@ From 0.11:
 
 #### Imports
 
-| In 0.11                                                                      | In 2.0                                      |
-| ---------------------------------------------------------------------------- | ------------------------------------------- |
-| `createExpressServer`, `useExpressServer`, `ExpressDriver`, their interfaces | from `@kken94/routing-controllers/express`  |
-| `createKoaServer`, `useKoaServer`, `KoaDriver`, `KoaMiddlewareInterface`     | from `@kken94/routing-controllers/koa`      |
-| everything of routing-controllers-openapi                                    | from `@kken94/routing-controllers/openapi`  |
-| the rest                                                                     | from `@kken94/routing-controllers`          |
-| deep imports, such as the classes of `error/`                                | from the root: the build folders are closed |
+| In 0.11                                                                      | In 2.0                                                                           |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `createExpressServer`, `useExpressServer`, `ExpressDriver`, their interfaces | from `@kken94/routing-controllers/express`                                       |
+| `createKoaServer`, `useKoaServer`, `KoaDriver`, `KoaMiddlewareInterface`     | from `@kken94/routing-controllers/koa`                                           |
+| everything of routing-controllers-openapi                                    | from `@kken94/routing-controllers/openapi`                                       |
+| `RoutingControllersOptions` with `cors`, `multer` or `bodyParser`            | `ExpressServerOptions` from the entry `/express`, `KoaServerOptions` from `/koa` |
+| `JSONSchema` and the rest of class-validator-jsonschema                      | from `@kken94/class-validator/json-schema`: [its changes][json-schema]           |
+| the rest                                                                     | from `@kken94/routing-controllers`                                               |
+| deep imports, such as the classes of `error/`                                | from the root: the build folders are closed                                      |
+
+[json-schema]: https://github.com/kKen94/class-validator/blob/main/MIGRATION.md#from-class-validator-jsonschema
 
 #### Names and types
 
@@ -398,6 +407,7 @@ The server stops, and names what is wrong and the fix, for:
 
 - a parameter whose type is unknown: reflect-metadata is missing or late, the class came with `import type`, or the type
   is an interface or a union: see [the type option](docs/parameters.md#the-type-option);
+- a route in the syntax of 0.11, such as `/:id?`, or without its slash, one at a time: see [Routes](#routes);
 - a class without rules, which 0.11 let through: `forbidUnknownValues` is on, the default of class-validator. Give the
   class its rules, or `validate: false` to the parameter;
 - a glob string, or a class without the decorator of its list. A function
@@ -414,15 +424,16 @@ The server stops, and names what is wrong and the fix, for:
 Routes follow path-to-regexp 8, as those of Express 5. The
 [guide of Express](https://expressjs.com/en/guide/migrating-5.html) lists its other changes.
 
-| In 0.11                                    | In 2.0                                                                 |
-| ------------------------------------------ | ---------------------------------------------------------------------- |
-| `/users/:id?`                              | `/users{/:id}`, with `@Param('id', { required: false })`               |
-| `/files/*`                                 | `/files/*path`                                                         |
-| `/:id(\\d+)`                               | a regular expression, `/^\/(?<id>\d+)$/`                               |
-| `@Get('list')`                             | `@Get('/list')`: it answered `/userslist`, and now stops the server    |
-| `@Controller('api/users')`                 | `@Controller('/api/users')`                                            |
-| `@Get(/^users$/)`                          | `@Get(/^\/users$/)`                                                    |
-| `@Get(/…/)` in `@Controller('/users/:id')` | the parameter in the expression: `/^\/(?<id>\d+)\/posts$/` in `/users` |
+| In 0.11                                     | In 2.0                                                                 |
+| ------------------------------------------- | ---------------------------------------------------------------------- |
+| `/users/:id?`                               | `/users{/:id}`, with `@Param('id', { required: false })`               |
+| `/files/*`                                  | `/files/*path`                                                         |
+| `/:id(\\d+)`                                | `/:id` with `id: number`: anything else is a 400                       |
+| the same, when another route takes the rest | `/^\/(?<id>\d+)$/`, which the [OpenAPI document](#openapi) leaves out  |
+| `@Get('list')`                              | `@Get('/list')`: it answered `/userslist`, and now stops the server    |
+| `@Controller('api/users')`                  | `@Controller('/api/users')`                                            |
+| `@Get(/^users$/)`                           | `@Get(/^\/users$/)`                                                    |
+| `@Get(/…/)` in `@Controller('/users/:id')`  | the parameter in the expression: `/^\/(?<id>\d+)\/posts$/` in `/users` |
 
 ### OpenAPI
 

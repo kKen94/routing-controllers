@@ -25,10 +25,12 @@ import { ownValue } from '../utils/own-value.util.js';
 import { isClass, missingMethodError } from '../utils/method-class.util.js';
 import { hasUnreadBody } from '../utils/request-body.util.js';
 import { requestValue } from '../utils/request-values.util.js';
+import { nameOfAction } from '../utils/class-name.util.js';
 import { routeMethodOf } from '../utils/route-method.util.js';
 import {
   areDecodable,
   prefixMatcher,
+  readRoute,
   regExpParamNames,
   regExpParams,
   undecodableParamError,
@@ -202,7 +204,8 @@ export class KoaDriver extends BaseDriver {
     );
 
     const method = routeMethodOf(this.router, actionMetadata.type, '@koa/router') as RouteMethod;
-    method.call(this.router, route, guardedRoute(middlewares, this.prefixTest()));
+    const guarded = guardedRoute(middlewares, this.prefixTest());
+    readRoute(route, nameOfAction(actionMetadata), () => method.call(this.router, route, guarded));
   }
 
   /**

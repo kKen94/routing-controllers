@@ -20,22 +20,24 @@ its results, as JSON, NDJSON or server-sent events. Your rules and transforms re
 of several classes, and `@RawBody()` gives the bytes of a body.
 
 This section lists the changes from 1.0.1. From routing-controllers 0.11, read [its migration guide][from-011] instead,
-which has the changes of 1.0 too. Everyone upgrades the three `@kken94` packages in one command. Then most projects meet
-the first four breaking changes, on what a 400 says and on what is one, which show only when a request comes in: [the
-guide from 1.x][from-1x] has a script that finds the places. Who has a driver of their own reads the last group too.
+which has the changes of 1.0 too. Everyone upgrades the three `@kken94` packages in one command. Most projects then meet
+only the first group of breaking changes, on what is a 400 and what it says. They show when a request comes in, not when
+you compile: [the guide from 1.x][from-1x] has a script that finds the places. The groups on drivers are for those who
+wrote one.
 
 ### Breaking Changes
 
 #### Requests and the errors of a validation
 
-- `@kken94/class-transformer` and `@kken94/class-validator` must be 2.0: npm stops with `ERESOLVE` otherwise. A missing
-  object with `@ValidateNested()` is then a 400: see their changelogs, [here][class-transformer-changelog] and
-  [here][class-validator-changelog].
+- `@kken94/class-transformer` and `@kken94/class-validator` must be 2.0: npm stops with `ERESOLVE` otherwise. They have
+  changes of their own: see [the changelog of the first][class-transformer-changelog] and [of the
+  second][class-validator-changelog].
 - The 400 of a validation names the properties as the client does, such as `first_name`, with the values that it sent.
   They were those of the class. `validation: { propertyPath: property => [property] }` gives them again.
   [class-transformer#1705], [class-validator#220], [class-validator#1273]
 - Each wrong item of a list has an error of its own, in the `children` of the list, as `tags[1] (isString)`. They were
   together in its `constraints`.
+- A missing object with `@ValidateNested()` is a 400, unless it has `@IsOptional()`.
 - An object whose discriminator has an unknown name, or none, is a 400 that lists the names. It was an instance of the
   base class. [class-transformer#1762], [class-validator#2199], [class-validator#1033]
 - One value for a list is [a list of one][lists-of-one] in a form, a query and the like, also for a `Set` and a renamed
@@ -54,8 +56,8 @@ guide from 1.x][from-1x] has a script that finds the places. Who has a driver of
 - `@Header('Content-Type', ...)` means the same as `@ContentType()`: with `text/csv`, a string goes out without quotes.
 - An action of a `@JsonController()` with `@ContentType('text/csv')` answers its errors as problem details, no longer in
   text, and refuses a body that is not JSON with a 415.
-- Under NDJSON, JSON Lines and `application/json-seq`, a string goes out as it is, where it was a JSON string, and an
-  action of a `@Controller()` answers its errors in text.
+- Under NDJSON and JSON Lines, a string goes out as it is, where it was a JSON string, and an action of a
+  `@Controller()` answers its errors in text.
 - Under `text/event-stream`, a result that holds no events, such as a list, is a 500.
 - The schemas of the OpenAPI document have the defaults of the classes: `quantity = 1` is optional in a request, and a
   class of a request and a response has two schemas, `Item` and `ItemOutput`.
@@ -115,26 +117,38 @@ guide from 1.x][from-1x] has a script that finds the places. Who has a driver of
 
 ### Fixed
 
-- `responseValidation` accepts a right result whose class has names, exclusions or groups for the responses alone, and
-  no longer takes the default of a class for a property that is missing. Its errors have the names that go out.
+#### Requests and routes
+
 - `?page_size=20` is converted for `@Expose({ name: 'page_size' }) pageSize: number`, and under a naming policy.
+- A route in the syntax of routing-controllers 0.11, such as `/:id?`, stops the server with an error that names the
+  action and the new syntax. It was that of the router, with the path alone.
+- A class of `@QueryParams()` whose properties all have `@Type()` needs no types recorded by the compiler.
+- Express: an action of a `@JsonController()` with `@ContentType('text/csv')` reads its JSON body.
+- Koa: an action takes the body that a platform such as Cloud Functions parsed before it.
+- Koa: a body without a `Content-Length` over HTTP/2 counts as a body.
+
+#### Responses
+
+- `responseValidation` accepts a right result whose class has names, exclusions or groups for the responses alone. Its
+  errors have the names that go out, and a missing property no longer takes the default of its class.
 - An `ObjectId`, a decimal or a date of a library in a result goes out as its `toJSON()` writes it, and a `bigint` as
   its digits.
-- The OpenAPI document follows the naming policies, the groups and the versions of the server, and shows
-  `constraintValues` in `ValidationError`.
-- The script of the guide that prepares OpenAPI 3.0 converts the tuples of `@IsTuple()`.
-- An `errorFormatter` receives a body that can always be written as JSON, also for values nested thousands of levels
-  deep.
-- A stream that an action returned is closed when an interceptor fails after it.
 - A result without a prototype, such as a row of `node:sqlite`, goes through class-transformer.
-- A class of `@QueryParams()` whose properties all have `@Type()` needs no types recorded by the compiler.
+- An `errorFormatter` receives a body that can always be written as JSON, however deep its values are nested.
+
+#### OpenAPI
+
+- The document follows the naming policies, the groups and the versions of the server, and shows `constraintValues` in
+  `ValidationError`.
+- The script of the guide that prepares OpenAPI 3.0 converts the tuples of `@IsTuple()`.
+
+#### Streams
+
 - A stream of objects no longer stops the process on Node.js 22.
-- Express: an action of a `@JsonController()` with `@ContentType('text/csv')` reads its JSON body.
+- A stream that an action returned is closed when an interceptor fails after it.
 - Express: a `HEAD` request for a stream, and a stream with a 204, are answered at once.
 - Express: a stream that closes before its end is an error, a large stream of another library goes out whole, and one
   that the action returns after its client left is destroyed. Each could stay open.
-- Koa: an action takes the body that a platform such as Cloud Functions parsed before it.
-- Koa: a body without a `Content-Length` over HTTP/2 counts as a body.
 
 ## [1.0.1][v1.0.1] - 2026-12-22
 

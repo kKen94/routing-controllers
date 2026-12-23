@@ -3,8 +3,12 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { Body, Get, HttpError, JsonController, Post, type AnyClass } from '../../src';
-import { createExpressServer } from '../../src/express';
+import type { Response as ExpressResponse } from 'express';
+import type { Context } from 'koa';
+import multer from 'multer';
+import { Body, Ctx, Get, HttpError, JsonController, Post, Res, type AnyClass } from '../../src';
+import { createExpressServer, type ExpressServerOptions } from '../../src/express';
+import { createKoaServer } from '../../src/koa';
 import type { RoutingControllersOptions } from '../../src';
 import { routingControllersToSpec } from '../../src/openapi';
 import { exportsOf } from '../utilities/document-examples';
@@ -149,8 +153,17 @@ describe('the recipe', () => {
     expect(info).toHaveBeenLastCalledWith('[no request] start');
   });
 
-  it('describes a page of any class', () => {
-    const { BookController } = exportsOf('function PageOf') as Record<string, AnyClass>;
+  it('pages a list, and describes the page', async () => {
+    const findAndCount = jest.fn(() => Promise.resolve([[{ title: 'Emma' }], 41]));
+    const { BookController } = exportsOf('function PageOf', { books: { findAndCount } }) as Record<string, AnyClass>;
+    await withServer({ controllers: [BookController!] }, async url => {
+      const response = await fetch(`${url}/books?page=3&limit=5`);
+      expect(await response.json()).toEqual({ items: [{ title: 'Emma' }], total: 41 });
+      expect((await fetch(`${url}/books`)).status).toBe(200);
+      expect((await fetch(`${url}/books?limit=500`)).status).toBe(400);
+    });
+    expect(findAndCount.mock.calls).toEqual([[{ skip: 10, take: 5 }], [{ skip: 0, take: 20 }]]);
+
     const { schemas } = routingControllersToSpec({ controllers: [BookController!] }).components!;
     expect(schemas).toMatchObject({
       BookPage: {
@@ -165,7 +178,56 @@ describe('the recipe', () => {
     expect(schemas).not.toHaveProperty('Page');
   });
 
-  it('serves the OpenAPI document', async () => {
+  it('sets a cookie on a response', async () => {
+    const signIn = jest.fn(() => Promise.resolve('t1'));
+    const { LoginController } = exportsOf('class LoginController', { Credentials: Object, signIn }) as Record<
+      string,
+      AnyClass
+    >;
+    await withServer({ controllers: [LoginController!] }, async url => {
+      const response = await fetch(`${url}/sessions`, jsonRequest({ email: 'ada@example.com', password: 'p' }));
+      expect(response.headers.get('set-cookie')).toBe('token=t1; Path=/; HttpOnly; Secure; SameSite=Lax');
+      expect(await response.json()).toEqual({ signedIn: true });
+    });
+  });
+
+  it('sends a cookie with the error that comes after it', async () => {
+    @JsonController('/late')
+    class LateController {
+      @Get('/')
+      get(@Res() response: ExpressResponse): never {
+        response.cookie('token', 't1');
+        throw new HttpError(409);
+      }
+    }
+    await withServer({ controllers: [LateController] }, async url => {
+      const response = await fetch(`${url}/late`);
+      expect([response.status, response.headers.get('set-cookie')]).toEqual([409, 'token=t1; Path=/']);
+    });
+  });
+
+  it('sets a secure cookie on Koa over HTTPS only, which a trusted proxy may take', async () => {
+    @JsonController('/sessions')
+    class LoginController {
+      @Get('/')
+      get(@Ctx() context: Context): object {
+        context.cookies.set('token', 't1', { secure: true });
+        return {};
+      }
+    }
+    const app = createKoaServer({ controllers: [LoginController] });
+    const server = await listen(app);
+    const get = (): Promise<Response> => fetch(`${server.url}/sessions`, { headers: { 'x-forwarded-proto': 'https' } });
+    try {
+      expect((await get()).status).toBe(500);
+      app.proxy = true;
+      expect((await get()).headers.get('set-cookie')).toBe('token=t1; path=/; secure; httponly');
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('serves the OpenAPI document and the page of Swagger UI', async () => {
     @JsonController('/pets')
     class PetController {
       @Get('/')
@@ -180,6 +242,9 @@ describe('the recipe', () => {
     try {
       const document = (await (await fetch(`${server.url}/openapi.json`)).json()) as { paths: object };
       expect(Object.keys(document.paths)).toEqual(['/pets/']);
+      const page = await fetch(`${server.url}/docs`);
+      expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8');
+      expect(await page.text()).toContain("SwaggerUIBundle({ url: '/openapi.json', dom_id: '#ui' })");
     } finally {
       await server.close();
     }
@@ -187,7 +252,7 @@ describe('the recipe', () => {
 
   it('starts a server for a test', async () => {
     const { startServer } = exportsOf('function startServer') as {
-      startServer: (options: RoutingControllersOptions) => Promise<{ url: string; close: () => void }>;
+      startServer: (options: ExpressServerOptions) => Promise<{ url: string; close: () => void }>;
     };
     @JsonController('/pings')
     class PingController {
@@ -196,7 +261,7 @@ describe('the recipe', () => {
         return { pong: true };
       }
     }
-    const { url, close } = await startServer({ controllers: [PingController] });
+    const { url, close } = await startServer({ controllers: [PingController], multer });
     try {
       expect(await (await fetch(`${url}/pings`)).json()).toEqual({ pong: true });
     } finally {
