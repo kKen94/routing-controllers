@@ -4,6 +4,9 @@
 export default {
   testRunner: 'jest',
   jest: { configFile: 'jest.config.js' },
+  // Each process runs the tests again and again, and by default lets its heap grow by gigabytes before it cleans it: a
+  // process for each core would then fill the memory, and slow tests would count as mutants caught. This is enough.
+  testRunnerNodeArgs: ['--max-old-space-size=1000'],
   // A mutant that does not compile is left out, instead of counting as caught by the tests that fail to compile it.
   checkers: ['typescript'],
   tsconfigFile: 'tsconfig.json',
