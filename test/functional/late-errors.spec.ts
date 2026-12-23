@@ -1,4 +1,4 @@
-import { Readable } from 'node:stream';
+import { Readable, Stream } from 'node:stream';
 import express from 'express';
 import type { NextFunction, Request, Response as ExpressResponse } from 'express';
 import type { Context, Next } from 'koa';
@@ -8,11 +8,13 @@ import { Get } from '../../src/decorators/get.decorator';
 import { JsonController } from '../../src/decorators/json-controller.decorator';
 import { UseAfter } from '../../src/decorators/use-after.decorator';
 import { BadRequestError } from '../../src/http-error/bad-request-error';
+import { InternalServerError } from '../../src/http-error/internal-server-error';
 import type { Action, LateErrorHandler } from '../../src/index';
 import { createExpressServer, useExpressServer } from '../../src/express';
 import { createKoaServer } from '../../src/koa';
 import { drivers } from '../utilities/drivers';
 import { Listening, listen } from '../utilities/listen';
+import { later, laterRejected } from '../utilities/requests';
 
 // The errors that come once a response is under way, after its headers were sent, can no longer change it: the default
 // error handler gives them to the onLateError option, the place to log them, and closes a response that Express cut
@@ -30,6 +32,24 @@ function failingStream(): { source: Readable; fail: () => void } {
   source.push('the first part');
   return { source, fail: () => source.destroy(new Error('the source failed')) };
 }
+
+/**
+ * The values of an action that gives two of them, then fails.
+ */
+async function* failingValues(failure: unknown): AsyncGenerator<unknown> {
+  yield { id: 1 };
+  yield await later({ id: 2 });
+  await laterRejected(failure);
+}
+
+/**
+ * The failures of an async iterable after its first value, and what is reported for each: one without a reason is an
+ * InternalServerError, as for an action.
+ */
+const valueFailures: [kind: string, failure: unknown, reported: Error][] = [
+  ['an error', new Error('the cursor failed'), new Error('the cursor failed')],
+  ['a failure without a reason', undefined, new InternalServerError('Internal Server Error')],
+];
 
 /**
  * Waits for the late errors that a handler records.
@@ -94,6 +114,150 @@ describe('late errors on Express', () => {
     expect((late[0]?.[1].request as Request).path).toBe('/late/stream');
     expect(errorFormatter).not.toHaveBeenCalled();
     expect((await fetch(`${server.url}/late/ok`)).status).toBe(200);
+  });
+
+  it.each(valueFailures)(
+    'gives %s of an async iterable after its first value to onLateError, and closes the response',
+    async (_kind, failure, reported) => {
+      @JsonController('/values')
+      class ValueController {
+        @Get('/')
+        values(): AsyncIterable<unknown> {
+          return failingValues(failure);
+        }
+      }
+      const late: unknown[] = [];
+      const errorFormatter = jest.fn();
+      server = await listen(
+        createExpressServer({
+          controllers: [ValueController],
+          onLateError: error => late.push(error),
+          errorFormatter,
+        }),
+      );
+
+      const response = await fetch(`${server.url}/values`);
+      expect(response.status).toBe(200);
+      await expect(response.text()).rejects.toThrow('terminated');
+      await lateErrorsReach(late, 1);
+
+      expect(late).toEqual([reported]);
+      expect(errorFormatter).not.toHaveBeenCalled();
+    },
+  );
+
+  it('takes a stream of the legacy API that closes without its end for one that failed', async () => {
+    @Controller('/closing-legacy')
+    class ClosingLegacyController {
+      @Get('/')
+      get(): Stream {
+        const source = new Stream();
+        setImmediate(() => source.emit('close'));
+        return source;
+      }
+    }
+    server = await listen(createExpressServer({ controllers: [ClosingLegacyController] }));
+    const response = await fetch(`${server.url}/closing-legacy`);
+    expect([response.status, await response.text()]).toEqual([500, 'Internal Server Error']);
+  });
+
+  it('takes a stream that closes right after its last byte for a whole one', async () => {
+    @Controller('/closing-after')
+    class ClosingAfterController {
+      // Its `end` never comes.
+      @Get('/')
+      get(): Readable {
+        const chunks = ['who', 'le', null];
+        return new Readable({
+          read() {
+            this.push(chunks.shift());
+            if (chunks.length === 0) this.destroy();
+          },
+        });
+      }
+    }
+    const late: unknown[] = [];
+    server = await listen(
+      createExpressServer({ controllers: [ClosingAfterController], onLateError: error => late.push(error) }),
+    );
+    const response = await fetch(`${server.url}/closing-after`);
+    expect([response.status, await response.text()]).toEqual([200, 'whole']);
+    expect(late).toEqual([]);
+  });
+
+  it('sends nothing more of a stream that goes on after its error', async () => {
+    @Controller('/going-on')
+    class GoingOnController {
+      // It emits the error by hand, as older libraries do, which leaves it open.
+      @Get('/')
+      get(): Readable {
+        const source = new Readable({ read: () => undefined });
+        setImmediate(() => {
+          source.emit('error', new Error('the source failed'));
+          source.push('more data');
+        });
+        return source;
+      }
+    }
+    server = await listen(createExpressServer({ controllers: [GoingOnController] }));
+    const response = await fetch(`${server.url}/going-on`);
+    expect([response.status, await response.text()]).toEqual([500, 'Internal Server Error']);
+    expect((await fetch(`${server.url}/going-on`)).status).toBe(500);
+  });
+
+  it('receives the failure of a stream that closes because its client left', async () => {
+    const failure = new Error('the file was not released');
+    @Controller('/unreleased')
+    class UnreleasedController {
+      @Get('/')
+      get(): Readable {
+        return new Readable({
+          read() {
+            this.push('data');
+          },
+          destroy(_error, callback) {
+            callback(failure);
+          },
+        });
+      }
+    }
+    const late: unknown[] = [];
+    server = await listen(
+      createExpressServer({ controllers: [UnreleasedController], onLateError: error => late.push(error) }),
+    );
+    const client = new AbortController();
+    const response = await fetch(`${server.url}/unreleased`, { signal: client.signal });
+    client.abort();
+    await expect(response.text()).rejects.toThrow('aborted');
+    await lateErrorsReach(late, 1);
+    expect(late).toEqual([failure]);
+  });
+
+  it('takes a stream that closes before its end for one that failed', async () => {
+    let source = failingStream().source;
+    @Controller('/closing')
+    class ClosingController {
+      @Get('/')
+      get(): Readable {
+        return source;
+      }
+    }
+    const late: unknown[] = [];
+    server = await listen(
+      createExpressServer({ controllers: [ClosingController], onLateError: error => late.push(error) }),
+    );
+
+    // Closed without an error, before the action returns it.
+    source.destroy();
+    const unsent = await fetch(`${server.url}/closing`);
+    expect([unsent.status, await unsent.text()]).toEqual([500, 'Internal Server Error']);
+    expect(late).toEqual([]);
+
+    source = failingStream().source;
+    const response = await fetch(`${server.url}/closing`);
+    source.destroy();
+    await expect(response.text()).rejects.toThrow('terminated');
+    expect(late).toEqual([expect.objectContaining({ code: 'ERR_STREAM_PREMATURE_CLOSE' })]);
   });
 
   it('gives the failure of an @UseAfter middleware after the answer to onLateError', async () => {
@@ -235,6 +399,33 @@ describe('late errors on Koa', () => {
     expect(late).toEqual([]);
   });
 
+  it.each(valueFailures)(
+    'leaves %s of an async iterable after its first value to the application, as that of any stream',
+    async (_kind, failure, reported) => {
+      @JsonController('/values')
+      class ValueController {
+        @Get('/')
+        values(): AsyncIterable<unknown> {
+          return failingValues(failure);
+        }
+      }
+      const late: unknown[] = [];
+      const emitted: unknown[] = [];
+      const app = createKoaServer({ controllers: [ValueController], onLateError: error => late.push(error) });
+      app.on('error', (error: unknown) => emitted.push(error));
+      server = await listen(app);
+
+      const response = await fetch(`${server.url}/values`);
+      expect(response.status).toBe(200);
+      await expect(response.text()).rejects.toThrow('terminated');
+      await lateErrorsReach(emitted, 2);
+
+      // Koa emits the error of a stream twice: when the stream fails, and when its response ends.
+      expect(emitted).toEqual([reported, reported]);
+      expect(late).toEqual([]);
+    },
+  );
+
   it('answers the failure of an @UseAfter middleware, which comes before Koa sends anything', async () => {
     const late: unknown[] = [];
     server = await listen(createKoaServer({ controllers: [LateController], onLateError: error => late.push(error) }));
@@ -260,6 +451,29 @@ describe.each(drivers)('the onLateError option on %s', (_driver, create) => {
     try {
       expect((await fetch(`${server.url}/plain`)).status).toBe(400);
       expect(onLateError).not.toHaveBeenCalled();
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('receives the failure of the clean-up of an async iterable without the default error handler too', async () => {
+    const failure = new Error('the connection was not released');
+    @JsonController('/values')
+    class ValueController {
+      @Get('/')
+      values(): AsyncIterable<unknown> {
+        const next = (): Promise<IteratorResult<unknown>> => later({ done: false, value: 1 });
+        return { [Symbol.asyncIterator]: () => ({ next, return: () => laterRejected(failure) }) };
+      }
+    }
+    const late: unknown[] = [];
+    const server = await listen(
+      create({ controllers: [ValueController], defaultErrorHandler: false, onLateError: error => late.push(error) }),
+    );
+    try {
+      expect((await fetch(`${server.url}/values`, { method: 'HEAD' })).status).toBe(200);
+      await lateErrorsReach(late, 1);
+      expect(late).toEqual([failure]);
     } finally {
       await server.close();
     }

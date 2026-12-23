@@ -302,8 +302,8 @@ export class KoaDriver extends BaseDriver {
   }
 
   /**
-   * Handles result of successfully executed controller action. With the `responseValidation` option, a result that
-   * goes out as JSON is validated first.
+   * Handles result of successfully executed controller action. A result that goes out value by value is sent once it
+   * gave the first one. With the `responseValidation` option, a result that goes out as JSON is validated first.
    */
   handleSuccess(result: unknown, action: ActionMetadata, options: Action): Promise<unknown> {
     const context = options.context as Context;
@@ -321,6 +321,9 @@ export class KoaDriver extends BaseDriver {
       return next();
     }
 
+    const opening = this.openValues(result, action, options, context.res);
+    if (opening !== undefined) return opening.then(stream => this.setResult(stream, action, options));
+
     const sent = this.transformResult(result, action, options);
     const checking = this.checkResponse(sent, action);
     if (checking !== undefined) return checking.then(() => this.setResult(sent, action, options));
@@ -328,8 +331,8 @@ export class KoaDriver extends BaseDriver {
   }
 
   /**
-   * Sets the result of an action on the context, as `transformResult` gave it, with the status of `resultStatus` and
-   * the headers of the action, then lets the next steps run.
+   * Sets the result of an action on the context, as `transformResult` or `openValues` gave it, with the status of
+   * `resultStatus` and the headers of the action, then lets the next steps run.
    */
   protected setResult(result: unknown, action: ActionMetadata, options: Action): Promise<unknown> {
     const context = options.context as Context;

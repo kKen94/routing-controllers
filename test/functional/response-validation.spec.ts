@@ -1,11 +1,15 @@
 import { Readable } from 'node:stream';
 import { Type } from '@kken94/class-transformer';
 import { IsEmail, IsInt, IsString, ValidateNested } from '@kken94/class-validator';
+import Koa from 'koa';
+import { ContentType } from '../../src/decorators/content-type.decorator';
 import { Controller } from '../../src/decorators/controller.decorator';
 import { Get } from '../../src/decorators/get.decorator';
+import { Header } from '../../src/decorators/header.decorator';
 import { HttpCode } from '../../src/decorators/http-code.decorator';
 import { JsonController } from '../../src/decorators/json-controller.decorator';
 import { Redirect } from '../../src/decorators/redirect.decorator';
+import { Res } from '../../src/decorators/res.decorator';
 import { ResponseValidationError } from '../../src/error/response-validation-error';
 import type { ErrorFormatter, RoutingControllersOptions } from '../../src/index';
 import { ResponseSchema } from '../../src/openapi';
@@ -13,6 +17,7 @@ import { drivers } from '../utilities/drivers';
 import type { ServerFactory } from '../utilities/drivers';
 import { serve } from '../utilities/listen';
 import { problem, SERVER_ERROR } from '../utilities/problems';
+import { later } from '../utilities/requests';
 
 // #745: the responseValidation option validates the results of the actions against their @ResponseSchema().
 
@@ -144,6 +149,55 @@ class ValidatedController {
     return Readable.from(['{"id":"one"}']);
   }
 
+  @Get('/values')
+  @ResponseSchema(UserDto, { isArray: true })
+  async *values(): AsyncGenerator<unknown> {
+    yield new UserEntity(1, 'ada@example.com');
+    yield await later(new UserEntity(2, 'grace@example.com'));
+  }
+
+  @Get('/first-value')
+  @ResponseSchema(UserDto, { isArray: true })
+  async *firstValue(): AsyncGenerator<unknown> {
+    yield await later({ id: 'one', email: 'ada@example.com' });
+  }
+
+  @Get('/later-value')
+  @ResponseSchema(UserDto, { isArray: true })
+  async *laterValue(): AsyncGenerator<unknown> {
+    yield* this.values();
+    yield { id: 'three', email: 'mary@example.com' };
+  }
+
+  // The values are a list, which this schema does not say.
+  @Get('/values-of-one')
+  @ResponseSchema(UserDto)
+  valuesOfOne(): AsyncIterable<unknown> {
+    return this.values();
+  }
+
+  @Get('/lines')
+  @ContentType('application/x-ndjson')
+  @ResponseSchema(UserDto)
+  lines(): AsyncIterable<unknown> {
+    return this.firstValue();
+  }
+
+  // The lines are no JSON, though the action is a JSON action, and its schema that of a JSON response.
+  @Get('/lines-by-the-response')
+  @ResponseSchema(UserDto)
+  linesByTheResponse(@Res() response: { set: (name: string, value: string) => unknown }): AsyncIterable<unknown> {
+    response.set('Content-Type', 'application/x-ndjson');
+    return this.firstValue();
+  }
+
+  @Get('/events')
+  @ContentType('text/event-stream')
+  @ResponseSchema(UserDto)
+  async *events(): AsyncGenerator<unknown> {
+    for await (const data of this.firstValue()) yield { data };
+  }
+
   @Get('/named')
   @ResponseSchema('User')
   @ResponseSchema(String, { statusCode: 200 })
@@ -171,6 +225,13 @@ class TextController {
   get(): string {
     return 'plain text';
   }
+
+  @Get('/json-header')
+  @Header('content-type', 'application/json')
+  @ResponseSchema(UserDto)
+  jsonHeader(): unknown {
+    return { id: 'one', email: 'ada@example.com' };
+  }
 }
 
 const controllers = [ValidatedController, TextController];
@@ -183,6 +244,8 @@ describe.each(drivers)('response validation on %s', (_driver, create: ServerFact
       const response = await fetch(`${server.url}/validated/invalid`);
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ id: 1, email: 'not an email' });
+      const values = await fetch(`${server.url}/validated/first-value`);
+      expect(await values.json()).toEqual([{ id: 'one', email: 'ada@example.com' }]);
     });
   });
 
@@ -192,11 +255,23 @@ describe.each(drivers)('response validation on %s', (_driver, create: ServerFact
       formatted.push(error);
       return response;
     };
-    const options: RoutingControllersOptions = { controllers, responseValidation: true, errorFormatter };
-    const server = serve(() => create(options));
+    /** The errors of a response under way: Express gives them to onLateError, and Koa emits them on its application. */
+    const late: unknown[] = [];
+    const options: RoutingControllersOptions = {
+      controllers,
+      responseValidation: true,
+      errorFormatter,
+      onLateError: error => late.push(error),
+    };
+    const server = serve(() => {
+      const app = create(options);
+      if (app instanceof Koa) app.on('error', (error: unknown) => late.push(error));
+      return app;
+    });
 
     beforeEach(() => {
       formatted.length = 0;
+      late.length = 0;
     });
 
     async function failure(path: string): Promise<ResponseValidationError> {
@@ -263,8 +338,10 @@ describe.each(drivers)('response validation on %s', (_driver, create: ServerFact
       );
     });
 
-    it('validates the media types with the +json suffix', async () => {
+    it('validates the media types with the +json suffix, and the JSON that a header names', async () => {
       expect((await failure('/validated/vendor-json')).message).toContain('id (isInt)');
+      formatted.length = 0;
+      expect((await failure('/text-validated/json-header')).message).toContain('id (isInt)');
     });
 
     it('sends redirects, binary data and streams as they are', async () => {
@@ -273,6 +350,38 @@ describe.each(drivers)('response validation on %s', (_driver, create: ServerFact
       expect(await (await fetch(`${server.url}/validated/binary`)).text()).toBe('{"id":"one"}');
       expect(await (await fetch(`${server.url}/validated/stream`)).text()).toBe('{"id":"one"}');
       expect(formatted).toEqual([]);
+    });
+
+    it('validates each value of an async iterable as an item of the list that goes out', async () => {
+      expect(await (await fetch(`${server.url}/validated/values`)).json()).toEqual([
+        { id: 1, email: 'ada@example.com' },
+        { id: 2, email: 'grace@example.com' },
+      ]);
+      expect((await failure('/validated/first-value')).message).toBe(
+        'The result of ValidatedController.firstValue does not match its @ResponseSchema(): [0].id (isInt)',
+      );
+      formatted.length = 0;
+      expect((await failure('/validated/values-of-one')).message).toBe(
+        'The result of ValidatedController.valuesOfOne does not match its @ResponseSchema(): ' +
+          'the value must be an object, not an array',
+      );
+    });
+
+    it('cuts the response at a later value that does not match, and names its position', async () => {
+      const response = await fetch(`${server.url}/validated/later-value`);
+      expect(response.status).toBe(200);
+      await expect(response.text()).rejects.toThrow('terminated');
+      expect((late[0] as Error).message).toBe(
+        'The result of ValidatedController.laterValue does not match its @ResponseSchema(): [2].id (isInt)',
+      );
+      expect(formatted).toEqual([]);
+    });
+
+    it('sends the lines of NDJSON and the server-sent events as they are', async () => {
+      const text = '{"id":"one","email":"ada@example.com"}';
+      expect(await (await fetch(`${server.url}/validated/lines`)).text()).toBe(`${text}\n`);
+      expect(await (await fetch(`${server.url}/validated/lines-by-the-response`)).text()).toBe(`${text}\n`);
+      expect(await (await fetch(`${server.url}/validated/events`)).text()).toBe(`data: ${text}\n\n`);
     });
 
     it('skips the schemas without a class, the media types that are not JSON and the text actions', async () => {

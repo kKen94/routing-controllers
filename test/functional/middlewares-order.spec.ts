@@ -12,6 +12,7 @@ import { createKoaServer } from '../../src/koa';
 import type { KoaMiddlewareInterface } from '../../src/koa';
 import { ForeignReadable } from '../utilities/foreign-readable';
 import { serve } from '../utilities/listen';
+import { later } from '../utilities/requests';
 
 @Controller()
 class ExpressMiddlewareController {
@@ -108,28 +109,37 @@ describe('middlewares order', () => {
 });
 
 describe('the after middlewares of an action that sends bytes or a stream on Express', () => {
-  /** Each step that ran, with how much of the response was out: 'finished' once all of it was handed to the system. */
+  /** Each step that ran, with how much of the response was out: 'finished' once Node.js told that all of it was. */
   let steps: string[];
+  /** Whether the last response emitted `finish`. Its `writableFinished` can be true before, on Node.js 22. */
+  let isFinished: boolean;
   let closed: Promise<void>;
   /** The stream of an action that sends a first part, then waits for the test. */
   let source: Readable;
+  /** Settles when the action whose values never come is called. */
+  let silentCall: PromiseWithResolvers<void>;
 
   beforeEach(() => {
     steps = [];
+    silentCall = Promise.withResolvers();
   });
 
   function record(name: string) {
     return (_request: Request, response: Response, next: NextFunction): void => {
-      const state = response.writableFinished ? 'finished' : response.writableEnded ? 'ended' : 'open';
+      const state = isFinished ? 'finished' : response.writableEnded ? 'ended' : 'open';
       steps.push(`${name}: ${state}`);
       next();
     };
   }
 
-  /** Tells when the connection of a response is done with it, sent or not: the last event of a response. */
+  /** Tells when a response was sent whole, and when the connection is done with it, sent or not: its last event. */
   @Middleware({ type: 'before' })
   class WatchingResponse implements ExpressMiddlewareInterface {
     use(_request: Request, response: Response, next: NextFunction): void {
+      isFinished = false;
+      response.once('finish', () => {
+        isFinished = true;
+      });
       closed = new Promise(resolve => {
         response.once('close', resolve);
       });
@@ -162,6 +172,12 @@ describe('the after middlewares of an action that sends bytes or a stream on Exp
       return Readable.from([Buffer.from('who'), Buffer.from('le')]);
     }
 
+    @Get('/async-iterable')
+    async *asyncIterable(): AsyncGenerator<string> {
+      yield 'who';
+      yield await later('le');
+    }
+
     @Get('/web-stream')
     webStream(): ReadableStream<Uint8Array> {
       return new Blob(['whole']).stream();
@@ -170,6 +186,13 @@ describe('the after middlewares of an action that sends bytes or a stream on Exp
     @Get('/foreign-stream')
     foreignStream(): ForeignReadable {
       return new ForeignReadable(['who', 'le']);
+    }
+
+    // Never gives a value.
+    @Get('/silent')
+    silent(): AsyncIterable<string> {
+      silentCall.resolve();
+      return { [Symbol.asyncIterator]: () => ({ next: () => new Promise(() => undefined) }) };
     }
 
     @Get('/failed-first')
@@ -204,6 +227,7 @@ describe('the after middlewares of an action that sends bytes or a stream on Exp
     ['buffer', 'ended'],
     ['typed-array', 'ended'],
     ['stream', 'finished'],
+    ['async-iterable', 'finished'],
     ['web-stream', 'finished'],
     ['foreign-stream', 'finished'],
   ])('run once the %s was sent whole', async (path, state) => {
@@ -211,6 +235,12 @@ describe('the after middlewares of an action that sends bytes or a stream on Exp
     expect(await response.text()).toBe('whole');
     await closed;
     expect(steps).toEqual([`@UseAfter(): ${state}`, `global: ${state}`]);
+  });
+
+  it.each(['stream', 'async-iterable'])('run for a HEAD of the %s, once its headers were sent', async path => {
+    expect((await fetch(`${server.url}/sent/${path}`, { method: 'HEAD' })).status).toBe(200);
+    await closed;
+    expect(steps).toEqual(['@UseAfter(): finished', 'global: finished']);
   });
 
   it('do not run for a stream that fails before its first byte, which is answered as an error', async () => {
@@ -235,6 +265,17 @@ describe('the after middlewares of an action that sends bytes or a stream on Exp
     client.abort();
     await expect(response.text()).rejects.toThrow('aborted');
     await Promise.all([closed, stopped]);
+    expect(steps).toEqual([]);
+  });
+
+  it('do not run when the client leaves before the first value of an async iterable', async () => {
+    const client = new AbortController();
+    const response = fetch(`${server.url}/sent/silent`, { signal: client.signal });
+    await silentCall.promise;
+    client.abort();
+    await expect(response).rejects.toThrow('aborted');
+    await closed;
+    await later(undefined);
     expect(steps).toEqual([]);
   });
 });
@@ -266,8 +307,14 @@ describe('the after middlewares of an action that sends bytes or a stream on Koa
 
     @Get('/stream')
     stream(): Readable {
-      stream = Readable.from([buffer]);
+      stream = Readable.from([buffer], { objectMode: false });
       return stream;
+    }
+
+    @Get('/async-iterable')
+    async *asyncIterable(): AsyncGenerator<string> {
+      yield 'who';
+      yield await later('le');
     }
 
     @Get('/failing')
@@ -296,6 +343,14 @@ describe('the after middlewares of an action that sends bytes or a stream on Koa
       ]);
       for (const [, seen] of bodies) expect(seen).toBe(body());
     }
+  });
+
+  it('get the values of an async iterable as the stream that goes out', async () => {
+    expect(await (await fetch(`${server.url}/sent/async-iterable`)).text()).toBe('whole');
+    expect(bodies).toEqual([
+      ['@UseAfter()', expect.any(Readable), false],
+      ['global', expect.any(Readable), false],
+    ]);
   });
 
   it('do not run for an error of the action', async () => {

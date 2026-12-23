@@ -20,6 +20,11 @@ export class ForeignReadable extends EventEmitter {
     });
   }
 
+  /** How many chunks nobody read yet. */
+  get left(): number {
+    return this.chunks.length;
+  }
+
   read(): Buffer | null {
     const chunk = this.chunks.shift();
     return chunk === undefined ? null : Buffer.from(chunk);

@@ -19,6 +19,7 @@ import { createExpressServer, getResponseBody } from '../../src/express';
 import type { ExpressErrorMiddlewareInterface, ExpressMiddlewareInterface } from '../../src/express';
 import { serve } from '../utilities/listen';
 import { problem, SERVER_ERROR } from '../utilities/problems';
+import { later } from '../utilities/requests';
 
 const NOT_READ = Symbol('not read');
 
@@ -128,6 +129,11 @@ describe('getResponseBody()', () => {
       return createReadStream(join(__dirname, '../resources/sample-text-file.txt'));
     }
 
+    @Get('/async-iterable')
+    async *asyncIterable(): AsyncGenerator<unknown> {
+      yield await later({ id: 1 });
+    }
+
     @Get('/redirect')
     @Redirect('/json/text')
     redirect(): string {
@@ -230,6 +236,7 @@ describe('getResponseBody()', () => {
   it.each([
     ['/json/undefined', 204],
     ['/json/stream', 200],
+    ['/json/async-iterable', 200],
     ['/json/redirect', 302],
     ['/json/own', 200],
     ['/health', 200],

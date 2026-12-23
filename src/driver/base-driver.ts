@@ -1,3 +1,5 @@
+import type { ServerResponse } from 'node:http';
+import type { Readable } from 'node:stream';
 import type { ValidatorOptions } from '@kken94/class-validator';
 import { type ClassTransformOptions, instanceToPlain } from '@kken94/class-transformer';
 
@@ -27,9 +29,11 @@ import {
 } from '../utils/error-headers.util.js';
 import { isPromiseLike } from '../utils/is-promise-like.util.js';
 import { isStream } from '../utils/is-stream.util.js';
+import { isJsonMediaType } from '../utils/media-type.util.js';
 import { isJsonObject, PROBLEM_JSON, problemDetails, statusTitle } from '../utils/problem-details.util.js';
 import { isErrorStatus, isStatusCode } from '../utils/status-code.util.js';
 import { responseClassesOf, validateResponse } from './response-validator.js';
+import { givesValues, openValues } from './value-stream.js';
 
 /**
  * The messages of busboy, the multipart parser of multer, for a body that the client sent malformed: cut short,
@@ -242,6 +246,55 @@ export abstract class BaseDriver {
     if (result instanceof Uint8Array || isStream(result)) return undefined;
     const classes = responseClassesOf(action);
     return classes === undefined ? undefined : validateResponse(result, action, classes, this.responseValidation);
+  }
+
+  /**
+   * Opens a result that goes out value by value, an async iterable or a stream that may hold objects, as the stream of
+   * bytes to send, in the format of the media type of the response: the one of the action, else the one that a
+   * middleware set, else JSON for a JSON action and bytes for another. Each value goes through `transformResult` on its
+   * own, and an item of a JSON array through the validation of `checkResponse`. The promise settles once there is a
+   * first value, and rejects with an error that comes before it, for the error handling of the action; the headers of
+   * the format are then on the response of Node.js, `response`. Returns undefined when the result is no such iterable,
+   * so that the drivers send the other results at once.
+   */
+  protected openValues(
+    result: unknown,
+    action: ActionMetadata,
+    options: Action,
+    response: ServerResponse,
+  ): Promise<Readable> | undefined {
+    if (action.redirect !== undefined || action.renderedTemplate !== undefined) return undefined;
+    if (!givesValues(result)) return undefined;
+    const contentType = action.contentType ?? response.getHeader('content-type');
+    const mediaType = String(contentType ?? (action.isJsonTyped ? 'application/json' : 'application/octet-stream'));
+    const validation = isJsonMediaType(mediaType) && this.responseValidation;
+    const classes = validation === false ? undefined : responseClassesOf(action);
+    return openValues(result, {
+      mediaType,
+      response,
+      prepare: async (value, position) => {
+        const sent = this.transformResult(value, action, options);
+        if (classes !== undefined && validation !== false) {
+          await validateResponse([sent], action, classes, validation, position);
+        }
+        return sent;
+      },
+      stringify: value => this.jsonText(value, options),
+      errorOf: error => this.errorOf(error),
+      report: error => {
+        this.reportLateError(error, options);
+      },
+    });
+  }
+
+  /**
+   * The JSON of a value that goes out on its own: an item of a JSON array, a line of NDJSON or the data of an event. It
+   * is undefined for a value that JSON leaves out, such as a function. A driver whose framework has settings for its
+   * JSON overrides it to follow them, and receives the request of the action as `options` for that.
+   */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- a hook: a driver that overrides it can read the request, which this one does not need.
+  protected jsonText(value: unknown, options: Action): string | undefined {
+    return JSON.stringify(value);
   }
 
   /**

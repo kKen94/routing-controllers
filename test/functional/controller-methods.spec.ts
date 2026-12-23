@@ -3,6 +3,7 @@ import { Controller } from '../../src/decorators/controller.decorator';
 import { Delete } from '../../src/decorators/delete.decorator';
 import { Get } from '../../src/decorators/get.decorator';
 import { Head } from '../../src/decorators/head.decorator';
+import { Header } from '../../src/decorators/header.decorator';
 import { JsonController } from '../../src/decorators/json-controller.decorator';
 import { Method } from '../../src/decorators/method.decorator';
 import { Patch } from '../../src/decorators/patch.decorator';
@@ -134,6 +135,20 @@ describe.each(drivers)('controller methods on %s', (driver, create) => {
       return 'Test';
     }
 
+    @Get('/csv-header')
+    @Header('Content-Type', 'text/csv')
+    returnCsv(): string {
+      return 'a,b';
+    }
+
+    // The @Header() is set after the @ContentType(), and is what the client gets.
+    @Get('/two-types')
+    @ContentType('application/json')
+    @Header('Content-Type', 'text/csv')
+    returnTwoTypes(): string {
+      return 'a,b';
+    }
+
     @Get('/text-plain-error')
     @ContentType('text/plain')
     textError(): never {
@@ -158,6 +173,24 @@ describe.each(drivers)('controller methods on %s', (driver, create) => {
     @Get('/vendor-json-error')
     @ContentType('application/vnd.api+json')
     vendorJsonError(): never {
+      throw new UnauthorizedError();
+    }
+
+    @Get('/json-header')
+    @Header('content-type', 'application/json')
+    returnJsonHeader(): string {
+      return 'A "quoted" string';
+    }
+
+    @Get('/upper-case-json')
+    @ContentType('Application/JSON')
+    returnUpperCaseJson(): string {
+      return 'A "quoted" string';
+    }
+
+    @Get('/json-header-error')
+    @Header('content-type', 'application/json')
+    jsonHeaderError(): never {
       throw new UnauthorizedError();
     }
   }
@@ -318,6 +351,22 @@ describe.each(drivers)('controller methods on %s', (driver, create) => {
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe('application/json; charset=utf-8');
     expect(await response.json()).toBe('A "quoted" string');
+  });
+
+  it('sends the result in the content type of a header, whatever the letter case', async () => {
+    for (const path of ['csv-header', 'two-types']) {
+      const csv = await fetch(`${server.url}/json-controller/${path}`);
+      expect(csv.headers.get('content-type')).toBe('text/csv; charset=utf-8');
+      expect(await csv.text()).toBe('a,b');
+    }
+    for (const path of ['json-header', 'upper-case-json']) {
+      const json = await fetch(`${server.url}/text-controller/${path}`);
+      expect(json.headers.get('content-type')).toMatch(/^application\/json/i);
+      expect(await json.json()).toBe('A "quoted" string');
+    }
+    // The action is a JSON one, as with @ContentType().
+    const error = await fetch(`${server.url}/text-controller/json-header-error`);
+    expect([error.status, error.headers.get('content-type')]).toEqual([401, PROBLEM_JSON]);
   });
 
   it('sends a content type that is not a media type as each framework does', async () => {

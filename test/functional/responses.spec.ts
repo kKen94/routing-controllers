@@ -19,12 +19,16 @@ import type { AnyClass } from '../../src/index';
 import { createExpressServer } from '../../src/express';
 import { defined } from '../utilities/defined';
 import { drivers } from '../utilities/drivers';
+import { ForeignReadable } from '../utilities/foreign-readable';
 import { Listening, listen } from '../utilities/listen';
 import { SERVER_ERROR } from '../utilities/problems';
 
 // Responses of both drivers: streams, streams of the legacy Stream API, actions that answer by themselves (idea of
 // #845), redirects, the headers of error responses, failures without a reason, the status of errors, and binary
 // results.
+
+/** The chunks of a stream that is larger than what a response, and a stream, hold for a client. */
+const LARGE_TEXT = [...'abcdefgh'].map(letter => letter.repeat(100_000));
 
 @JsonController('/streams')
 class StreamController {
@@ -58,6 +62,23 @@ class StreamController {
       source.emit('end');
     });
     return source;
+  }
+
+  // It closes as soon as it ended, while its last bytes still wait for the client.
+  @Get('/legacy-large')
+  legacyLarge(): unknown {
+    const source = new Stream();
+    setImmediate(() => {
+      for (const letter of LARGE_TEXT) source.emit('data', letter);
+      source.emit('end');
+      source.emit('close');
+    });
+    return source;
+  }
+
+  @Get('/foreign-large')
+  foreignLarge(): unknown {
+    return new ForeignReadable(LARGE_TEXT);
   }
 
   @Get('/legacy-failing')
@@ -330,6 +351,11 @@ describe.each(drivers)('responses on %s', (driver, create) => {
       // The response has closed by now: closing it must not fail on a source without destroy().
       await new Promise(resolve => setImmediate(resolve));
       expect((await fetch(`${server.url}/streams/node`)).status).toBe(200);
+    });
+
+    it.each(['legacy', 'foreign'])('sends the whole of a large stream that is no Readable, for /%s', async kind => {
+      const response = await fetch(`${server.url}/streams/${kind}-large`);
+      expect(await response.text()).toBe(LARGE_TEXT.join(''));
     });
 
     it('survives a stream of the legacy Stream API that fails before its first byte', async () => {

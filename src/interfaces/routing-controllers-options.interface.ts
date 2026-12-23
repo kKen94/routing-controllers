@@ -98,9 +98,9 @@ export interface RoutingControllersOptions {
   /**
    * Receives the errors that come once a response is under way, after its headers were sent, which no response can
    * carry anymore, such as the failure of a stream after its first byte on Express: the place to log them. It runs
-   * only with the default error handler on, which then closes a response cut short on Express. On Koa, a stream that
-   * fails is Koa's own: Koa closes the connection and emits `error` on the application, which `app.on('error')`
-   * receives.
+   * only with the default error handler on, which then closes a response cut short on Express, but for the failure of
+   * the clean-up of an async iterable, which no other handler receives. On Koa, a stream that fails is Koa's own: Koa
+   * closes the connection and emits `error` on the application, which `app.on('error')` receives.
    */
   onLateError?: LateErrorHandler;
 

@@ -8,6 +8,7 @@ import { Render } from '../../src/decorators/render.decorator';
 import { Res } from '../../src/decorators/res.decorator';
 import { createExpressServer } from '../../src/express';
 import { serve } from '../utilities/listen';
+import { later } from '../utilities/requests';
 
 describe('template rendering', () => {
   @Controller()
@@ -41,6 +42,17 @@ describe('template rendering', () => {
 
       return {
         name: 'Routing-controllers',
+      };
+    }
+
+    @Get('/async-iterable')
+    @Render('render-test-spec.html')
+    asyncIterable(): unknown {
+      return {
+        name: 'Routing-controllers',
+        async *[Symbol.asyncIterator]() {
+          yield await later('a value');
+        },
       };
     }
 
@@ -86,6 +98,10 @@ describe('template rendering', () => {
     const html = await response.text();
     expect(html).toContain('my-variable');
     expect(html).not.toContain('Routing-controllers');
+  });
+
+  it('gives the fields of an async iterable to the template, as those of any object', async () => {
+    expect(await (await fetch(`${server.url}/async-iterable`)).text()).toContain('Routing-controllers');
   });
 
   it('sends a template that renders nothing as an empty page, rather than leaving the request open', async () => {

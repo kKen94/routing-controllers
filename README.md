@@ -50,7 +50,8 @@ parameters arrive converted and validated, and what the methods return becomes t
 - [Responses](#responses)
   - [Status codes](#status-codes)
   - [Headers, redirects and templates](#headers-redirects-and-templates)
-  - [Streams and binary data](#streams-and-binary-data)
+  - [Streams, async iterables and binary data](#streams-async-iterables-and-binary-data)
+  - [Server-sent events](#server-sent-events)
 - [Middlewares](#middlewares)
   - [Global middlewares](#global-middlewares)
   - [Middlewares of controllers and actions](#middlewares-of-controllers-and-actions)
@@ -1148,7 +1149,9 @@ source(@Param('id') id: number) {
 }
 ```
 
-The headers of an action apply to its successful responses only, never to its errors.
+The headers of an action apply to its successful responses only, never to its errors. `@ContentType()`, or
+`@Header('Content-Type', ...)`, which means the same, also decides how the result goes out: as JSON when it is a JSON
+type, such as `application/vnd.api+json`, and as it is otherwise, so that a string of CSV has no quotes.
 
 A redirect has the status 302, or the 3xx status of `@HttpCode()`: `@HttpCode(301)` for a permanent one, or
 `@HttpCode(307)` and `@HttpCode(308)` to have the client send the same method and body again.
@@ -1170,17 +1173,126 @@ as `https://:host/`, still takes the host from the result.
 application, on Koa through a renderer that gives the context a `render` method, such as @koa/ejs. A template that
 renders nothing is sent as an empty page.
 
-### Streams and binary data
+### Streams, async iterables and binary data
 
 A Node.js stream, a web `ReadableStream`, or a readable stream of another library with the methods and fields of a
 Node.js `Readable`, such as those of readable-stream, is piped to the response, and a `Buffer` or another typed array is
 sent as bytes, without class-transformer. Another object with a `pipe()` method, such as an RxJS Observable, is no
 stream: it goes out as JSON. Set their type with `@ContentType()`: without it, both drivers send them as
 `application/octet-stream`, so that a browser never takes the bytes, such as those of a file a user uploaded, for a page
-of your site. On Express, a stream that fails before its first byte is answered as an error of the action, and one that
-fails later cuts the response and goes to [`onLateError`](#errors-after-the-response-started); the stream is destroyed
-when the client leaves. On Koa, Koa pipes the stream itself, closes the connection when the stream fails, and emits
-`error` on the application.
+of your site. On Express, a stream that fails, or closes before its end, is answered as an error of the action before
+its first byte; after it, the response is cut, and the error goes to
+[`onLateError`](#errors-after-the-response-started). The stream is destroyed when the client leaves. On Koa, Koa pipes
+the stream itself, closes the connection when the stream fails, and emits `error` on the application.
+
+An action can also return an async iterable, such as an `async *` method or the cursor of a database: its values go out
+one at a time, as the client reads them, so that a long list is never whole in memory.
+
+<!-- not compiled: actions, shown without their controller class -->
+
+```typescript
+// [{"id":1,"title":"..."},{"id":2,"title":"..."}], sent while the cursor is read.
+@Get('/export')
+async *export() {
+  for await (const post of posts.cursor()) yield post;
+}
+
+// The same values, each on a line of its own.
+@Get('/export.ndjson')
+@ContentType('application/x-ndjson')
+exportLines() {
+  return posts.cursor();
+}
+```
+
+The media type of the response gives the format of the values. It is the one of `@ContentType()`, or the one that a
+middleware set, or else JSON for a [JSON action](#request-bodies) and bytes for another:
+
+| Media type                                                          | What goes out                                                                             |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `application/json`, or a type with the `+json` suffix               | A JSON array of the values, with `null` for one that JSON leaves out, such as `undefined` |
+| `application/x-ndjson`, `application/ndjson` or `application/jsonl` | The JSON of each value, on a line of its own                                              |
+| `text/event-stream`                                                 | [Server-sent events](#server-sent-events)                                                 |
+| any other                                                           | Strings, in UTF-8, and bytes, as they are; another value is an error                      |
+
+A stream that holds objects, a Node.js one in object mode or a web one, goes out in the same way. When its first value
+is a string or bytes, the stream is already written, as the body of a `fetch` or a stream of CSV lines, and goes out as
+it is. One that ends without a value is an empty list for a JSON action: give an action that sends bytes its
+`@ContentType()`.
+
+Only the result itself is read this way. An async iterable inside an object is `{}` in its JSON, and so is the result of
+a `*` method without `async`, a sync generator: return its list, `[...values]`. An object that has data of its own and
+is an async iterable too, such as a page of an API client, is iterated, and its iterator may fetch every page: return
+`page.data` or `{ ...page }` to send that page.
+
+The response starts with the first value. An error before it, such as that of the query, is answered as any error of the
+action, on both drivers, and an iterable that never gives a value leaves the request open. After it, an error cuts the
+response, which a client never takes for a whole one: Express gives the error to
+[`onLateError`](#errors-after-the-response-started), and Koa emits `error` on the application.
+
+Each value is read once the response takes it, so a slow client holds the others back. When the client leaves, the
+iterable is closed: a generator runs its `finally`, to release a cursor for example, once what it waits for settles, and
+a stream is destroyed. A `HEAD` request, and an action whose status has no body, such as a 204, read the first value,
+then close the iterable.
+
+### Server-sent events
+
+With `@ContentType('text/event-stream')`, each value of an async iterable goes out as an event, which the `EventSource`
+of a browser receives
+([typestack/routing-controllers#848](https://github.com/typestack/routing-controllers/issues/848)):
+
+```typescript
+import { on } from 'node:events';
+import type { Response } from 'express';
+import { ContentType, createParamDecorator, Get, JsonController } from '@kken94/routing-controllers';
+import type { ServerSentEvent } from '@kken94/routing-controllers';
+
+// A signal that aborts when the client leaves. On Koa, the response of Node.js is `action.context.res`.
+const ClientSignal = createParamDecorator({
+  value: action => {
+    const left = new AbortController();
+    (action.response as Response).once('close', () => left.abort());
+    return left.signal;
+  },
+});
+
+@JsonController('/prices')
+export class PriceController {
+  @Get('/events')
+  @ContentType('text/event-stream')
+  async *events(@ClientSignal signal: AbortSignal): AsyncGenerator<ServerSentEvent> {
+    // Opens the response before the first price: the headers go out with the first value.
+    yield { comment: 'open' };
+    for await (const [price] of on(prices, 'change', { signal })) {
+      yield { event: 'price', id: price.id, data: price };
+    }
+  }
+}
+```
+
+A string is the data of an event. An object has the fields of a `ServerSentEvent`, `data`, `event`, `id`, `retry` and
+`comment`, and a value in at least one of them. The `data` is sent as it is when it is a string, and as JSON otherwise,
+through [class-transformer](#transforming-parameters-and-results) as any result. Any other value is an error, such as
+`{ temperature: 5 }`, which the client would drop in silence: put it in `data`.
+
+`data` and `comment` can have several lines. `event` and `id` take one, `id` without NUL characters, and `retry` a whole
+number of milliseconds: anything else is an error, so that text which comes from a client never writes an event of its
+own.
+
+The response has the headers `Cache-Control: no-store, no-transform` and `X-Accel-Buffering: no`, unless the action or a
+middleware sets them, so that the proxies and the compression on the way neither store the events nor hold them back. A
+proxy may close a connection that stays silent: send a comment from time to time, such as `{ comment: 'still here' }`.
+
+When the client leaves, a generator ends only once what it waits for settles, which on a silent source may be never:
+give that source a signal, as above. An iterable that is itself the result, with no generator around it, is closed at
+once.
+
+A client that lost its connection opens another one, and sends the `id` of the last event that it received in the
+`Last-Event-ID` header: read it with `@HeaderParam('last-event-id')`, and start with the events after it.
+
+On Koa, each client that leaves makes the application emit an `error` whose `code` is `ERR_STREAM_PREMATURE_CLOSE`:
+leave it out of the logs. A server with open events does not stop with `server.close()`, which waits for every response:
+call `server.closeAllConnections()` too.
 
 ## Middlewares
 
@@ -1239,8 +1351,8 @@ export class ResponseLogger implements ExpressMiddlewareInterface {
 `getResponseBody()` gives the value that was sent, before it became text: the result of the action after the
 interceptors and class-transformer, the page of `@Render()`, or the `Buffer` of binary data. It is the value itself, not
 a copy, and a response without a body, that of a HEAD request, a 204 or a 304, has it too. It is undefined for a stream,
-for a redirect, for a result that is `undefined`, and for a response that the action, or the application, sent itself. A
-body can hold personal data: keep in the logs only what you need of it.
+for an async iterable, for a redirect, for a result that is `undefined`, and for a response that the action, or the
+application, sent itself. A body can hold personal data: keep in the logs only what you need of it.
 
 No `after` middleware runs for an error. To read the bodies of the errors too, as the `errorFormatter` made them, call
 `getResponseBody()` when the response emits `finish`, in a `response.once('finish', ...)` of a `before` middleware.
@@ -1294,8 +1406,9 @@ Each request to an action goes through these steps, on both drivers:
 7. the `@UseAfter()` middlewares, then the global `after` middlewares.
 
 An error of an earlier step skips the last one, on both drivers. On Express, the last step comes when the response is
-out, and for a stream once it was sent whole: it does not run when the stream fails, nor when the client leaves. On Koa,
-it comes before the body goes out, and `context.body` holds what Koa will send, such as the stream.
+out, and for a stream or an async iterable once it was sent whole: it does not run when the stream fails, nor when the
+client leaves. On Koa, it comes before the body goes out, and `context.body` holds what Koa will send, such as the
+stream, or that of the values of an async iterable, whose first one is there.
 
 A request that fails the authorization check never reaches the middlewares of the action, nor its uploads. A middleware
 that sets `request.user` for the `authorizationChecker` must therefore be a global `before` middleware, or its work must
@@ -1324,6 +1437,9 @@ export class FlushInterceptor implements InterceptorInterface {
   }
 }
 ```
+
+An async iterable reaches the interceptors as the action returned it, before its first value: an interceptor that
+changes the values returns another iterable, which reads them.
 
 Global interceptors are listed in the `interceptors` option and run for every action. `@UseInterceptor()` attaches
 interceptors to a controller or an action: classes, or functions of the action and the result:
@@ -1638,9 +1754,9 @@ export class EnvelopeInterceptor implements InterceptorInterface {
 }
 ```
 
-An envelope hides a stream from the driver, which would send it as JSON, and the values that a redirect or a template
-reads. When a server has such actions, attach the envelope to the other controllers and actions with
-`@UseInterceptor(EnvelopeInterceptor)`, which keeps its priority, rather than list it in the `interceptors` option.
+An envelope hides a stream or an async iterable from the driver, which would send it as JSON, and the values that a
+redirect or a template reads. When a server has such actions, attach the envelope to the other controllers and actions
+with `@UseInterceptor(EnvelopeInterceptor)`, which keeps its priority, rather than list it in the `interceptors` option.
 
 `defaultErrorHandler: false` turns the default responses off. On Express the errors then go to the next error middleware
 of your application. On Koa they are rethrown, to a middleware of yours that catches them: Koa's own handler reads the
@@ -1649,11 +1765,11 @@ of your application. On Koa they are rethrown, to a middleware of yours that cat
 ### Errors after the response started
 
 An error can come once the status and the headers of the response went out: on Express, the failure of a stream after
-its first byte, or of an `@UseAfter()` middleware after the action answered; on Koa, the failure of a step after an
-action that answered itself, with `context.respond = false`. The response cannot change anymore: the error is not
-answered, and Express closes a response cut short, so that the client sees a failure rather than a short body. The
-`onLateError` option receives these errors, with the action of the request, so that you can log them; the
-`errorFormatter` never sees them:
+its first byte or of an async iterable after its first value, or of an `@UseAfter()` middleware after the action
+answered; on Koa, the failure of a step after an action that answered itself, with `context.respond = false`. The
+response cannot change anymore: the error is not answered, and Express closes a response cut short, so that the client
+sees a failure rather than a short body. The `onLateError` option receives these errors, with the action of the request,
+so that you can log them; the `errorFormatter` never sees them:
 
 ```typescript
 import type { Request } from 'express';
@@ -1668,10 +1784,14 @@ const app = createExpressServer({
 });
 ```
 
-A handler that throws or rejects is ignored. On Koa, a stream that fails is Koa's: it closes the connection and emits
-`error` on the application, which `app.on('error', ...)` receives. With `defaultErrorHandler: false`, the failure of a
-stream on Express goes to the error middlewares of the application, after its first byte too: check
-`response.headersSent` there.
+A handler that throws or rejects is ignored. On Koa, the failure of a stream, or of an async iterable after its first
+value, is Koa's: it closes the connection and emits `error` on the application, which `app.on('error', ...)` receives.
+With `defaultErrorHandler: false`, the failure of a stream on Express goes to the error middlewares of the application,
+after its first byte too: check `response.headersSent` there.
+
+What an async iterable throws once its client left is dropped, since it is almost always the abort of what it waited
+for. A failure of its clean-up, in the `finally` of a generator or in the `return()` of an iterator, goes to
+`onLateError`, on both drivers and without the default error handler too.
 
 ### Error middlewares
 
@@ -1934,7 +2054,12 @@ from `@HttpCode()` or 200: the schemas of that code, or else of its range such a
 fault of the server: the client gets the generic 500, and the `errorFormatter` receives a `ResponseValidationError`,
 with the `errors` of class-validator, whose values are those of the result: log its message, or set
 `validationError: { value: false }` in the option. Schemas named by a string, types such as `String`, errors, binary
-data, streams, redirects and templates are not validated.
+data, streams of bytes, redirects and templates are not validated.
+
+Each value of an [async iterable](#streams-async-iterables-and-binary-data) that goes out as a JSON array is validated
+before it goes out, as an item of a list, which a class describes with `isArray`. When the first one does not match, the
+client gets the 500; a later one cuts the response. The error names its position, as in `[3].id (isInt)`. The lines of
+NDJSON and the server-sent events are not validated.
 
 The results are validated, never changed. `whitelist` alone would strip nothing from what goes out, while it seems to,
 so it is a startup error: add `forbidNonWhitelisted: true`, as above, to refuse a result with properties that the
@@ -1985,7 +2110,8 @@ export class AccountController {
 ```
 
 `classTransformer: false` turns class-transformer off: parameters are then plain values, and validated class parameters
-stop the server at startup. Streams and typed arrays are never transformed.
+stop the server at startup. Each value of an async iterable is transformed on its own, as a result is, and so is the
+`data` of a server-sent event. Streams of bytes and typed arrays are never transformed.
 
 ## Authorization
 
@@ -2333,6 +2459,10 @@ list(@QueryParam('page') page?: number) {
 `contentType`, `description` (the reason phrase of the status by default) and `isArray`. Several `@ResponseSchema()` of
 one status and media type give a `oneOf`.
 
+An async iterable that goes out as a JSON array is described as any list, with `isArray`. OpenAPI 3.1 has no schema for
+the lines of NDJSON nor for server-sent events: give the class of one line, or of the data of one event, as in
+`@ResponseSchema(Price)` on an action with `@ContentType('text/event-stream')`.
+
 Every operation describes the error responses of the default error handler, by range, `4XX` and `5XX`: the problem
 details of a [JSON action](#request-bodies) as `application/problem+json`, with the `ProblemDetails` and
 `ValidationError` component schemas, and the text of the others. An operation that describes a range itself, as
@@ -2534,7 +2664,6 @@ and digits, and path parameters that fill their whole segment.
   format with a function, `@OpenAPI(operation => ({ ...operation, requestBody }))`: an object would add its media types
   to that one.
 - `@ValidateNested()` alone does not make a property required, in the schema or in validation: add `@IsDefined()`.
-- `@Header('Content-Type', ...)` does not change the media type of the document: `@ContentType()` does.
 - A path ends with a slash when the route that the server registers does: `/users/` for `@Get('/')` under a base route,
   or for `@Get()` under one that ends with a slash.
 - The document describes the requests that a default router answers. Two actions on `/users` and `/users/` are refused,
@@ -2575,8 +2704,11 @@ Both drivers follow the same rules, with these differences:
 - An `@UseAfter()` middleware that fails after the action: Express has sent the answer, so it keeps it, and the error
   goes to [`onLateError`](#errors-after-the-response-started), not to the `errorFormatter`. Koa sends nothing before its
   middlewares end, so it answers the error instead, through the `errorFormatter`.
-- A stream that fails after its first byte: Express closes the connection and gives the error to `onLateError`; Koa
-  closes it and emits `error` on the application.
+- A stream or an async iterable that fails after its first byte: Express closes the connection and gives the error to
+  `onLateError`; Koa closes it and emits `error` on the application, as it does, with the code
+  `ERR_STREAM_PREMATURE_CLOSE`, for each client that leaves before the end.
+- The settings `json replacer` and `json escape` of an Express application hold for each value of an async iterable, as
+  for every result that goes out as JSON; `json spaces` does not. Koa has no such settings.
 - The requests that no route matches: `createKoaServer` answers them as the other errors of the server, with a 404, a
   405 or a 501; on Express, register [`notFoundHandler()`](#errors-that-no-action-answers) after your routes, which
   always answers problem details, even on a server whose actions are text.
@@ -2677,9 +2809,10 @@ console.log(item); // { id: 7 }
 
 `BaseDriver` holds what the two drivers share, in protected methods that a driver calls or overrides: `transformResult`
 turns a result into a plain object with class-transformer, `checkResponse` applies the `responseValidation` option,
-`authorize` runs the `authorizationChecker`, and `errorResponse` builds the response of an error with the
-`errorFormatter`. Its public hooks have defaults: `findParamProblem(param)` refuses at startup a parameter that the
-driver cannot read, `isBodyUnread(action)` tells that no parser read the body of a request, which a JSON action that
+`openValues` opens an async iterable as a stream of bytes in the format of the response, with the JSON that `jsonText`
+gives for each value, `authorize` runs the `authorizationChecker`, and `errorResponse` builds the response of an error
+with the `errorFormatter`. Its public hooks have defaults: `findParamProblem(param)` refuses at startup a parameter that
+the driver cannot read, `isBodyUnread(action)` tells that no parser read the body of a request, which a JSON action that
 parses the body, or any action that also has `@RawBody()`, then answers with a 415, and `registerErrorHandler()`
 registers what runs after every route, such as a default error handler. A driver gives the errors of the steps that
 check a request before its action, such as its middlewares and the authorization check, to `markRequestError(error)`:
@@ -2727,7 +2860,7 @@ Actions:
 | `@Method(method, route?, options?)`                                        | An action for any method, such as `'options'`.                         |
 | `@HttpCode(code)`                                                          | The status of a successful response.                                   |
 | `@OnNull(codeOrError)`, `@OnUndefined(codeOrError)`                        | The status, or the error to throw, for a `null` or `undefined` result. |
-| `@ContentType(type)`                                                       | The Content-Type of a successful response.                             |
+| `@ContentType(type)`                                                       | The Content-Type of a successful response, and the format of its body. |
 | `@Header(name, value)`                                                     | A header of a successful response.                                     |
 | `@Location(url)`                                                           | The Location header.                                                   |
 | `@Redirect(url)`                                                           | A redirect, filled from the result.                                    |

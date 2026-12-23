@@ -313,8 +313,8 @@ export class ExpressDriver extends BaseDriver {
   }
 
   /**
-   * Handles result of successfully executed controller action. With the `responseValidation` option, a result that
-   * goes out as JSON is validated first.
+   * Handles result of successfully executed controller action. A result that goes out value by value is sent once it
+   * gave the first one. With the `responseValidation` option, a result that goes out as JSON is validated first.
    */
   handleSuccess(result: unknown, action: ActionMetadata, options: Action): void | Promise<void> {
     const response = options.response as Response;
@@ -325,6 +325,13 @@ export class ExpressDriver extends BaseDriver {
     if ((result !== undefined && result === response) || response.headersSent) {
       next();
       return;
+    }
+
+    const opening = this.openValues(result, action, options, response);
+    if (opening !== undefined) {
+      return opening.then(stream => {
+        this.sendResult(stream, action, options);
+      });
     }
 
     const sent = this.transformResult(result, action, options);
@@ -367,7 +374,19 @@ export class ExpressDriver extends BaseDriver {
   // -------------------------------------------------------------------------
 
   /**
-   * Sends the result of an action, as `transformResult` gave it.
+   * The JSON of a value that goes out on its own, with the `json replacer` and `json escape` settings of the
+   * application, as `response.json()` writes the other results. `json spaces` would break the lines of NDJSON.
+   */
+  protected override jsonText(value: unknown, options: Action): string | undefined {
+    const { app } = options.response as Response;
+    const replacer = app.get('json replacer') as Parameters<typeof JSON.stringify>[1];
+    const text = JSON.stringify(value, replacer) as string | undefined;
+    if (!app.enabled('json escape')) return text;
+    return text?.replace(/[<>&]/g, character => `\\u00${character.charCodeAt(0).toString(16)}`);
+  }
+
+  /**
+   * Sends the result of an action, as `transformResult` or `openValues` gave it.
    */
   protected sendResult(result: unknown, action: ActionMetadata, options: Action): void {
     sendActionResult(result, action, options, error => {

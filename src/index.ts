@@ -122,6 +122,7 @@ export type { HttpErrorOptions } from './interfaces/http-error-options.interface
 export type { LateErrorHandler } from './interfaces/late-error-handler.type.js';
 export type { ProblemDetails } from './interfaces/problem-details.interface.js';
 export type { SchemaIssue } from './interfaces/schema-issue.interface.js';
+export type { ServerSentEvent } from './interfaces/server-sent-event.interface.js';
 export type { StandardJSONSchemaV1, StandardSchemaV1 } from './interfaces/standard-schema.type.js';
 
 export * from './driver/base-driver.js';

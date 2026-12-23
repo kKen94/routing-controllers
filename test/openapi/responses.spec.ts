@@ -1,4 +1,4 @@
-import { ContentType, Controller, Get, getMetadataArgsStorage, HttpCode, JsonController } from '../../src';
+import { ContentType, Controller, Get, getMetadataArgsStorage, Header, HttpCode, JsonController } from '../../src';
 import type { ResponsesObject } from '../../src/openapi';
 import { documentOf, JSON_ERROR_RESPONSES, operationsById, TEXT_ERROR_RESPONSES } from '../utilities/openapi';
 
@@ -71,6 +71,36 @@ describe('responses', () => {
     });
     // A 204 response has no content, whatever its type.
     expect(responses[3]).toMatchObject({ '204': { description: 'No Content' } });
+  });
+
+  it('takes the content type from a @Header() too, whatever the letter case of its name', async () => {
+    getMetadataArgsStorage().reset();
+
+    @Controller('/text')
+    class TextController {
+      @Get('/json')
+      @Header('content-type', 'application/json')
+      json() {
+        return [];
+      }
+    }
+
+    @JsonController('/json')
+    class JsonHeaderController {
+      @Get('/csv')
+      @Header('Content-Type', 'text/csv')
+      csv() {
+        return 'a,b';
+      }
+    }
+
+    const document = await documentOf({ controllers: [TextController, JsonHeaderController] });
+    const [json, csv] = Object.values(operationsById(document)).map(operation => operation.responses);
+    expect(json).toEqual({
+      '200': expect.objectContaining({ content: { 'application/json': {} } }),
+      ...JSON_ERROR_RESPONSES,
+    });
+    expect(csv).toEqual({ '200': expect.objectContaining({ content: { 'text/csv': {} } }), ...JSON_ERROR_RESPONSES });
   });
 
   it('describes the errors of a JSON controller as problem details, whatever @ContentType says of its responses', () => {

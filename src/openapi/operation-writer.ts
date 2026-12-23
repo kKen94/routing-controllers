@@ -5,6 +5,7 @@ import type { AnyClass } from '../interfaces/class-constructor.type.js';
 import type { ParamType } from '../interfaces/param-type.type.js';
 import type { ParamMetadata } from '../metadata/param-metadata.js';
 import { getDesignType, isBuiltInType } from '../utils/design-types.util.js';
+import { successMediaType } from '../utils/media-type.util.js';
 import type {
   OperationObject,
   ParameterLocation,
@@ -316,8 +317,7 @@ export class OperationWriter {
   private responses(plan: OperationPlan): ResponsesObject {
     const { action } = plan.route;
     const status = typeof action.successHttpCode === 'number' ? String(action.successHttpCode) : '200';
-    const mediaType =
-      action.headers['Content-type'] ?? (action.isJsonTyped ? 'application/json' : 'text/html; charset=utf-8');
+    const mediaType = successMediaType(action);
     // Maps, whose keys are data: the media types are strings that the application chooses.
     const described = new Map<string, { description: string; content: Map<string, SchemaObject[]> }>();
     for (const { type, options } of plan.responses) {

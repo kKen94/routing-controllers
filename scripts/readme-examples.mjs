@@ -68,6 +68,7 @@ declare const audits: Repository<object>;
 declare const tagRepository: Repository<Tag>;
 declare const invoices: { list(tenantId: string): Promise<object[]> };
 declare const catalog: { find(id: number): ProductDto };
+declare const prices: import('node:events').EventEmitter;
 declare const webhookSecret: string;
 declare const requestScoped: ReadonlySet<unknown>;
 declare const unitOfWork: { flush(): Promise<void> };

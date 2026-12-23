@@ -35,6 +35,14 @@ and its entry under Fixed says so.
 - An action whose body a middleware read before it and left nowhere answers a 500, whose error names the decorator and
   the fix: register that middleware after the routes, or for other paths. `@Body()` gave `{}`, as if the client had sent
   no body.
+- A result that is an async iterable, such as that of an `async *` method, goes out value by value (see Added). It was
+  sent as `{}`, or as its own fields when it had some: an object that is also an async iterable, such as a page of an
+  API client, now sends the values of its iterator, which may fetch every page. Return `page.data` or `{ ...page }` to
+  send that page.
+- `@Header('Content-Type', ...)`, with its name in any letter case, means the same as `@ContentType()`: the result goes
+  out as JSON when the type is a JSON one, and as it is otherwise, and the OpenAPI document has that type. With
+  `text/csv`, a JSON action sent a string in quotes, and with `application/json`, an action of a `@Controller()` sent
+  one that was no JSON. The new `ActionMetadata.contentType` holds the type, whichever decorator gives it.
 
 ### Added
 
@@ -61,6 +69,16 @@ and its entry under Fixed says so.
   own gives them for the new parameter type `raw-body`, or refuses it in `findParamProblem()`:
   `ActionMetadata.isBodyUsed` counts these actions too, and the new `isBodyParsed` and `isRawBodyUsed` tell what they
   read.
+- An action can return an async iterable, such as an `async *` method or the cursor of a database, or a stream of
+  objects, of Node.js or of the web: its values go out one at a time, as the client reads them. The media type of the
+  response gives their format: a JSON array, the lines of NDJSON, or strings and bytes as they are. Each value goes
+  through class-transformer and, in a JSON array, through the `responseValidation` option. An error before the first
+  value is answered as any error of the action, and the iterable is closed when the client leaves. A driver of your own
+  opens such a result with `BaseDriver.openValues()`, and `jsonText()` gives the JSON of each value.
+- Server-sent events: with `@ContentType('text/event-stream')`, each value of an async iterable is an event, a string or
+  an object with the fields of the new `ServerSentEvent` type
+  ([typestack/routing-controllers#848](https://github.com/typestack/routing-controllers/issues/848)). A value that the
+  client would drop in silence, and a name or an id that would write another event, are errors.
 
 ### Fixed
 
@@ -69,6 +87,16 @@ and its entry under Fixed says so.
 - Koa: an action whose body a platform such as Cloud Functions read before it takes the parsed body that the platform
   left on the request of Node.js, `context.req.body`, as on Express, and answers with its own status. It received `{}`,
   and answered with a 499.
+- An action that returns a Node.js stream of objects no longer stops the process on Node.js 22, with an uncaught
+  `ERR_INVALID_ARG_TYPE`, nor cuts the connection on later versions.
+- Express: a `HEAD` request for a stream, and a stream with a status that has no body, such as a 204, are answered, and
+  the stream is destroyed. They were never answered, and the stream was read to its end.
+- Express: a stream of another library, such as readable-stream, or of the legacy Stream API goes out whole. A large one
+  could leave the request open: it closed, as they do at their end, while its last bytes still waited for the client.
+- Express: a stream that closes before its end, without an error, is one that failed: the client gets a 500 before the
+  first byte, and a cut response after it. One that destroys itself right after its last chunk goes out whole. Both left
+  the request open.
+- Express: a stream that the action returns once its client left is destroyed. It stayed open.
 
 ## [1.0.1][v1.0.1] - 2026-12-22
 

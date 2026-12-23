@@ -12,6 +12,7 @@ import type { RoutingControllersOptions } from '../interfaces/routing-controller
 import type { UseMetadata } from './use-metadata.js';
 import type { OpenApiMetadataArgs } from '../interfaces/metadata-args/open-api-metadata-args.interface.js';
 import type { AnyClass, ClassConstructor } from '../interfaces/class-constructor.type.js';
+import { headerValue } from '../utils/error-headers.util.js';
 import { rolesOf } from '../utils/roles.util.js';
 
 /**
@@ -107,14 +108,20 @@ export class ActionMetadata {
   declare isFilesUsed: boolean;
 
   /**
-   * Whether the result of this action goes out as JSON: when its `@ContentType()` is a JSON type, or without one, when
-   * its controller is a `@JsonController()`.
+   * The Content-Type of the successful responses of this action, if a decorator gives it: `@ContentType()`, or
+   * `@Header()` with its name in any letter case.
+   */
+  declare contentType?: string;
+
+  /**
+   * Whether the result of this action goes out as JSON: when its `contentType` is a JSON type, or without one, when its
+   * controller is a `@JsonController()`.
    */
   declare isJsonTyped: boolean;
 
   /**
-   * Whether this is a JSON action: one of a `@JsonController()`, or one with a JSON `@ContentType()`. It reads JSON
-   * bodies, and answers its errors as JSON, whatever its successful response is, such as a CSV file.
+   * Whether this is a JSON action: one of a `@JsonController()`, or one whose `contentType` is a JSON type. It reads
+   * JSON bodies, and answers its errors as JSON, whatever its successful response is, such as a CSV file.
    */
   declare isJsonAction: boolean;
 
@@ -210,7 +217,6 @@ export class ActionMetadata {
     const redirectHandler = responseHandlers.find(handler => handler.type === 'redirect');
     const renderedTemplateHandler = responseHandlers.find(handler => handler.type === 'rendered-template');
     const authorizedHandler = responseHandlers.find(handler => handler.type === 'authorized');
-    const contentTypeHandler = responseHandlers.find(handler => handler.type === 'content-type');
     const bodyParams = this.params.filter(param => param.readsBody || param.type === 'raw-body');
 
     // The value of each response handler has the type that the signature of its decorator accepts.
@@ -236,13 +242,12 @@ export class ActionMetadata {
     this.isRawBodyUsed = bodyParams.some(param => param.type === 'raw-body');
     this.isFilesUsed = this.params.some(param => param.type === 'files');
     this.isFileUsed = this.params.some(param => param.type === 'file');
-    this.isJsonTyped =
-      contentTypeHandler !== undefined
-        ? String(contentTypeHandler.value).includes('json')
-        : this.controllerMetadata.type === 'json';
-    this.isJsonAction = this.isJsonTyped || this.controllerMetadata.type === 'json';
     this.fullRoute = this.fullRouteWithPrefix('');
     this.headers = this.buildHeaders(responseHandlers);
+    this.contentType = headerValue(this.headers, 'content-type');
+    const isOfJsonController = this.controllerMetadata.type === 'json';
+    this.isJsonTyped = this.contentType?.toLowerCase().includes('json') ?? isOfJsonController;
+    this.isJsonAction = this.isJsonTyped || isOfJsonController;
 
     this.isAuthorizedUsed = this.controllerMetadata.isAuthorizedUsed || authorizedHandler !== undefined;
     this.authorizedRoles = [...this.controllerMetadata.authorizedRoles, ...rolesOf(authorizedHandler)];

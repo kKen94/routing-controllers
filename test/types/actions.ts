@@ -11,6 +11,7 @@ import type {
   InterceptorInterface,
   ParamMetadata,
   RoutingControllersOptions,
+  ServerSentEvent,
 } from '../../src/index.js';
 import { ExpressDriver } from '../../src/express/index.js';
 
@@ -124,3 +125,14 @@ declare const param: ParamMetadata;
 export const paramName: string | undefined = param.name;
 // @ts-expect-error: a parameter of @Body(), of @QueryParams() or of a custom decorator has no name.
 export const requiredParamName: string = param.name;
+
+// The events of an action have the fields of the format, and what the client needs in `data`.
+export async function* events(price: { amount: number }): AsyncGenerator<ServerSentEvent> {
+  yield { comment: 'open', retry: 5000 };
+  yield { event: 'price', id: 7, data: await Promise.resolve(price) };
+  yield { id: 'last' };
+  // @ts-expect-error: a price is the data of an event, not an event.
+  yield price;
+  // @ts-expect-error: the time to reconnect is a number of milliseconds.
+  yield { retry: '5s' };
+}

@@ -7,6 +7,7 @@ import { Render } from '../../src/decorators/render.decorator';
 import { Ctx } from '../../src/index';
 import { createKoaServer } from '../../src/koa';
 import { serve } from '../utilities/listen';
+import { later } from '../utilities/requests';
 
 describe('koa template rendering', () => {
   @Controller()
@@ -16,6 +17,17 @@ describe('koa template rendering', () => {
     index(): unknown {
       return {
         name: 'Routing-controllers',
+      };
+    }
+
+    @Get('/async-iterable')
+    @Render('ejs-render-test-spec')
+    asyncIterable(): unknown {
+      return {
+        name: 'Routing-controllers',
+        async *[Symbol.asyncIterator]() {
+          yield await later('a value');
+        },
       };
     }
 
@@ -60,6 +72,10 @@ describe('koa template rendering', () => {
     expect(html).toContain('Routing-controllers');
     expect(html).toContain('</body>');
     expect(html).toContain('</html>');
+  });
+
+  it('gives the fields of an async iterable to the template, as those of any object', async () => {
+    expect(await (await fetch(`${server.url}/async-iterable`)).text()).toContain('Routing-controllers');
   });
 
   it('renders a template with the locals only when the result is not an object', async () => {

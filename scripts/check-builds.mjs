@@ -23,8 +23,9 @@ import { INSTALL_SCRIPTS, installTarball, pack } from './pack.mjs';
 const BUDGET = {
   // The tarball that npm publish uploads. The package runs on servers only: no browser bundle to measure. @RawBody(),
   // @RoutePrefix(), getResponseBody(), the body of the custom decorators and the priorities of @UseInterceptor(), with
-  // their sections of the README, raised it from 238594 to 251712 bytes (23 December 2026).
-  tarball: 254_000,
+  // their sections of the README, raised it from 238594 to 251712 bytes; the async iterables and the server-sent
+  // events, with theirs, to 263057 (23 December 2026).
+  tarball: 265_000,
 };
 
 const root = fileURLToPath(new URL('..', import.meta.url));

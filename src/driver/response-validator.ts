@@ -5,6 +5,7 @@ import type { AnyClass } from '../interfaces/class-constructor.type.js';
 import type { ActionMetadata } from '../metadata/action-metadata.js';
 import type { ResponseSchemaEntry } from '../openapi/interfaces/response-schema-entry.interface.js';
 import { isBuiltInType } from '../utils/design-types.util.js';
+import { isJsonMediaType, successMediaType } from '../utils/media-type.util.js';
 import { validateInstance } from '../utils/validate-instance.util.js';
 
 /**
@@ -31,8 +32,7 @@ export type ResponseClasses = readonly [ResponseClass, ...ResponseClass[]];
 export function responseClassesOf(action: ActionMetadata): ResponseClasses | undefined {
   if (action.redirect !== undefined || action.renderedTemplate !== undefined) return undefined;
   const status = String(action.successHttpCode ?? 200);
-  const mediaType =
-    action.headers['Content-type'] ?? (action.isJsonTyped ? 'application/json' : 'text/html; charset=utf-8');
+  const mediaType = successMediaType(action);
   const entries = [...action.controllerMetadata.openApis, ...action.openApis]
     .filter(entry => entry.type === 'response-schema')
     .map(entry => entry.value as ResponseSchemaEntry)
@@ -53,7 +53,8 @@ export function responseClassesOf(action: ActionMetadata): ResponseClasses | und
 /**
  * Validates the value that an action sends against the classes of its `@ResponseSchema()`: it matches when it
  * matches one of them. The value is the plain object or array that goes out, which is made an instance of each class
- * before its validation.
+ * before its validation. A list that goes out in parts is validated part by part: `start` is the index of the first
+ * item of the part, which the errors name.
  *
  * @throws ResponseValidationError when it matches none, with the errors of the first class.
  */
@@ -62,22 +63,14 @@ export async function validateResponse(
   action: ActionMetadata,
   [first, ...others]: ResponseClasses,
   options: ValidatorOptions,
+  start = 0,
 ): Promise<void> {
-  const errors = await errorsAgainst(value, first, options);
+  const errors = await errorsAgainst(value, first, options, start);
   if (errors.length === 0) return;
   for (const other of others) {
-    if ((await errorsAgainst(value, other, options)).length === 0) return;
+    if ((await errorsAgainst(value, other, options, start)).length === 0) return;
   }
   throw new ResponseValidationError(`${action.controllerMetadata.target.name}.${action.method}`, errors);
-}
-
-/**
- * Whether a media type is JSON: application/json, or a type with the +json suffix such as
- * application/problem+json.
- */
-function isJsonMediaType(mediaType: string): boolean {
-  const essence = mediaType.replace(/;.*$/s, '').trim().toLowerCase();
-  return essence === 'application/json' || (essence.startsWith('application/') && essence.endsWith('+json'));
 }
 
 /**
@@ -87,15 +80,21 @@ function errorsAgainst(
   value: unknown,
   { type, isArray }: ResponseClass,
   options: ValidatorOptions,
+  start: number,
 ): Promise<ValidationError[]> {
-  return isArray ? validateList(value, type, options) : validateItem(value, type, options);
+  return isArray ? validateList(value, type, options, start) : validateItem(value, type, options);
 }
 
 /**
  * The errors of an array response: one per invalid item, whose property is the index of the item, as class-validator
  * gives them for the items of an array property; or one, with the isArray constraint, when the value is no array.
  */
-async function validateList(value: unknown, type: AnyClass, options: ValidatorOptions): Promise<ValidationError[]> {
+async function validateList(
+  value: unknown,
+  type: AnyClass,
+  options: ValidatorOptions,
+  start: number,
+): Promise<ValidationError[]> {
   if (!Array.isArray(value)) {
     const error = new ValidationError();
     error.property = '';
@@ -108,7 +107,7 @@ async function validateList(value: unknown, type: AnyClass, options: ValidatorOp
     const children = await validateItem(item, type, options);
     if (children.length === 0) continue;
     const error = new ValidationError();
-    error.property = String(index);
+    error.property = String(start + index);
     error.children = children;
     error.constraints = {};
     errors.push(error);
