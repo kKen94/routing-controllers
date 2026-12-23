@@ -50,9 +50,14 @@ export interface ParamMetadataArgs {
   required?: boolean;
 
   /**
-   * Transforms the value.
+   * Gives the value of a custom decorator, from the action and, when `body` is true, from the parsed body.
    */
-  transform?: (action: Action, value?: unknown) => unknown;
+  transform?: (action: Action, body?: unknown) => unknown;
+
+  /**
+   * Whether the `transform` of a custom decorator receives the parsed body.
+   */
+  body?: boolean;
 
   /**
    * Extra parameter options.

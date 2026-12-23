@@ -22,13 +22,7 @@ import { validateInstance } from '../utils/validate-instance.util.js';
  * The parameter types whose value is an object that the framework gives even when the request has nothing for it,
  * such as `{}` for a request without a query string: for them, an object without keys is missing too.
  */
-const COLLECTION_TYPES: ReadonlySet<ParamType> = new Set<ParamType>([
-  'body',
-  'queries',
-  'headers',
-  'params',
-  'cookies',
-]);
+const COLLECTION_TYPES: ReadonlySet<ParamType> = new Set<ParamType>(['queries', 'headers', 'params', 'cookies']);
 
 /**
  * The parameter types whose value is an object of strings, one per name, that a class with typed properties describes:
@@ -38,8 +32,8 @@ const STRING_MAP_TYPES: ReadonlySet<ParamType> = new Set<ParamType>(['queries', 
 
 /**
  * The parameter types whose value the client chose, which a String, Number, Boolean or Date parameter must not receive
- * as a list or an object. The body itself is left out: without a body the drivers give `{}`, which an optional text
- * body receives as in 0.x.
+ * as a list or an object. The body itself is left out: a missing one is `{}`, which an optional text body receives
+ * too.
  */
 const CLIENT_VALUE_TYPES: ReadonlySet<ParamType> = new Set<ParamType>([
   'body-param',
@@ -100,7 +94,7 @@ export class ActionParameterHandler<T extends BaseDriver> {
     let value: unknown = this.driver.getParamFromRequest(action, param);
 
     // The value of a custom decorator, which may be a promise.
-    if (param.transform) value = await param.transform(action, value);
+    if (param.transform) value = await param.transform(action, param.readsBody ? (value ?? {}) : value);
 
     if (param.type === 'current-user') {
       if (!this.driver.currentUserChecker) throw new CurrentUserCheckerNotDefinedError();
@@ -110,6 +104,9 @@ export class ActionParameterHandler<T extends BaseDriver> {
     // The value is checked as the request gives it: a converted value, such as an instance whose fields have
     // defaults, would hide that the request had none.
     if (param.required) this.checkRequired(value, param);
+    // A missing body is an empty one from here on, so that a validated body is never skipped.
+    if (param.type === 'body') value ??= {};
+    if (param.type === 'raw-body') value ??= Buffer.alloc(0);
 
     // A schema runs on a missing value too, so that its defaults apply.
     if (param.schema !== undefined) return this.validateSchema(value, param.schema, param);

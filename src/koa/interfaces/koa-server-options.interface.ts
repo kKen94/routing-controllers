@@ -33,7 +33,8 @@ export type KoaMulter = (options?: never) => {
  * The options of @koa/bodyparser, which the Koa driver parses the bodies with, for every action that reads the body.
  * By default it parses JSON bodies up to 1mb (`jsonLimit`) and forms up to 56kb (`formLimit`), and text up to 1mb
  * (`textLimit`) where `enableTypes` adds it, and answers a larger body with a 413. The `options` of the body decorators
- * of an action apply over them, and a JSON action parses JSON only unless its own options enable other types.
+ * of an action apply over them, and a JSON action parses JSON only unless its own options enable other types. The
+ * actions that read the body only with `@RawBody()` read it up to `jsonLimit`, whatever its media type.
  */
 export type KoaBodyParserOptions = NonNullable<Parameters<typeof bodyParser>[0]>;
 

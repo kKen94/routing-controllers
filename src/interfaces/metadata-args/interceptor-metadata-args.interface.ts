@@ -15,7 +15,7 @@ export interface InterceptorMetadataArgs {
   global: boolean;
 
   /**
-   * Execution priority of the interceptor.
+   * The place of the interceptor among all those of an action: the highest runs first.
    */
   priority: number;
 }

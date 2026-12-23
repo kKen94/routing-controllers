@@ -2,6 +2,7 @@ import type { Request } from 'express';
 import type { ParamMetadata } from '../../metadata/param-metadata.js';
 import { parseCookieHeader } from '../../utils/cookie.util.js';
 import { ownValue } from '../../utils/own-value.util.js';
+import { parsedBody, rawBody } from '../../utils/request-body.util.js';
 
 /**
  * The value that a parameter decorator reads from an Express request. A named value is an own key of its object: a
@@ -10,12 +11,16 @@ import { ownValue } from '../../utils/own-value.util.js';
 export function requestValue(request: Request, param: ParamMetadata): unknown {
   switch (param.type) {
     case 'body':
-      // Express 5 leaves the body undefined when the request has none: {} keeps a validated body from being
-      // skipped, as with Express 4.
-      return request.body ?? {};
+      return parsedBody(request, request.body, param.decorator);
+
+    case 'custom-converter':
+      return param.readsBody ? parsedBody(request, request.body, param.decorator) : undefined;
+
+    case 'raw-body':
+      return rawBody(request, param.decorator);
 
     case 'body-param':
-      return ownValue(request.body, param.name);
+      return ownValue(parsedBody(request, request.body, param.decorator), param.name);
 
     case 'param':
       return ownValue(request.params, param.name);
@@ -56,8 +61,7 @@ export function requestValue(request: Request, param: ParamMetadata): unknown {
       return parseCookieHeader(request.headers.cookie);
 
     default:
-      // The startup check rejects @State() on Express; the request, the response and the values of custom
-      // decorators are read elsewhere.
+      // The startup check rejects @State() on Express; the request, the response and the user are read elsewhere.
       return undefined;
   }
 }

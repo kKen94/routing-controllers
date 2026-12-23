@@ -3,8 +3,8 @@ import { getMetadataArgsStorage } from '../metadata-builder/metadata-args-storag
 import { getDecoratedClass } from '../utils/decorator.util.js';
 
 /**
- * Defines a class as a JSON controller. If JSON controller is used, then all controller actions will return
- * a serialized json data, and its response content-type always will be application/json.
+ * Defines a class as a JSON controller: its actions read JSON bodies, send their results as JSON, unless their
+ * `@ContentType()` is another type, and answer their errors as JSON.
  *
  * @param baseRoute Extra path you can apply as a base route to all controller actions
  * @param options Extra options that apply to all controller actions

@@ -1,9 +1,11 @@
+import { IsInt } from '@kken94/class-validator';
 import express from 'express';
 import type { Context, Next } from 'koa';
 import multer from 'multer';
 import { All } from '../../src/decorators/all.decorator';
 import { Body } from '../../src/decorators/body.decorator';
 import { BodyParam } from '../../src/decorators/body-param.decorator';
+import { ContentType } from '../../src/decorators/content-type.decorator';
 import { Controller } from '../../src/decorators/controller.decorator';
 import { JsonController } from '../../src/decorators/json-controller.decorator';
 import { Method } from '../../src/decorators/method.decorator';
@@ -218,6 +220,51 @@ describe.each(drivers)('the JSON body of a request of any method on %s', (_drive
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ name: 'Ada' });
+  });
+});
+
+// A @ContentType() describes the response of an action: the action of a JSON controller that answers a CSV file still
+// takes a JSON body, refuses the others, and answers its errors as problem details.
+describe.each(drivers)('an action of a JSON controller whose response is not JSON on %s', (_driver, create) => {
+  class ExportFilter {
+    @IsInt()
+    year: number;
+  }
+
+  @JsonController('/exports')
+  class ExportController {
+    @Post('/')
+    @ContentType('text/csv')
+    export(@Body() filter: ExportFilter): string {
+      return `year\n${String(filter.year)}`;
+    }
+  }
+
+  const server = serve(() => create({ controllers: [ExportController] }));
+
+  it('reads a JSON body', async () => {
+    const response = await fetch(`${server.url}/exports`, jsonRequest({ year: 2026 }));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/csv; charset=utf-8');
+    expect(await response.text()).toBe('year\n2026');
+  });
+
+  it('refuses another body with a 415', async () => {
+    const response = await fetch(`${server.url}/exports`, {
+      method: 'POST',
+      body: new URLSearchParams({ year: '2026' }),
+    });
+    expect([response.status, response.headers.get('content-type')]).toEqual([415, PROBLEM_JSON]);
+    expect(await response.json()).toEqual(UNSUPPORTED);
+  });
+
+  it('answers a body that is not valid with the problem details of its errors', async () => {
+    const response = await fetch(`${server.url}/exports`, jsonRequest({ year: 'now' }));
+    expect([response.status, response.headers.get('content-type')]).toEqual([400, PROBLEM_JSON]);
+    expect(await response.json()).toMatchObject({
+      name: 'ParamValidationError',
+      errors: [{ property: 'year', constraints: { isInt: expect.any(String) as string } }],
+    });
   });
 });
 

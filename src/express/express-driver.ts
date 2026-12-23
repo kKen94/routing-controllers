@@ -23,8 +23,7 @@ import type {
 } from './interfaces/express-server-options.interface.js';
 import { isPromiseLike } from '../utils/is-promise-like.util.js';
 import { uploadFields, uploadOptions } from '../utils/upload-options.util.js';
-import { hasUnreadBody } from '../utils/unread-body.util.js';
-import { JSON_MEDIA_TYPES } from '../utils/body-media-types.util.js';
+import { hasUnreadBody } from '../utils/request-body.util.js';
 import { getFromContainer } from '../container/container.js';
 import type { ClassConstructor } from '../interfaces/class-constructor.type.js';
 import type { ActionType } from '../interfaces/action-type.type.js';
@@ -34,8 +33,10 @@ import { NotFoundError } from '../http-error/not-found-error.js';
 import { PROBLEM_JSON } from '../utils/problem-details.util.js';
 import { prefixMatcher } from '../utils/route.util.js';
 import { sendActionResult } from './utils/action-result.util.js';
+import { bodyParserOf } from './utils/body-parser.util.js';
 import { checkExpressDriverOptions } from './utils/driver-options.util.js';
 import { requestValue } from './utils/request-values.util.js';
+import { keepResponseBody } from './utils/response-body.util.js';
 
 /**
  * A route method of an Express application, such as `get` or `post`.
@@ -467,16 +468,11 @@ export class ExpressDriver extends BaseDriver {
   }
 
   /**
-   * Parses the body of the action's requests: as JSON for JSON actions, those of the JSON media types that Koa takes
-   * too, as text otherwise, with the options of the server, then those of the body decorators of the action. A body
-   * that cannot be parsed, or is too large, is answered as a 400 or a 413 in the format of the action.
+   * Reads the body of the action's requests, with the parser of the action. A body that cannot be parsed, or is too
+   * large, is answered as a 400 or a 413 in the format of the action.
    */
   private bodyParser(actionMetadata: ActionMetadata): RequestHandler {
-    const { json, text } = this.bodyParserOptions;
-    // Typed as an Express handler: connect's type of the parsers wants its own subclass of IncomingMessage.
-    const parse: RequestHandler = actionMetadata.isJsonTyped
-      ? express.json({ type: [...JSON_MEDIA_TYPES], ...json, ...actionMetadata.bodyExtraOptions })
-      : express.text({ ...text, ...actionMetadata.bodyExtraOptions });
+    const parse = bodyParserOf(actionMetadata, this.bodyParserOptions);
     return (request: Request, response: Response, next: NextFunction) => {
       parse(request, response, (error?: unknown) => {
         if (error === undefined || error === null) {
@@ -545,7 +541,7 @@ export class ExpressDriver extends BaseDriver {
   /**
    * Answers an error in the format of the request, with the response of the default error handler, or the one of the
    * errorFormatter: JSON for JSON actions, text for the others, and for the errors that no action answers, JSON on a
-   * server whose actions are all JSON-typed, else as the Accept header of the request prefers.
+   * server whose actions are all JSON actions, else as the Accept header of the request prefers.
    */
   private sendError(error: unknown, action: ActionMetadata | undefined, request: Request, response: Response): void {
     // The headers of the action describe its successful response, not an error: a Content-Type, a Location or a
@@ -562,19 +558,22 @@ export class ExpressDriver extends BaseDriver {
     response.set('X-Content-Type-Options', 'nosniff');
     if (this.isNegotiatedError(action)) response.vary('Accept');
     response.status(errorResponse.status).set('Content-Type', contentType);
-    if (!json) {
-      response.send(errorResponse.body);
-      return;
+    let { body } = errorResponse;
+    if (json) {
+      try {
+        // res.json applies the JSON settings of the application, such as 'json escape', and writes nothing when the
+        // body cannot be serialized.
+        response.json(body);
+      } catch {
+        for (const [name] of headers) response.removeHeader(name);
+        const serverError = this.serverErrorResponse();
+        body = serverError.body;
+        response.status(serverError.status).set('Content-Type', PROBLEM_JSON).json(body);
+      }
+    } else {
+      response.send(body);
     }
-    try {
-      // res.json applies the JSON settings of the application, such as 'json escape', and writes nothing when the
-      // body cannot be serialized.
-      response.json(errorResponse.body);
-    } catch {
-      for (const [name] of headers) response.removeHeader(name);
-      const serverError = this.serverErrorResponse();
-      response.status(serverError.status).set('Content-Type', PROBLEM_JSON).json(serverError.body);
-    }
+    keepResponseBody(response, body);
   }
 
   /**

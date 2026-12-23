@@ -14,6 +14,7 @@ declare class ProfileController {}
 declare class CartController {}
 declare class CustomerController {}
 declare class AuditMiddleware {}
+declare class FlushInterceptor {}
 declare class NewCustomer {
   name: string;
   email: string;
@@ -67,8 +68,13 @@ declare const audits: Repository<object>;
 declare const tagRepository: Repository<Tag>;
 declare const invoices: { list(tenantId: string): Promise<object[]> };
 declare const catalog: { find(id: number): ProductDto };
+declare const webhookSecret: string;
 declare const requestScoped: ReadonlySet<unknown>;
-declare const logger: { error(message: string, ...details: unknown[]): void };
+declare const unitOfWork: { flush(): Promise<void> };
+declare const logger: {
+  info(message: string, ...details: unknown[]): void;
+  error(message: string, ...details: unknown[]): void;
+};
 declare function buildReport(query: unknown): string;
 declare function userFromToken(authorization: string | undefined): Promise<User | undefined>;
 `;

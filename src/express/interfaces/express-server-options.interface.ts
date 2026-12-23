@@ -38,7 +38,8 @@ export interface ExpressBodyParserOptions {
   /**
    * The options of express.json(), such as `{ limit: '1mb' }`. By default it takes the JSON media types that the Koa
    * driver takes too, `application/json` and the others of @koa/bodyparser, such as `application/vnd.api+json`: its
-   * `type` option replaces them.
+   * `type` option replaces them. The actions that read the body only with `@RawBody()` read it with these options too,
+   * such as the `limit`, whatever its media type.
    */
   json?: Parameters<typeof express.json>[0];
 

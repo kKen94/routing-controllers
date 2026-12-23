@@ -1,6 +1,7 @@
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import Koa from 'koa';
+import { ContentType } from '../../src/decorators/content-type.decorator';
 import { Controller } from '../../src/decorators/controller.decorator';
 import { createExecutor } from '../../src/driver/create-executor';
 import { Get } from '../../src/decorators/get.decorator';
@@ -47,6 +48,13 @@ class JsonActions {
   @Get('/')
   get(): unknown {
     return { json: true };
+  }
+
+  // An action of a JSON controller is a JSON action whatever its responses are.
+  @Get('/export')
+  @ContentType('text/csv')
+  export(): string {
+    return 'json,true';
   }
 }
 

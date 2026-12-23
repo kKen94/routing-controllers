@@ -92,6 +92,15 @@ export function getDecoratedClassOrMethod(
 }
 
 /**
+ * Checks the priority that a decorator gives to its interceptors: one that is no finite number, such as NaN, would
+ * leave all the interceptors of an action in no certain order.
+ */
+export function checkPriority(decorator: string, priority: number | undefined): void {
+  if (priority === undefined || Number.isFinite(priority)) return;
+  throw new TypeError(`${decorator} needs a finite number as its priority, not ${String(priority)}.`);
+}
+
+/**
  * The parameter that a parameter decorator applies to: a parameter of a public instance method with a string name.
  */
 export function getDecoratedParam(

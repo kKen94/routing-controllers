@@ -309,7 +309,7 @@ describe('decorators', () => {
         content: { 'text/csv': { schema: { $ref: '#/components/schemas/ModelDto' } } },
         description: 'Bad Request',
       },
-      ...TEXT_ERROR_RESPONSES,
+      ...JSON_ERROR_RESPONSES,
     });
   });
 

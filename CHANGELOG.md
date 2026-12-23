@@ -15,6 +15,61 @@ and its entry under Fixed says so.
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- All the interceptors of an action run in one order, by descending priority: the global ones, those of the controller
+  and those of the action, in this order for equal priorities. A global interceptor with a negative priority, which ran
+  before those of the controllers and of the actions, runs after them, and a class with `@Interceptor({ priority })`
+  keeps its priority when `@UseInterceptor()` attaches it. `InterceptorMetadata.priority` is always a number.
+- `@Interceptor()` throws a `TypeError` for a priority that is no finite number, such as `NaN`, which left the
+  interceptors in no certain order.
+- An action of a `@JsonController()` is a JSON action whatever its `@ContentType()`, such as `text/csv`: it answers its
+  errors as problem details, which were text, it refuses a body that is not JSON with a 415, and its OpenAPI operation
+  describes these errors. For errors in text, move the action to a `@Controller()`, or shape them with `errorFormatter`.
+- Express: the `@UseAfter()` and the global `after` middlewares run after an action that returns binary data, and after
+  a stream once it was sent whole, as they do after any other result.
+- `@Body({ required: true })` asks that the request carries a body, and an empty object or list is one: `{}` gets the
+  validation errors of the fields that it lacks, or reaches an action without a class. Both got the
+  `Request body is required.` of a missing body. A driver of your own returns `undefined` from `getParamFromRequest()`
+  for a missing body, since the `{}` of a request that had none would count as sent.
+- An action whose body a middleware read before it and left nowhere answers a 500, whose error names the decorator and
+  the fix: register that middleware after the routes, or for other paths. `@Body()` gave `{}`, as if the client had sent
+  no body.
+
+### Added
+
+- `@RoutePrefix('/admin')` puts a path in front of the base route of a controller, or of every controller that extends
+  the decorated class: a group of controllers has its prefix written once, next to the `@Authorized()` and the
+  middlewares that it shares
+  ([typestack/routing-controllers#531](https://github.com/typestack/routing-controllers/issues/531)). The prefixes of a
+  class and of its ancestors add up, after the `routePrefix` of the server. `getMetadataArgsStorage().routePrefixes`
+  holds them, as `RoutePrefixMetadataArgs`.
+- `@UseInterceptor(FlushInterceptor, { priority: 10 })`, with the `UseInterceptorOptions` type, gives the interceptors
+  that it lists a priority among all those of an action, the global ones included
+  ([typestack/routing-controllers#860](https://github.com/typestack/routing-controllers/issues/860)).
+- `getResponseBody(response)`, from `@kken94/routing-controllers/express`, gives an `after` middleware, or a listener on
+  the `finish` of the response, the body that was sent before it became text, that of an error included
+  ([typestack/routing-controllers#1479](https://github.com/typestack/routing-controllers/issues/1479)).
+- `createParamDecorator({ body: true, value: (action, body) => ... })` gives the function of the decorator the parsed
+  body, on an action without `@Body()` too, where `action.request.body` was undefined
+  ([typestack/routing-controllers#133](https://github.com/typestack/routing-controllers/issues/133)). The new
+  `ParamMetadata.readsBody` tells the parameters whose value comes from the parsed body.
+- `@RawBody()`, with the `RawBodyOptions` type, gives an action the bytes of the request body, whatever its media type,
+  alone or next to `@Body()`: for the signature of a webhook, or a format that no parser reads
+  ([typestack/routing-controllers#1554](https://github.com/typestack/routing-controllers/issues/1554)). They are also on
+  the request of Node.js as `rawBody`, for the authorization checker and the middlewares of the action. A driver of your
+  own gives them for the new parameter type `raw-body`, or refuses it in `findParamProblem()`:
+  `ActionMetadata.isBodyUsed` counts these actions too, and the new `isBodyParsed` and `isRawBodyUsed` tell what they
+  read.
+
+### Fixed
+
+- Express: an action of a `@JsonController()` with a `@ContentType()` that is not JSON, such as `text/csv`, reads the
+  JSON bodies of its requests. A text parser refused them, and `@Body()` gave `{}`.
+- Koa: an action whose body a platform such as Cloud Functions read before it takes the parsed body that the platform
+  left on the request of Node.js, `context.req.body`, as on Express, and answers with its own status. It received `{}`,
+  and answered with a 499.
+
 ## [1.0.1][v1.0.1] - 2026-12-22
 
 ### Fixed

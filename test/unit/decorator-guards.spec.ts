@@ -5,10 +5,13 @@ import {
   Get,
   getMetadataArgsStorage,
   HttpCode,
+  Interceptor,
   JsonController,
   Param,
   QueryParam,
+  RoutePrefix,
   UseBefore,
+  UseInterceptor,
 } from '../../src';
 
 // The decorators run with legacy decorators only. TypeScript rejects most misplaced decorators at compile time
@@ -35,6 +38,10 @@ describe('decorator guards', () => {
         ),
       );
       expect(getMetadataArgsStorage().controllers).toHaveLength(0);
+      expect(() => apply(RoutePrefix('/admin'), StandardController, { kind: 'class' })).toThrow(
+        '@RoutePrefix() was applied as a standard decorator.',
+      );
+      expect(getMetadataArgsStorage().routePrefixes).toHaveLength(0);
     });
 
     it('rejects method and class-or-method decorators applied as standard decorators', () => {
@@ -150,6 +157,23 @@ describe('decorator guards', () => {
     });
   });
 
+  describe('priorities', () => {
+    // Any of these would leave the interceptors of an action in no certain order.
+    it.each([NaN, Infinity, 'first', null])('rejects %p for an interceptor, before it records anything', priority => {
+      class RankedController {}
+      const options = { priority: priority as number };
+
+      expect(() => Interceptor(options)(RankedController)).toThrow(
+        new TypeError(`@Interceptor() needs a finite number as its priority, not ${String(priority)}.`),
+      );
+      expect(() => UseInterceptor(() => undefined, options)(RankedController)).toThrow(
+        new TypeError(`@UseInterceptor() needs a finite number as its priority, not ${String(priority)}.`),
+      );
+      expect(getMetadataArgsStorage().interceptors).toHaveLength(0);
+      expect(getMetadataArgsStorage().useInterceptors).toHaveLength(0);
+    });
+  });
+
   describe('decorators in the wrong place', () => {
     class Target {
       method(): void {}
@@ -159,6 +183,27 @@ describe('decorator guards', () => {
       expect(() => apply(JsonController(), Target.prototype, 'method', methodDescriptor)).toThrow(
         new TypeError('@JsonController() decorates classes, not the method Target.method.'),
       );
+      expect(() => apply(RoutePrefix('/admin'), Target.prototype, 'method', methodDescriptor)).toThrow(
+        new TypeError('@RoutePrefix() decorates classes, not the method Target.method.'),
+      );
+    });
+
+    it('rejects a second prefix on a class, whose first one it keeps', () => {
+      const [Anonymous] = [class {}];
+      for (const [cls, name] of [
+        [Target, 'Target'],
+        [Anonymous, 'an anonymous class'],
+      ] as const) {
+        RoutePrefix('/admin')(cls);
+        expect(() => RoutePrefix('/api')(cls)).toThrow(
+          new TypeError(
+            `@RoutePrefix() decorates ${name} twice: give it one prefix, with the whole path, such as '/api/admin'.`,
+          ),
+        );
+        expect(getMetadataArgsStorage().filterRoutePrefixesWithTarget(cls)).toEqual([
+          { target: cls, prefix: '/admin' },
+        ]);
+      }
     });
 
     it('rejects a route decorator on a class or a property', () => {

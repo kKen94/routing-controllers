@@ -7,6 +7,7 @@ import type { UseMetadataArgs } from '../interfaces/metadata-args/use-metadata-a
 import type { UseInterceptorMetadataArgs } from '../interfaces/metadata-args/use-interceptor-metadata-args.interface.js';
 import type { InterceptorMetadataArgs } from '../interfaces/metadata-args/interceptor-metadata-args.interface.js';
 import type { OpenApiMetadataArgs } from '../interfaces/metadata-args/open-api-metadata-args.interface.js';
+import type { RoutePrefixMetadataArgs } from '../interfaces/metadata-args/route-prefix-metadata-args.interface.js';
 import type { AnyClass } from '../interfaces/class-constructor.type.js';
 import { getSharedMetadataArgs } from './shared-metadata-args.js';
 
@@ -26,6 +27,13 @@ export class MetadataArgsStorage {
    */
   get controllers(): ControllerMetadataArgs[] {
     return getSharedMetadataArgs().controllers;
+  }
+
+  /**
+   * Registered `@RoutePrefix()` metadata args.
+   */
+  get routePrefixes(): RoutePrefixMetadataArgs[] {
+    return getSharedMetadataArgs().routePrefixes;
   }
 
   /**
@@ -111,6 +119,14 @@ export class MetadataArgsStorage {
   }
 
   /**
+   * The `@RoutePrefix()` entries of a class itself, not those of its ancestors: one at most from the decorator, which
+   * a class takes once.
+   */
+  filterRoutePrefixesWithTarget(target: AnyClass): RoutePrefixMetadataArgs[] {
+    return this.routePrefixes.filter(entry => entry.target === target);
+  }
+
+  /**
    * Filters registered actions by a given classes.
    */
   filterActionsWithTarget(target: AnyClass): ActionMetadataArgs[] {
@@ -181,6 +197,7 @@ export class MetadataArgsStorage {
     const data = getSharedMetadataArgs();
     const lists = [
       data.controllers,
+      data.routePrefixes,
       data.middlewares,
       data.interceptors,
       data.uses,

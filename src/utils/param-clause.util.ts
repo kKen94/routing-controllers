@@ -13,6 +13,7 @@ export function paramClause(param: ParamMetadata, predicate: string): string {
     case 'param':
       return `${named('Parameter')} is ${predicate}`;
     case 'body':
+    case 'raw-body':
       return `Request body is ${predicate}`;
     case 'body-param':
       return `${named('Body parameter')} is ${predicate}`;

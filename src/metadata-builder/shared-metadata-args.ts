@@ -5,6 +5,7 @@ import type { MiddlewareMetadataArgs } from '../interfaces/metadata-args/middlew
 import type { OpenApiMetadataArgs } from '../interfaces/metadata-args/open-api-metadata-args.interface.js';
 import type { ParamMetadataArgs } from '../interfaces/metadata-args/param-metadata-args.interface.js';
 import type { ResponseHandlerMetadataArgs } from '../interfaces/metadata-args/response-handler-metadata-args.interface.js';
+import type { RoutePrefixMetadataArgs } from '../interfaces/metadata-args/route-prefix-metadata-args.interface.js';
 import type { UseInterceptorMetadataArgs } from '../interfaces/metadata-args/use-interceptor-metadata-args.interface.js';
 import type { UseMetadataArgs } from '../interfaces/metadata-args/use-metadata-args.interface.js';
 import { getGlobalSlot } from '../utils/global-slot.util.js';
@@ -24,6 +25,8 @@ export interface SharedMetadataArgs {
   readonly version: 1;
   /** What `@Controller()` and `@JsonController()` declared, in the order the decorators ran. */
   readonly controllers: ControllerMetadataArgs[];
+  /** What `@RoutePrefix()` declared. */
+  readonly routePrefixes: RoutePrefixMetadataArgs[];
   /** What `@Middleware()` declared. */
   readonly middlewares: MiddlewareMetadataArgs[];
   /** What `@Interceptor()` declared. */
@@ -52,6 +55,7 @@ const SHARED_DATA_KEY = Symbol.for('@kken94/routing-controllers.metadata-args-st
 /** The fields of the shared data that hold the metadata, each an array. */
 const ARRAY_FIELDS = [
   'controllers',
+  'routePrefixes',
   'middlewares',
   'interceptors',
   'uses',
@@ -79,6 +83,7 @@ function createSharedMetadataArgs(): SharedMetadataArgs {
   return {
     version: 1,
     controllers: [],
+    routePrefixes: [],
     middlewares: [],
     interceptors: [],
     uses: [],

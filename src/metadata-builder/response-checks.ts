@@ -1,7 +1,8 @@
 import type { ValidatorOptions } from '@kken94/class-validator';
 import { responseClassesOf } from '../driver/response-validator.js';
 import type { ControllerMetadata } from '../metadata/controller-metadata.js';
-import { findClassProblems, nameOf, type NoRulesMessage } from './param-checks.js';
+import { nameOf } from '../utils/class-name.util.js';
+import { findClassProblems, type NoRulesMessage } from './param-checks.js';
 
 /**
  * Finds the classes that the `responseValidation` option would validate the responses of the actions against, and

@@ -1,20 +1,24 @@
 import type { Action } from './action.interface.js';
 
 /**
- * Used to register custom parameter handler in the controller action parameters.
+ * What `createParamDecorator()` makes a parameter decorator from.
  */
 export interface CustomParameterDecorator {
   /**
-   * Indicates if this parameter is required or not.
-   * If parameter is required and value provided by it is not set then routing-controllers will throw an error.
+   * Whether `value` needs the parsed body, which it then receives as its second argument. The action parses its body as
+   * one with `@Body()` does, with the same limits and errors.
+   */
+  body?: boolean;
+
+  /**
+   * Whether a request for which `value` gives undefined, null or an empty string is a 400.
    */
   required?: boolean;
 
   /**
-   * Factory function that returns value to be written to this parameter.
-   * In function it provides you Action object which contains current request, response, context objects.
-   * It also provides you original value of this parameter.
-   * It can return promise, and if it returns promise then promise will be resolved before calling controller action.
+   * Gives the value of the parameter from the action, which holds the request and the response, and with `body: true`
+   * from the parsed body, neither converted nor validated: `{}` for a request without a body. It may return a promise.
+   * The parameter receives the value as it is.
    */
-  value: (action: Action, value?: unknown) => unknown;
+  value: (action: Action, body?: unknown) => unknown;
 }

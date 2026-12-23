@@ -107,6 +107,7 @@ describe('package exports', () => {
       'Put',
       'QueryParam',
       'QueryParams',
+      'RawBody',
       'Redirect',
       'Render',
       'Req',
@@ -114,6 +115,7 @@ describe('package exports', () => {
       'ResponseClassTransformOptions',
       'ResponseHandlerMetadata',
       'ResponseValidationError',
+      'RoutePrefix',
       'Session',
       'SessionParam',
       'State',
@@ -166,6 +168,7 @@ describe('package exports', () => {
       'ExpressDriver',
       'createExpressRouter',
       'createExpressServer',
+      'getResponseBody',
       'notFoundHandler',
       'useExpressServer',
     ]);

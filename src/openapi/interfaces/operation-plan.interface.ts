@@ -25,6 +25,7 @@ export interface OperationPlan {
   readonly pathParams: readonly PathParamPlan[];
   readonly params: readonly { readonly param: ParamMetadata; readonly location: ParameterLocation }[];
   readonly body: ParamMetadata | undefined;
+  readonly rawBody: ParamMetadata | undefined;
   readonly bodyParts: readonly ParamMetadata[];
   readonly responses: readonly ResponseSchemaEntry[];
   readonly patches: readonly OperationPatch[];

@@ -56,8 +56,8 @@ const FIELD_NAME_LIMITS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The media types between which the format of the errors that no action answers is negotiated, on a server whose
- * actions are not all JSON-typed: JSON first, for the clients that accept anything or send no Accept header.
+ * The media types between which the format of the errors that no action answers is negotiated, on a server with JSON
+ * actions and other ones: JSON first, for the clients that accept anything or send no Accept header.
  */
 const NEGOTIATED_TYPES = ['application/json', PROBLEM_JSON, 'text/plain'];
 
@@ -137,9 +137,9 @@ export abstract class BaseDriver {
 
   /**
    * The format of the errors that no action answers, such as those of the global middlewares: 'json' on a server whose
-   * actions are all JSON-typed, as one of `@JsonController()` classes only, or that has none; 'text' on a server whose
-   * actions are none; 'negotiated' on a server with both, where it follows the Accept header of the request. Set when
-   * the controllers are registered.
+   * actions are all JSON actions, as one of `@JsonController()` classes only, or that has none; 'text' on a server
+   * without a JSON action; 'negotiated' on a server with both, where it follows the Accept header of the request. Set
+   * when the controllers are registered.
    */
   unansweredErrorFormat: 'json' | 'text' | 'negotiated' = 'json';
 
@@ -190,8 +190,8 @@ export abstract class BaseDriver {
 
   /**
    * Whether the request of an action has a body that nothing read: neither the body parser of the action, which reads
-   * only the media types that it takes, nor a middleware. A JSON action that reads the body answers such a request
-   * with a 415. A driver that cannot tell answers false.
+   * only the media types that it takes, nor a middleware. A JSON action that reads the parsed body answers such a
+   * request with a 415, as does any action that reads its bytes too. A driver that cannot tell answers false.
    */
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the drivers that override it read the request.
   isBodyUnread(action: Action): boolean {
@@ -270,7 +270,7 @@ export abstract class BaseDriver {
    * server with both, JSON unless the Accept header of the request prefers text/plain.
    */
   protected isJsonError(action: ActionMetadata | undefined, options: Action): boolean {
-    if (action !== undefined) return action.isJsonTyped;
+    if (action !== undefined) return action.isJsonAction;
     if (this.unansweredErrorFormat === 'negotiated') return prefersJson(options.request);
     return this.unansweredErrorFormat === 'json';
   }
@@ -526,7 +526,7 @@ export abstract class BaseDriver {
   abstract registerRoutes(): void;
 
   /**
-   * Gets param from the request.
+   * Gets param from the request: undefined when the request has no value for it, such as a missing body.
    */
   abstract getParamFromRequest(actionOptions: Action, param: ParamMetadata): unknown;
 

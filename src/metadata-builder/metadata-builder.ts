@@ -10,6 +10,7 @@ import type { OpenApiMetadataArgs } from '../interfaces/metadata-args/open-api-m
 import { UseMetadata } from '../metadata/use-metadata.js';
 import { getMetadataArgsStorage } from './metadata-args-storage.js';
 import type { AnyClass } from '../interfaces/class-constructor.type.js';
+import { prefixedBaseRoute } from '../utils/route.util.js';
 
 /**
  * Builds metadata from the given metadata arguments.
@@ -19,7 +20,7 @@ import type { AnyClass } from '../interfaces/class-constructor.type.js';
  * kind of response handler (each header by its name), the `@UseBefore` middlewares, the `@UseAfter` middlewares and
  * the interceptors, and the `@OpenAPI()` and `@ResponseSchema()` entries of the openapi entry. A subclass that declares
  * the route again starts a new action. The decorators on the classes follow the same rule along the whole chain of
- * ancestors.
+ * ancestors, but for `@RoutePrefix()`, whose prefixes add up.
  */
 export class MetadataBuilder {
   private options: RoutingControllersOptions;
@@ -85,8 +86,15 @@ export class MetadataBuilder {
   protected createControllers(classes: readonly AnyClass[]): ControllerMetadata[] {
     const controllers = getMetadataArgsStorage().filterControllerMetadatasForClasses(classes);
     return controllers.map(controllerArgs => {
-      const controller = new ControllerMetadata(controllerArgs);
-      const ancestry = this.getAncestry(controller.target);
+      const { target, route } = controllerArgs;
+      const ancestry = this.getAncestry(target);
+      const prefixes = ancestry
+        .toReversed()
+        .flatMap(cls => getMetadataArgsStorage().filterRoutePrefixesWithTarget(cls));
+      const controller = new ControllerMetadata({
+        ...controllerArgs,
+        route: prefixedBaseRoute(prefixes, route, target),
+      });
       controller.build(this.createResponseHandlers(ancestry, undefined));
       controller.actions = this.createActions(controller, ancestry);
       controller.uses = this.createUses(ancestry, undefined);
@@ -176,12 +184,14 @@ export class MetadataBuilder {
 
   /**
    * Creates the interceptors used by an action, or with no method by a controller, from the nearest class that has
-   * them.
+   * them. One without a priority of its own has that of the `@Interceptor()` of its class, if any.
    */
   protected createInterceptorUses(classes: AnyClass[], method: string | undefined): InterceptorMetadata[] {
-    return this.nearest(classes, cls =>
-      getMetadataArgsStorage().filterInterceptorUsesWithTargetAndMethod(cls, method),
-    ).map(useArgs => new InterceptorMetadata(useArgs));
+    const storage = getMetadataArgsStorage();
+    return this.nearest(classes, cls => storage.filterInterceptorUsesWithTargetAndMethod(cls, method)).map(useArgs => {
+      const declared = storage.interceptors.find(({ target }) => target === useArgs.interceptor);
+      return new InterceptorMetadata({ ...useArgs, priority: useArgs.priority ?? declared?.priority });
+    });
   }
 
   /**

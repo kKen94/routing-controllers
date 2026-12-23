@@ -34,11 +34,13 @@ import {
   Put,
   QueryParam,
   QueryParams,
+  RawBody,
   Redirect,
   Render,
   Req,
   Res,
   ResponseClassTransformOptions,
+  RoutePrefix,
   Session,
   SessionParam,
   State,
@@ -74,7 +76,30 @@ const tenant = createParamDecorator({
   value: (action: Action) => (action.request as { headers: Record<string, string | undefined> }).headers.tenant,
 });
 
+const tag = createParamDecorator({
+  body: true,
+  value: async (action, body) => Promise.resolve([action.request, (body as { tag?: string }).tag]),
+});
+
+createParamDecorator({
+  body: true,
+  // @ts-expect-error: the parsed body is unknown.
+  value: (_action, body) => body.tag,
+});
+
+// The parameters of an inline interceptor have their types, with and without options.
+@UseInterceptor((action, result) => [action.request, result])
+@UseInterceptor(WrapInterceptor, (action, result) => [action.request, result], { priority: -1 })
+// @ts-expect-error: the result of an action is unknown.
+@UseInterceptor((action, result) => [action.request, result.data], { priority: 1 })
+export class InterceptedController {}
+
+// The prefix of the controllers that extend a class goes on an abstract class too.
+@RoutePrefix('/admin')
+export abstract class AdminController {}
+
 // Every decorator where it belongs.
+@RoutePrefix('/tenants/:tenant')
 @Controller('/plain')
 @JsonController('/users', { transformResponse: false })
 @Authorized()
@@ -126,7 +151,9 @@ export class UserController {
     @CurrentUser({ required: true }) currentUser: unknown,
     @UploadedFile('file', { required: true }) file: unknown,
     @UploadedFiles('files') files: unknown[],
+    @RawBody({ required: true, options: { limit: '1mb' } }) raw: Buffer,
     @tenant tenantId: string,
+    @tag bodyTag: string,
   ): unknown {
     return [
       id,
@@ -143,7 +170,7 @@ export class UserController {
       user,
       state,
       request,
-    ].concat([wholeState, response, context, currentUser, file, files, tenantId]);
+    ].concat([wholeState, response, context, currentUser, file, files, raw, tenantId, bodyTag]);
   }
 }
 
@@ -160,10 +187,18 @@ export class HttpCodeOnClass {}
 @QueryParam('q')
 export class ParamOnClass {}
 
+// @ts-expect-error: a prefix is a path.
+@RoutePrefix(/^\/admin/)
+export class RegExpPrefix {}
+
 export class Misplaced {
   // @ts-expect-error: a controller decorator goes on a class.
   @JsonController()
   controllerOnMethod(): void {}
+
+  // @ts-expect-error: a prefix goes on a class.
+  @RoutePrefix('/admin')
+  prefixOnMethod(): void {}
 
   // @ts-expect-error: a parameter decorator goes on a parameter.
   @Body()
@@ -216,12 +251,32 @@ export class WrongArguments {
   @UseInterceptor('interceptor')
   stringInterceptor(): void {}
 
+  // @ts-expect-error: the options come after the interceptors.
+  @UseInterceptor({ priority: 1 }, WrapInterceptor)
+  optionsFirst(): void {}
+
+  // @ts-expect-error: a priority is a number.
+  @UseInterceptor(WrapInterceptor, { priority: 'first' })
+  stringPriority(): void {}
+
+  // @ts-expect-error: the middlewares of an action take no priority.
+  @UseBefore(LogMiddleware, { priority: 1 })
+  rankedMiddleware(): void {}
+
   @Get('/type')
   typeOption(
     // @ts-expect-error: the type of a parameter is a class, not its name.
     @Body({ type: 'Filter' }) body: Filter,
   ): Filter {
     return body;
+  }
+
+  @Post('/raw')
+  rawOptions(
+    // @ts-expect-error: the bytes of the body are neither converted nor validated.
+    @RawBody({ type: String }) raw: string,
+  ): string {
+    return raw;
   }
 
   // @ts-expect-error: OnUndefined takes a status code or an error class.

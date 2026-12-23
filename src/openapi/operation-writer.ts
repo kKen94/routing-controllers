@@ -258,10 +258,14 @@ export class OperationWriter {
    * The request body: the schema of `@Body()`, with the values of `@BodyParam()`, `@UploadedFile()` and
    * `@UploadedFiles()` as the properties of an object, all of them in a multipart form when files are uploaded. A file
    * is bytes: `contentMediaType` says so in OpenAPI 3.1, which reads a string part as text otherwise, `format: binary`
-   * in OpenAPI 3.0 and to the tools that show a file picker, and the encoding of its part in the form.
+   * in OpenAPI 3.0 and to the tools that show a file picker, and the encoding of its part in the form. An action that
+   * reads the body only as bytes, with `@RawBody()`, takes any media type.
    */
   private requestBody(plan: OperationPlan): RequestBodyObject | undefined {
-    const { body } = plan;
+    const { body, rawBody } = plan;
+    if (rawBody !== undefined && !plan.route.action.isBodyParsed) {
+      return { content: { '*/*': {} }, required: rawBody.required };
+    }
     // A part without a name, which JavaScript can declare, reads no value: the document leaves it out.
     const bodyParts = plan.bodyParts.flatMap(param => (param.name === undefined ? [] : [{ param, name: param.name }]));
     if (body === undefined && bodyParts.length === 0) return undefined;
@@ -300,7 +304,8 @@ export class OperationWriter {
               encoding: Object.fromEntries(fileParts.map(({ name }) => [name, { contentType: OCTET_STREAM }])),
             },
           };
-    return { content, required: body?.required === true || required.length > 0 };
+    const isRequired = [body, rawBody].some(param => param?.required === true) || required.length > 0;
+    return { content, required: isRequired };
   }
 
   /**
@@ -351,7 +356,7 @@ export class OperationWriter {
     // or describes a default response, which then stands for them.
     const codes = [...described.keys()].map(code => code.toUpperCase());
     if (!codes.includes('DEFAULT')) {
-      responses.push(...errorResponses(action.isJsonTyped).filter(([range]) => !codes.includes(range)));
+      responses.push(...errorResponses(action.isJsonAction).filter(([range]) => !codes.includes(range)));
     }
     return Object.fromEntries(responses);
   }

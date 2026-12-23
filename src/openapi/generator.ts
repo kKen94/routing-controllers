@@ -203,6 +203,7 @@ class DocumentGenerator {
           return location === undefined ? [] : [{ param, location }];
         }),
         body: params.find(param => param.type === 'body'),
+        rawBody: params.find(param => param.type === 'raw-body'),
         bodyParts: params.filter(
           param => param.type === 'body-param' || param.type === 'file' || param.type === 'files',
         ),
@@ -362,7 +363,7 @@ function isOptionsObject(value: unknown): boolean {
 function isDocumented(param: ParamMetadata): boolean {
   return (
     PARAMETER_LOCATIONS[param.type] !== undefined ||
-    ['param', 'params', 'body', 'body-param', 'file', 'files'].includes(param.type)
+    ['param', 'params', 'body', 'body-param', 'raw-body', 'file', 'files'].includes(param.type)
   );
 }
 

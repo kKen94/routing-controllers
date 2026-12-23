@@ -4,6 +4,7 @@
 export type ParamType =
   | 'body'
   | 'body-param'
+  | 'raw-body'
   | 'query'
   | 'queries'
   | 'header'

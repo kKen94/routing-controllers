@@ -5,6 +5,7 @@ import type { ParamProblem } from '../interfaces/param-problem.interface.js';
 import type { ParamType } from '../interfaces/param-type.type.js';
 import type { ControllerMetadata } from '../metadata/controller-metadata.js';
 import type { ParamMetadata } from '../metadata/param-metadata.js';
+import { nameOf } from '../utils/class-name.util.js';
 import { canReadDesignTypes, getDesignType, isBuiltInType } from '../utils/design-types.util.js';
 
 /**
@@ -43,6 +44,12 @@ const STRING_SOURCES: ReadonlySet<ParamType> = new Set<ParamType>([
  * to the design type of its property.
  */
 const STRING_MAP_TYPES: ReadonlySet<ParamType> = new Set<ParamType>(['queries', 'headers', 'params', 'cookies']);
+
+/**
+ * The recorded types of a parameter that can take the Buffer of `@RawBody()`: those of the bytes, and those that say
+ * nothing of the value, Object for a union, an interface or no type, and Function for a type-only import.
+ */
+const RAW_BODY_TYPES: ReadonlySet<unknown> = new Set<unknown>([Buffer, Uint8Array, Object, Function]);
 
 /**
  * The parameter types whose decorators have no `validate` option, which the messages cannot offer as a fix: the
@@ -160,6 +167,8 @@ function checkParam(param: ParamMetadata, options: ParamCheckOptions, report: Re
     report('@CurrentUser() needs the currentUserChecker option of the server.');
   }
 
+  if (param.type === 'raw-body') checkRawBody(param, report);
+
   const cls = param.classType;
   if (cls === undefined) return;
   if (param.type === 'param') {
@@ -171,6 +180,25 @@ function checkParam(param: ParamMetadata, options: ParamCheckOptions, report: Re
   }
   checkPropertyTypes(param, reportOnce);
   checkValidation(param, cls, report, reportOnce);
+}
+
+/**
+ * Reports a raw body whose bytes the parameter cannot take, or that the uploads of the same action read too.
+ */
+function checkRawBody(param: ParamMetadata, report: Report): void {
+  const type = param.targetType;
+  if (type !== undefined && !RAW_BODY_TYPES.has(type)) {
+    report(
+      `the raw body is a Buffer, which is not an instance of ${nameOf(type)}: declare the parameter as a Buffer or a ` +
+        "Uint8Array, and read a text from the Buffer with toString('utf8').",
+    );
+  }
+  if (param.actionMetadata.isFileUsed || param.actionMetadata.isFilesUsed) {
+    report(
+      'the action also has @UploadedFile() or @UploadedFiles(), and each of them reads the whole body: receive the ' +
+        'files with another action.',
+    );
+  }
 }
 
 /**
@@ -442,11 +470,4 @@ function findNestedClasses(
     }
   }
   return undefined;
-}
-
-/**
- * The name of a class in a message.
- */
-export function nameOf(cls: AnyClass): string {
-  return cls.name === '' ? 'an anonymous class' : cls.name;
 }

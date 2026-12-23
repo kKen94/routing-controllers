@@ -1,3 +1,7 @@
+import type { AnyClass } from '../interfaces/class-constructor.type.js';
+import type { RoutePrefixMetadataArgs } from '../interfaces/metadata-args/route-prefix-metadata-args.interface.js';
+import { nameOf } from './class-name.util.js';
+
 /**
  * The characters a route prefix cannot hold: Express reads them as route syntax (parameters, wildcards, optional
  * parts), while the Koa driver matches the prefix of its global middlewares literally. A plain path behaves the same
@@ -88,6 +92,38 @@ export function normalizeBaseRoute(baseRoute: string | undefined, route: string 
       ? alternativesOf(route).every(alternative => LEADING_SLASH.test(alternative))
       : route !== undefined && route !== '';
   return hasOwnSlash || bare === written ? slashed : `${slashed}/`;
+}
+
+/**
+ * The base route of a controller behind the prefixes that `@RoutePrefix()` gives to its class and to its ancestors, by
+ * the rules of `normalizeBaseRoute`: a prefix loses its trailing slashes, as in front of a route that starts with a
+ * slash, and gets a leading one when it has no other; the base route behind it gets its leading slash too, and keeps
+ * a trailing one, which counts in front of the routes that do not start with a slash. A part that still lacks its
+ * leading slash, such as 'api/admin', would be glued to the one before it, and stops the server. Without a prefix, the
+ * base route stays as it is written.
+ *
+ * @param prefixes - The prefixes, that of the farthest ancestor first.
+ * @param baseRoute - The base route of the controller, as its decorator gives it.
+ * @param controller - The class of the controller.
+ */
+export function prefixedBaseRoute(
+  prefixes: readonly RoutePrefixMetadataArgs[],
+  baseRoute: string | undefined,
+  controller: AnyClass,
+): string | undefined {
+  if (prefixes.length === 0) return baseRoute;
+  return [
+    ...prefixes.map(({ prefix, target }) => slashedPart(normalizeBaseRoute(prefix, '/'), 'route prefix', target)),
+    slashedPart(normalizeBaseRoute(baseRoute, undefined), 'base route', controller),
+  ].join('');
+}
+
+/**
+ * A normalized part of a base route, checked for the slash that keeps it apart from the part before it.
+ */
+function slashedPart(part: string, kind: string, owner: AnyClass): string {
+  if (startsWithSlash(part, 0)) return part;
+  throw new TypeError(`The ${kind} '${part}' of ${nameOf(owner)} must start with '/', as '/${part}'.`);
 }
 
 /**

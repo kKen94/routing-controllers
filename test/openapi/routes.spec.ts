@@ -1,5 +1,5 @@
 import { IsString } from '@kken94/class-validator';
-import { Controller, Get, getMetadataArgsStorage, JsonController, Param, Post } from '../../src';
+import { Controller, Get, getMetadataArgsStorage, JsonController, Param, Post, RoutePrefix } from '../../src';
 import { OpenAPI, ResponseSchema, routingControllersToSpec, type SkippedAction } from '../../src/openapi';
 import { summaryOf, tagOf } from '../../src/openapi/utils/words.util';
 import { drivers, strictServers } from '../utilities/drivers';
@@ -212,6 +212,41 @@ describe('routes of the document', () => {
       const document = await documentOf({ controllers: [UsersController], routePrefix: '/api' });
 
       expect(Object.keys(document.paths ?? {})).toEqual(['/api/users/{id}']);
+    });
+
+    it('puts the prefixes of the class and of its ancestors in front of the base route, with their parameters', async () => {
+      @RoutePrefix('/tenants/:tenant')
+      abstract class TenantController {}
+      @RoutePrefix('billing')
+      abstract class BillingController extends TenantController {}
+      @JsonController('/invoices')
+      class InvoicesController extends BillingController {
+        @Get('/:id')
+        getOne(@Param('tenant') tenant: string, @Param('id') id: number) {
+          return [tenant, id];
+        }
+      }
+
+      const document = await documentOf({ controllers: [InvoicesController], routePrefix: '/api' });
+
+      expect(Object.keys(document.paths ?? {})).toEqual(['/api/tenants/{tenant}/billing/invoices/{id}']);
+      expect(operationsById(document)['InvoicesController.getOne']?.parameters).toEqual([
+        { name: 'tenant', in: 'path', required: true, schema: { type: 'string' } },
+        { name: 'id', in: 'path', required: true, schema: { type: 'number' } },
+      ]);
+    });
+
+    it('throws the error of the servers for a prefix of a class that has a slash but not in front', () => {
+      @RoutePrefix('api/admin')
+      abstract class AdminController {}
+      @JsonController('/users')
+      class UsersController extends AdminController {}
+
+      const error = new TypeError(
+        "The route prefix 'api/admin' of AdminController must start with '/', as '/api/admin'.",
+      );
+      expect(() => routingControllersToSpec({ controllers: [UsersController] })).toThrow(error);
+      for (const [, create] of drivers) expect(() => create({ controllers: [UsersController] })).toThrow(error);
     });
 
     it('documents the root as /, and under a prefix as the prefix, with the slash that the base route has', async () => {

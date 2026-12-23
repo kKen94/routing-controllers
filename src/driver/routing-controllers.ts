@@ -80,15 +80,10 @@ export class RoutingControllers<T extends BaseDriver> {
   }
 
   /**
-   * Registers the given interceptors as global ones.
+   * Registers the given interceptors as global ones, in the order of the list.
    */
   registerInterceptors(classes: readonly AnyClass[]): this {
-    // By descending priority, then in the order of the list, as the global middlewares. Only the interceptors attached
-    // with @UseInterceptor lack a priority; @Interceptor always gives one.
-    const interceptors = this.metadataBuilder
-      .buildInterceptorMetadata(classes)
-      .sort((interceptor1, interceptor2) => (interceptor2.priority ?? 0) - (interceptor1.priority ?? 0));
-    this.interceptors.push(...interceptors);
+    this.interceptors.push(...this.metadataBuilder.buildInterceptorMetadata(classes));
     return this;
   }
 
@@ -152,8 +147,7 @@ export class RoutingControllers<T extends BaseDriver> {
   ): Promise<unknown> {
     let params: unknown[];
     try {
-      // A JSON action takes JSON: a body that no parser read, such as a form, is refused rather than taken for none.
-      if (actionMetadata.isBodyUsed && actionMetadata.isJsonTyped && this.driver.isBodyUnread(action)) {
+      if (refusesUnreadBody(actionMetadata) && this.driver.isBodyUnread(action)) {
         throw new UnsupportedMediaTypeError('The media type of the request body is not supported.');
       }
       params = await this.handleParams(actionMetadata, action);
@@ -192,10 +186,12 @@ export class RoutingControllers<T extends BaseDriver> {
   }
 
   /**
-   * Creates interceptors from the given "use interceptors".
+   * Creates the functions that run the given interceptors of an action, in the order they run: by descending priority,
+   * and those of one priority in the order given.
    */
   protected prepareInterceptors(uses: InterceptorMetadata[]): InterceptorFunction[] {
-    return uses.map(use => {
+    const ordered = uses.toSorted((use1, use2) => use2.priority - use1.priority);
+    return ordered.map(use => {
       if ((use.interceptor.prototype as Partial<InterceptorInterface> | undefined)?.intercept) {
         return (action: Action, result: unknown) =>
           getFromContainer(use.interceptor as ClassConstructor<InterceptorInterface>, action).intercept(action, result);
@@ -239,13 +235,22 @@ export class RoutingControllers<T extends BaseDriver> {
 }
 
 /**
- * The format of the errors that no action answers, by the actions of the server: JSON when they all answer JSON, as
- * on a server of `@JsonController()` classes only, or when there is none; text when none does; negotiated with the
- * Accept header of each request when some do.
+ * Whether an action refuses a body that its parser left unread, for its media type. A JSON action takes JSON: a form is
+ * no missing body. An action that reads the bytes next to the parsed body would find none of either. The others take
+ * such a body for none.
+ */
+function refusesUnreadBody(action: ActionMetadata): boolean {
+  return action.isBodyParsed && (action.isJsonAction || action.isRawBodyUsed);
+}
+
+/**
+ * The format of the errors that no action answers, by the actions of the server: JSON when they are all JSON actions,
+ * as on a server of `@JsonController()` classes only, or when there is none; text when none is; negotiated with the
+ * Accept header of each request when some are.
  */
 function unansweredErrorFormat(controllers: readonly ControllerMetadata[]): BaseDriver['unansweredErrorFormat'] {
   const actions = controllers.flatMap(controller => controller.actions);
-  const jsonActions = actions.filter(action => action.isJsonTyped).length;
+  const jsonActions = actions.filter(action => action.isJsonAction).length;
   if (jsonActions === actions.length) return 'json';
   return jsonActions === 0 ? 'text' : 'negotiated';
 }

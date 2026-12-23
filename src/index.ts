@@ -35,11 +35,13 @@ export * from './decorators/post.decorator.js';
 export * from './decorators/put.decorator.js';
 export * from './decorators/query-param.decorator.js';
 export * from './decorators/query-params.decorator.js';
+export * from './decorators/raw-body.decorator.js';
 export * from './decorators/redirect.decorator.js';
 export * from './decorators/render.decorator.js';
 export * from './decorators/req.decorator.js';
 export * from './decorators/res.decorator.js';
 export * from './decorators/response-class-transform-options.decorator.js';
+export * from './decorators/route-prefix.decorator.js';
 export * from './decorators/session.decorator.js';
 export * from './decorators/session-param.decorator.js';
 export * from './decorators/state.decorator.js';
@@ -54,7 +56,9 @@ export type { BodyParamOptions } from './interfaces/decorator-options/body-param
 export type { ControllerOptions } from './interfaces/decorator-options/controller-options.interface.js';
 export type { HandlerOptions } from './interfaces/decorator-options/handler-options.interface.js';
 export type { ParamOptions } from './interfaces/decorator-options/param-options.interface.js';
+export type { RawBodyOptions } from './interfaces/decorator-options/raw-body-options.interface.js';
 export type { UploadOptions } from './interfaces/decorator-options/upload-options.interface.js';
+export type { UseInterceptorOptions } from './interfaces/decorator-options/use-interceptor-options.interface.js';
 
 export * from './http-error/http-error.js';
 export * from './http-error/internal-server-error.js';
@@ -99,6 +103,7 @@ export type { MiddlewareMetadataArgs } from './interfaces/metadata-args/middlewa
 export type { OpenApiMetadataArgs } from './interfaces/metadata-args/open-api-metadata-args.interface.js';
 export type { ParamMetadataArgs } from './interfaces/metadata-args/param-metadata-args.interface.js';
 export type { ResponseHandlerMetadataArgs } from './interfaces/metadata-args/response-handler-metadata-args.interface.js';
+export type { RoutePrefixMetadataArgs } from './interfaces/metadata-args/route-prefix-metadata-args.interface.js';
 export type { UseInterceptorMetadataArgs } from './interfaces/metadata-args/use-interceptor-metadata-args.interface.js';
 export type { UseMetadataArgs } from './interfaces/metadata-args/use-metadata-args.interface.js';
 

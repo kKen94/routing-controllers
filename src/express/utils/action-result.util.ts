@@ -5,11 +5,13 @@ import type { ActionMetadata } from '../../metadata/action-metadata.js';
 import { isStream } from '../../utils/is-stream.util.js';
 import { redirectTarget } from '../../utils/redirect.util.js';
 import { resultStatus } from '../../utils/result-status.util.js';
+import { keepResponseBody } from './response-body.util.js';
 
 /**
  * Sends the result of an action on its Express response, as `transformResult` gave it, with the status and the
- * headers of the action. `onError` takes the failures that come once the action has returned: those of the rendering
- * of a template, and those of a stream, which it answers before the first byte, and reports after it.
+ * headers of the action, then lets the next steps run, such as the after middlewares. `onError` takes the failures that
+ * come once the action has returned: those of the rendering of a template, and those of a stream, which it answers
+ * before the first byte, and reports after it.
  */
 export function sendActionResult(
   result: unknown,
@@ -32,11 +34,14 @@ export function sendActionResult(
     render(action.renderedTemplate, result, options, onError);
   } else if (result instanceof Uint8Array) {
     // binary data, a Buffer or another typed array
+    const bytes = Buffer.isBuffer(result) ? result : Buffer.from(result);
     setBinaryType(response);
-    response.end(Buffer.isBuffer(result) ? result : Buffer.from(result));
+    response.end(bytes);
+    keepResponseBody(response, bytes);
+    next();
   } else if (isStream(result)) {
     setBinaryType(response);
-    sendStream(result, response, onError);
+    sendStream(result, response, next, onError);
   } else {
     sendBody(result, action, response);
     next();
@@ -44,8 +49,9 @@ export function sendActionResult(
 }
 
 /**
- * Sends a result that is neither a page, nor binary data, nor a stream: JSON for a JSON action, null included, as
- * Express sends it otherwise. `undefined`, and `null` on the other actions, give an empty body.
+ * Sends a result that is neither a page, nor binary data, nor a stream: as JSON when the action answers JSON, null
+ * included, as Express sends it otherwise. `undefined`, and `null` on the other actions, give an empty body. The result
+ * is kept once it is out: one that JSON cannot write, such as an object with a cycle, is an error of the action.
  */
 function sendBody(result: unknown, action: ActionMetadata, response: Response): void {
   if (result === undefined || (result === null && !action.isJsonTyped)) {
@@ -55,6 +61,7 @@ function sendBody(result: unknown, action: ActionMetadata, response: Response): 
   } else {
     response.send(result);
   }
+  keepResponseBody(response, result);
 }
 
 /**
@@ -79,25 +86,34 @@ function render(template: string, result: unknown, options: Action, onError: (er
       return;
     }
     response.send(html);
+    keepResponseBody(response, html);
     next();
   });
 }
 
 /**
- * Sends a stream. Its error goes to `onError`, which answers it as any error of the action before the first byte;
- * after it, the response cannot change anymore: the error handler reports the error to `onLateError`, and closes the
- * response, so that the client sees a failure rather than a short body. A client that leaves stops the stream.
+ * Sends a stream, and calls `next` once the response went out whole. An error of the stream goes to `onError`, which
+ * answers it as any error of the action before the first byte; after it, the response cannot change anymore: the error
+ * handler reports the error to `onLateError`, and closes the response, so that the client sees a failure rather than a
+ * short body. A client that leaves stops the stream. In both cases, `next` is not called.
  */
 function sendStream(
   result: NodeJS.ReadableStream | ReadableStream,
   response: Response,
+  next: NextFunction,
   onError: (error: unknown) => void,
 ): void {
   const source = readableOf(result);
+  const finish = (): void => {
+    next();
+  };
   source.once('error', (error: unknown) => {
     source.unpipe(response);
+    // The answer to the error finishes the response too.
+    response.off('finish', finish);
     onError(error);
   });
+  response.once('finish', finish);
   response.once('close', () => {
     if (!source.destroyed) source.destroy();
   });

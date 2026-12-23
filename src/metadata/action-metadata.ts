@@ -81,9 +81,20 @@ export class ActionMetadata {
   declare fullRoute: string | RegExp;
 
   /**
-   * Indicates if this action uses Body.
+   * Whether this action reads the request body, parsed or as bytes.
    */
   declare isBodyUsed: boolean;
+
+  /**
+   * Whether a parameter of this action comes from the parsed body, as that of `@Body()`. An action that reads the body
+   * without parsing it takes any media type.
+   */
+  declare isBodyParsed: boolean;
+
+  /**
+   * Whether this action reads the bytes of the request body, with `@RawBody()`.
+   */
+  declare isRawBodyUsed: boolean;
 
   /**
    * Indicates if this action uses Uploaded File.
@@ -96,9 +107,16 @@ export class ActionMetadata {
   declare isFilesUsed: boolean;
 
   /**
-   * Indicates if controller of this action is json-typed.
+   * Whether the result of this action goes out as JSON: when its `@ContentType()` is a JSON type, or without one, when
+   * its controller is a `@JsonController()`.
    */
   declare isJsonTyped: boolean;
+
+  /**
+   * Whether this is a JSON action: one of a `@JsonController()`, or one with a JSON `@ContentType()`. It reads JSON
+   * bodies, and answers its errors as JSON, whatever its successful response is, such as a CSV file.
+   */
+  declare isJsonAction: boolean;
 
   /**
    * Indicates if this action uses Authorized decorator.
@@ -141,8 +159,8 @@ export class ActionMetadata {
   declare headers: Record<string, string>;
 
   /**
-   * The options of the body parser that the `@Body()` and `@BodyParam()` decorators of the action give, merged in the
-   * order of its parameters.
+   * The options of the body parser that the `@Body()`, `@BodyParam()` and `@RawBody()` decorators of the action give,
+   * merged in the order of its parameters.
    */
   declare bodyExtraOptions: object;
 
@@ -193,7 +211,7 @@ export class ActionMetadata {
     const renderedTemplateHandler = responseHandlers.find(handler => handler.type === 'rendered-template');
     const authorizedHandler = responseHandlers.find(handler => handler.type === 'authorized');
     const contentTypeHandler = responseHandlers.find(handler => handler.type === 'content-type');
-    const bodyParams = this.params.filter(param => param.type === 'body' || param.type === 'body-param');
+    const bodyParams = this.params.filter(param => param.readsBody || param.type === 'raw-body');
 
     // The value of each response handler has the type that the signature of its decorator accepts.
     if (classTransformerResponseHandler) {
@@ -214,12 +232,15 @@ export class ActionMetadata {
 
     this.bodyExtraOptions = Object.assign({}, ...bodyParams.map(param => param.extraOptions)) as object;
     this.isBodyUsed = bodyParams.length > 0;
+    this.isBodyParsed = bodyParams.some(param => param.readsBody);
+    this.isRawBodyUsed = bodyParams.some(param => param.type === 'raw-body');
     this.isFilesUsed = this.params.some(param => param.type === 'files');
     this.isFileUsed = this.params.some(param => param.type === 'file');
     this.isJsonTyped =
       contentTypeHandler !== undefined
         ? String(contentTypeHandler.value).includes('json')
         : this.controllerMetadata.type === 'json';
+    this.isJsonAction = this.isJsonTyped || this.controllerMetadata.type === 'json';
     this.fullRoute = this.fullRouteWithPrefix('');
     this.headers = this.buildHeaders(responseHandlers);
 

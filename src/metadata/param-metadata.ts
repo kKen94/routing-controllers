@@ -131,9 +131,15 @@ export class ParamMetadata {
   required: boolean;
 
   /**
-   * Transforms the value.
+   * Whether the value comes from the parsed body: that of `@Body()`, of `@BodyParam()`, and of a custom decorator with
+   * `body: true`.
    */
-  transform?: (action: Action, value?: unknown) => unknown;
+  readsBody: boolean;
+
+  /**
+   * Gives the value of a custom decorator, from the action and, when `readsBody` is true, from the parsed body.
+   */
+  transform?: (action: Action, body?: unknown) => unknown;
 
   /**
    * If true, string values are cast to arrays
@@ -214,6 +220,7 @@ export class ParamMetadata {
     this.parse = args.parse ?? false;
     // The global default is read here and never written into the args, which other servers share.
     this.required = args.required ?? options.defaults?.paramOptions?.required ?? false;
+    this.readsBody = args.type === 'body' || args.type === 'body-param' || args.body === true;
     this.transform = args.transform;
     this.classTransform = args.classTransform;
     this.validate = args.validate;

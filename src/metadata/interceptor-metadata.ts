@@ -31,9 +31,9 @@ export class InterceptorMetadata {
   global?: boolean;
 
   /**
-   * Interceptor priority. Used for global interceptors.
+   * The place of the interceptor among all those of an action, global or not: the highest runs first. 0 by default.
    */
-  priority?: number;
+  priority: number;
 
   // -------------------------------------------------------------------------
   // Constructor
@@ -43,7 +43,7 @@ export class InterceptorMetadata {
     this.target = args.target;
     this.method = args.method;
     this.interceptor = args.interceptor;
-    this.priority = args.priority;
+    this.priority = args.priority ?? 0;
     this.global = args.global;
   }
 }

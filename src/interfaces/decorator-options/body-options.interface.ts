@@ -8,8 +8,8 @@ import type { StandardSchemaV1 } from '../standard-schema.type.js';
  */
 export interface BodyOptions {
   /**
-   * If set to true then request body will become required.
-   * If user performs a request and body is not in a request then routing-controllers will throw an error.
+   * Whether a request without a body is a 400. An empty object or list that the client sent is a body, which the
+   * validation judges. Without the option, a missing body is `{}`, for the validation and for the action.
    */
   required?: boolean;
 

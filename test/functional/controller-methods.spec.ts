@@ -12,7 +12,7 @@ import { UnauthorizedError } from '../../src/http-error/unauthorized-error';
 import { drivers } from '../utilities/drivers';
 import { serve } from '../utilities/listen';
 import { later, laterRejected } from '../utilities/requests';
-import { PROBLEM_JSON } from '../utilities/problems';
+import { PROBLEM_JSON, problem } from '../utilities/problems';
 
 describe.each(drivers)('controller methods on %s', (driver, create) => {
   @Controller()
@@ -327,11 +327,11 @@ describe.each(drivers)('controller methods on %s', (driver, create) => {
     expect(response.headers.get('content-type')).toBe(driver === 'koa' ? 'custom' : 'text/html; charset=utf-8');
   });
 
-  it("should respond with 401 and text/plain when UnauthorizedError throwed even in json controller's method", async () => {
+  it("answers the errors of a json controller's method as problem details, whatever its content type", async () => {
     const response = await fetch(`${server.url}/json-controller/text-plain-error`);
     expect(response.status).toBe(401);
-    expect(response.headers.get('content-type')).toBe('text/plain; charset=utf-8');
-    expect(await response.text()).toMatch(/UnauthorizedError/);
+    expect(response.headers.get('content-type')).toBe(PROBLEM_JSON);
+    expect(await response.json()).toEqual(problem(401, 'UnauthorizedError'));
   });
 
   it("should respond with 401 and aplication/json when UnauthorizedError is thrown in standard json controller's method", async () => {

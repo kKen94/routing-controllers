@@ -8,6 +8,7 @@ import {
   Controller,
   CookieParam,
   CookieParams,
+  createParamDecorator,
   Get,
   getMetadataArgsStorage,
   HeaderParam,
@@ -19,9 +20,16 @@ import {
   Post,
   QueryParam,
   QueryParams,
+  RawBody,
   UploadedFile,
 } from '../../src';
-import { OpenAPI, ResponseSchema, routingControllersToSpec, type OpenApiRoute } from '../../src/openapi';
+import {
+  OpenAPI,
+  ResponseSchema,
+  routingControllersToSpec,
+  type OpenApiRoute,
+  type RequestBodyObject,
+} from '../../src/openapi';
 import { documentOf, JSON_ERROR_RESPONSES, operationsById } from '../utilities/openapi';
 
 const SECURITY_SCHEMES = {
@@ -291,6 +299,103 @@ describe('operations', () => {
           },
         },
         required: true,
+      });
+    });
+
+    it('describes a raw body as one of any media type, unless the action parses the body', async () => {
+      const Name = createParamDecorator({ body: true, value: (_action, body) => (body as { name?: unknown }).name });
+      @JsonController('/raw')
+      class RawController {
+        @Post('/alone')
+        alone(@RawBody() raw: Buffer) {
+          return raw;
+        }
+
+        @Post('/required')
+        required(@RawBody({ required: true }) raw: Buffer) {
+          return raw;
+        }
+
+        @Post('/with-body')
+        withBody(@RawBody() raw: Buffer, @Body() body: string) {
+          return [raw, body];
+        }
+
+        @Post('/with-body-param')
+        withBodyParam(@RawBody({ required: true }) raw: Buffer, @BodyParam('name') name: string) {
+          return [raw, name];
+        }
+
+        @Post('/with-custom')
+        withCustom(@RawBody() raw: Buffer, @Name name: string) {
+          return [raw, name];
+        }
+
+        @Post('/described')
+        @OpenAPI(operation => ({ ...operation, requestBody: { content: { 'application/x-protobuf': {} } } }))
+        described(@RawBody() raw: Buffer) {
+          return raw;
+        }
+
+        @Post('/added')
+        @OpenAPI({ requestBody: { content: { 'application/x-protobuf': {} } } })
+        added(@RawBody() raw: Buffer) {
+          return raw;
+        }
+      }
+
+      const operations = operationsById(await documentOf({ controllers: [RawController] }));
+
+      expect(operations['RawController.alone']?.requestBody).toEqual({ content: { '*/*': {} }, required: false });
+      expect(operations['RawController.required']?.requestBody).toEqual({ content: { '*/*': {} }, required: true });
+      expect(operations['RawController.withBody']?.requestBody).toEqual({
+        content: { 'application/json': { schema: { type: 'string' } } },
+        required: false,
+      });
+      expect(operations['RawController.withBodyParam']?.requestBody).toEqual({
+        content: { 'application/json': { schema: { type: 'object', properties: { name: { type: 'string' } } } } },
+        // A request without a body gets a 400, for the raw one.
+        required: true,
+      });
+      expect(operations['RawController.withCustom']).not.toHaveProperty('requestBody');
+      expect(operations['RawController.described']?.requestBody).toEqual({ content: { 'application/x-protobuf': {} } });
+      expect(operations['RawController.added']?.requestBody).toEqual({
+        content: { '*/*': {}, 'application/x-protobuf': {} },
+        required: false,
+      });
+    });
+
+    it('leaves out the body that only a custom decorator reads, which @OpenAPI() describes', async () => {
+      const Tag = createParamDecorator({ body: true, value: (_action, body) => (body as { tag?: unknown }).tag });
+      const tagBody: RequestBodyObject = {
+        content: { 'application/json': { schema: { type: 'object', properties: { tag: { type: 'string' } } } } },
+      };
+      @JsonController('/tags')
+      class TagsController {
+        @Post('/plain')
+        plain(@Tag tag: string) {
+          return tag;
+        }
+
+        @Post('/described')
+        @OpenAPI({ requestBody: tagBody })
+        described(@Tag tag: string) {
+          return tag;
+        }
+
+        @Post('/both')
+        both(@Tag tag: string, @Body() body: string) {
+          return [tag, body];
+        }
+      }
+
+      const operations = operationsById(await documentOf({ controllers: [TagsController] }));
+
+      expect(operations['TagsController.plain']).not.toHaveProperty('requestBody');
+      expect(operations['TagsController.described']?.requestBody).toEqual(tagBody);
+      expect(operations['TagsController.both']?.requestBody).toEqual({
+        content: { 'application/json': { schema: { type: 'string' } } },
+        required: false,
       });
     });
   });

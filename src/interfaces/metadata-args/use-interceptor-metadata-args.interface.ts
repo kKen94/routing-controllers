@@ -28,7 +28,8 @@ export interface UseInterceptorMetadataArgs {
   global?: boolean;
 
   /**
-   * Execution priority of the interceptor.
+   * The priority that the options of `@UseInterceptor()` give, if any. Without one, that of the `@Interceptor()` of the
+   * class counts, else 0.
    */
   priority?: number;
 }

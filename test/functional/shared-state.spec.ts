@@ -10,6 +10,7 @@ import {
 import type { ActionMetadataArgs, ControllerMetadataArgs } from '../../src/index';
 import { getFromContainer } from '../../src/container/container';
 import type { SharedMetadataArgs } from '../../src/metadata-builder/shared-metadata-args';
+import { actionsOf } from '../utilities/metadata';
 
 // The state that routing-controllers shares with its other copies in one process, such as its ESM and its CommonJS
 // build or a second install, as the README documents it: plain data under registered symbols of the global object,
@@ -20,6 +21,7 @@ const CONTAINER_KEY = Symbol.for('@kken94/routing-controllers.container.v1');
 /** The arrays of the shared metadata, one per kind of decorator. */
 const FIELDS = [
   'controllers',
+  'routePrefixes',
   'middlewares',
   'interceptors',
   'uses',
@@ -115,6 +117,22 @@ describe('metadata shared by every copy', () => {
     expect(
       targetsOf(copy.getMetadataArgsStorage().filterControllerMetadatasForClasses([OwnController, CopiedController])),
     ).toEqual([OwnController, CopiedController]);
+  });
+
+  it('gives the controllers of a copy what the decorators of another one declared on their base class', async () => {
+    const copy = await loadCopy();
+
+    @copy.RoutePrefix('/copied')
+    abstract class CopiedBase {}
+    @Controller('/own')
+    class OwnController extends CopiedBase {
+      @Get('/list')
+      list(): string[] {
+        return [];
+      }
+    }
+
+    expect(actionsOf(OwnController).map(action => action.fullRoute)).toEqual(['/copied/own/list']);
   });
 
   it('reads the same metadata through any instance of the storage class', () => {

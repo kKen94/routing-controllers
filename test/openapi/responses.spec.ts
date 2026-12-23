@@ -1,6 +1,6 @@
 import { ContentType, Controller, Get, getMetadataArgsStorage, HttpCode, JsonController } from '../../src';
 import type { ResponsesObject } from '../../src/openapi';
-import { documentOf, operationsById, TEXT_ERROR_RESPONSES } from '../utilities/openapi';
+import { documentOf, JSON_ERROR_RESPONSES, operationsById, TEXT_ERROR_RESPONSES } from '../utilities/openapi';
 
 // The tests of routing-controllers-openapi 5.0.1's responses.test.ts, on the API and the OpenAPI 3.1 output of the
 // port. A 204 response now has no content.
@@ -69,7 +69,12 @@ describe('responses', () => {
     expect(responses[1]).toMatchObject({
       '201': { content: { 'text/cvs': {} } },
     });
-    // A 204 response has no content, whatever its type; the errors of a text action are text.
-    expect(responses[3]).toEqual({ '204': { description: 'No Content' }, ...TEXT_ERROR_RESPONSES });
+    // A 204 response has no content, whatever its type.
+    expect(responses[3]).toMatchObject({ '204': { description: 'No Content' } });
+  });
+
+  it('describes the errors of a JSON controller as problem details, whatever @ContentType says of its responses', () => {
+    expect(responses[1]).toMatchObject(TEXT_ERROR_RESPONSES);
+    expect(responses[3]).toEqual({ '204': { description: 'No Content' }, ...JSON_ERROR_RESPONSES });
   });
 });

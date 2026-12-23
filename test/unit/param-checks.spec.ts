@@ -20,11 +20,13 @@ import {
   Post,
   QueryParam,
   QueryParams,
+  RawBody,
   Req,
   RoutingControllersOptions,
   Session,
   SessionParam,
   UploadedFile,
+  UploadedFiles,
 } from '../../src';
 import { createExpressServer, useExpressServer } from '../../src/express';
 import { defined } from '../utilities/defined';
@@ -919,6 +921,103 @@ describe('the startup check of the parameters', () => {
       }
 
       expect(messagesOf([CategoryController])).toEqual([]);
+    });
+  });
+
+  describe('raw bodies', () => {
+    it('stops the server for a parameter that cannot take the bytes, and says how to read a text', () => {
+      class PaymentEvent {
+        @IsString()
+        id: string;
+      }
+
+      @JsonController('/webhooks')
+      class WebhookController {
+        @Post('/text')
+        text(@RawBody() raw: string): unknown {
+          return raw;
+        }
+
+        @Post('/event')
+        event(@RawBody() raw: PaymentEvent): unknown {
+          return raw;
+        }
+      }
+
+      const messageFor = (type: string): string =>
+        `the raw body is a Buffer, which is not an instance of ${type}: declare the parameter as a Buffer or a ` +
+        "Uint8Array, and read a text from the Buffer with toString('utf8').";
+      expect(problemsOf([WebhookController])).toEqual([
+        {
+          className: 'WebhookController',
+          method: 'text',
+          index: 0,
+          decorator: '@RawBody()',
+          message: messageFor('String'),
+        },
+        {
+          className: 'WebhookController',
+          method: 'event',
+          index: 0,
+          decorator: '@RawBody()',
+          message: messageFor('PaymentEvent'),
+        },
+      ]);
+    });
+
+    it('accepts the types of the bytes, and those that tell nothing of the value', () => {
+      @JsonController('/webhooks')
+      class WebhookController {
+        @Post('/buffer')
+        buffer(@RawBody() raw: Buffer, @RawBody() bytes: Uint8Array): unknown {
+          return [raw, bytes];
+        }
+
+        // Object is recorded for these, and Function for a type that is only imported as a type.
+        @Post('/unknown')
+        unknown(
+          @RawBody() raw: unknown,
+          @RawBody() union: Buffer | undefined,
+          @RawBody() imported: () => void,
+        ): unknown {
+          return [raw, union, imported];
+        }
+      }
+      const UntypedController = withoutReflectMetadata(() => {
+        @JsonController('/untyped')
+        class UntypedController {
+          @Post('/')
+          untyped(@RawBody() raw: Buffer): unknown {
+            return raw;
+          }
+        }
+        return UntypedController;
+      });
+
+      expect(messagesOf([WebhookController, UntypedController])).toEqual([]);
+    });
+
+    it('stops the server for an upload on the same action, which would read the body too', () => {
+      @JsonController('/imports')
+      class ImportController {
+        @Post('/file')
+        file(@RawBody() raw: Buffer, @UploadedFile('file') file: unknown): unknown {
+          return [raw, file];
+        }
+
+        @Post('/files')
+        files(@UploadedFiles('files') files: unknown[], @RawBody() raw: Buffer): unknown {
+          return [raw, files];
+        }
+      }
+
+      const message =
+        'the action also has @UploadedFile() or @UploadedFiles(), and each of them reads the whole body: receive the ' +
+        'files with another action.';
+      expect(problemsOf([ImportController], { multer } as RoutingControllersOptions)).toEqual([
+        { className: 'ImportController', method: 'file', index: 0, decorator: '@RawBody()', message },
+        { className: 'ImportController', method: 'files', index: 1, decorator: '@RawBody()', message },
+      ]);
     });
   });
 

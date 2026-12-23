@@ -44,6 +44,7 @@ parameters arrive converted and validated, and what the methods return becomes t
   - [Required parameters](#required-parameters)
   - [Query strings](#query-strings)
   - [Request bodies](#request-bodies)
+  - [The raw body](#the-raw-body)
   - [Uploads](#uploads)
   - [Sessions and state](#sessions-and-state)
 - [Responses](#responses)
@@ -283,7 +284,7 @@ decorators, which follow the TC39 proposals for decorators and for decorator met
 | Import                                | What it holds                                                                                                                                        |
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@kken94/routing-controllers`         | The decorators, the errors, `useContainer`, `createParamDecorator`, the metadata and the driver API (`BaseDriver`, `createServer`, `createExecutor`) |
-| `@kken94/routing-controllers/express` | `createExpressServer`, `useExpressServer`, `createExpressRouter`, `ExpressDriver`, `notFoundHandler` and the Express interfaces                      |
+| `@kken94/routing-controllers/express` | `createExpressServer`, `useExpressServer`, `createExpressRouter`, `ExpressDriver`, `notFoundHandler`, `getResponseBody` and the Express interfaces   |
 | `@kken94/routing-controllers/koa`     | `createKoaServer`, `useKoaServer`, `KoaDriver` and `KoaMiddlewareInterface`                                                                          |
 | `@kken94/routing-controllers/openapi` | `routingControllersToSpec`, `@OpenAPI` and `@ResponseSchema`                                                                                         |
 
@@ -556,6 +557,12 @@ to the global middlewares, on both drivers. It must be a plain path: route param
 server at startup. The [base route](#base-routes-and-slashes) of the controller comes after it: with
 `routePrefix: 'api/'`, `@Get('/list')` in `@JsonController('/users/')` answers `/api/users/list`.
 
+`@RoutePrefix('/admin')` puts a path between the two, on a controller or on a class that controllers
+[extend](#inheritance). It has the slashes of a base route: `admin`, `/admin` and `/admin/` are one prefix, `/` adds
+nothing, and `api/admin` stops the server at startup, as the base route `api/users` does. It may have parameters, such
+as `/tenants/:tenant`, which `@Param('tenant')` reads, in front of string routes only. The global middlewares do not
+depend on it: only `routePrefix` limits them.
+
 The global middlewares run for every path under the prefix that the router would match. Both routers ignore letter case
 by default, so `/API/users` reaches the routes of `/api` and runs their global middlewares, an authentication guard
 included. With a case-sensitive router (the `case sensitive routing` setting of Express, or `sensitive: true` of
@@ -679,6 +686,7 @@ export class ManualController {
 | `@CookieParams()`          | The cookies.                                                       |
 | `@Body()`                  | The request body.                                                  |
 | `@BodyParam('name')`       | A property of the request body.                                    |
+| `@RawBody()`               | The bytes of the request body, in a `Buffer`.                      |
 | `@UploadedFile('avatar')`  | The file of a multipart field.                                     |
 | `@UploadedFiles('photos')` | The files of a multipart field.                                    |
 | `@Session()`               | The session, which a session middleware sets.                      |
@@ -690,10 +698,10 @@ export class ManualController {
 
 The decorators that read a value also take options: `required`, `type`, `isArray`, `parse` (JSON), `validate`,
 `transform` (class-transformer options) and `schema` (a validator of [Standard Schema](#standard-schema)). `@Body()` and
-`@BodyParam()` also take `options`, those of the body parser of the action ([Request bodies](#request-bodies)). A named
-parameter, such as `@BodyParam('name')` or `@QueryParam('page')`, reads an own property of its object: a name that the
-prototype of the object answers, such as `constructor` or `toString`, has no value, so that a required one is missing
-rather than given a function.
+`@BodyParam()` also take `options`, those of the body parser of the action ([Request bodies](#request-bodies));
+`@RawBody()` takes only these and `required`. A named parameter, such as `@BodyParam('name')` or `@QueryParam('page')`,
+reads an own property of its object: a name that the prototype of the object answers, such as `constructor` or
+`toString`, has no value, so that a required one is missing rather than given a function.
 
 ### Types and conversion
 
@@ -805,14 +813,17 @@ list(@QueryParam('page', { required: true }) page: number) {
 }
 ```
 
-A value is missing when it is `undefined`, `null` or `''`. For `@Body()`, `@QueryParams()`, `@HeaderParams()`,
-`@Params()` and `@CookieParams()`, an empty object `{}` is missing too, since the frameworks give one when the request
-has none; for `@UploadedFiles()`, an empty list. `@Param()`, `@Session()` and `@State()` are required unless their
-options say otherwise, and `defaults: { paramOptions: { required: true } }` makes every other parameter required.
+A value is missing when it is `undefined`, `null` or `''`. For `@QueryParams()`, `@HeaderParams()`, `@Params()` and
+`@CookieParams()`, an empty object `{}` is missing too, since the frameworks give one when the request has none; for
+`@UploadedFiles()`, an empty list. A body is missing when the request carries none, as its `Content-Length` and
+`Transfer-Encoding` headers tell: `{}` and `[]` that the client sent are bodies, so that the validation says which
+fields they lack. `@Param()`, `@Session()` and `@State()` are required unless their options say otherwise, and
+`defaults: { paramOptions: { required: true } }` makes every other parameter required.
 
 The check runs on the value as the request gives it, before conversion and validation, so a class with default values
 does not hide a missing body. It applies to every kind of parameter, those of
-[custom decorators](#custom-parameter-decorators) included.
+[custom decorators](#custom-parameter-decorators) included. Without `required`, a missing body is `{}`: the validation
+of its class runs on it, and the action receives it.
 
 ### Query strings
 
@@ -832,17 +843,18 @@ useExpressServer(app, { controllers: [PostController] });
 ### Request bodies
 
 `@Body()` and `@BodyParam()` read the body that the driver parses for the actions that use them, whatever the method of
-the request. A JSON action, one with a JSON `@ContentType()` or, without one, of a `@JsonController()`, parses JSON
-bodies only, on both drivers: those of `application/json`, `application/json-patch+json`, `application/vnd.api+json`,
-`application/csp-report`, `application/reports+json` and `application/scim+json`, the JSON media types of
-@koa/bodyparser. A body of another media type, such as a form, a text or `application/merge-patch+json`, gets a 415
-(`UnsupportedMediaTypeError`), rather than reaching the action as no body. Any page can post a form to your server, with
-the cookies of its user, so a JSON action takes forms only where you opt in: with
-`@Body({ options: { enableTypes: ['json', 'form'] } })` on Koa, and with a middleware that parses them, such as
+the request. A JSON action, one of a `@JsonController()` or one with a JSON `@ContentType()`, parses JSON bodies only,
+on both drivers, whatever its response is, such as a file with `@ContentType('text/csv')`: those of `application/json`,
+`application/json-patch+json`, `application/vnd.api+json`, `application/csp-report`, `application/reports+json` and
+`application/scim+json`, the JSON media types of @koa/bodyparser. A body of another media type, such as a form, a text
+or `application/merge-patch+json`, gets a 415 (`UnsupportedMediaTypeError`), rather than reaching the action as no body.
+Any page can post a form to your server, with the cookies of its user, so a JSON action takes forms only where you opt
+in: with `@Body({ options: { enableTypes: ['json', 'form'] } })` on Koa, and with a middleware that parses them, such as
 `@UseBefore(express.urlencoded({ extended: false }))`, on Express. A body that a middleware already read, before
-routing-controllers or in a `@UseBefore()`, is taken as that middleware left it, the multipart body of an action with
-uploads included. A request without a body, such as a `POST` with `Content-Length: 0`, is not concerned. The other
-actions parse text bodies on Express, and JSON and form bodies on Koa.
+routing-controllers or in a `@UseBefore()`, is taken as that middleware left it on the request, the multipart body of an
+action with uploads included; when it left none, the action answers a 500 whose error says so, rather than taking the
+body for a missing one. A request without a body, such as a `POST` with `Content-Length: 0`, is not concerned. The other
+actions parse text bodies on Express, and JSON and form bodies on Koa, and take any other body for a missing one.
 
 Each parser has its limits, which differ between the drivers: express.json() and express.text() take bodies up to 100kb,
 and @koa/bodyparser JSON up to 1mb and forms up to 56kb. A larger body gets a 413 (`PayloadTooLargeError`), in the
@@ -875,11 +887,79 @@ On Express, `bodyParser` holds the options of each parser: `json` for the JSON a
 it holds the options of @koa/bodyparser, such as `jsonLimit`, `formLimit`, `textLimit` and `enableTypes`; a JSON action
 still parses JSON only, whatever `enableTypes` the server gives, so that forms stay opt-in, action by action. A body
 that a parser of the application already read, registered before routing-controllers, is taken as that parser left it,
-within its own limits.
+within its own limits; on Koa, from `context.request.body`, or from `context.req.body`, where a platform such as Cloud
+Functions leaves it.
 
 A body that cannot be parsed gets a 400 (`BadRequestError`) in the format of the action, on both drivers: malformed
 JSON, or a compressed body (`Content-Encoding: gzip`, `deflate` or `br`) that cannot be decompressed, such as a corrupt
 or truncated one. A body in an encoding that the parser does not support gets a 415.
+
+### The raw body
+
+`@RawBody()` gives the bytes of the request body in a `Buffer`, for what parsing would lose: a signature, which covers
+the bytes that the client sent, or a format that no parser reads, such as Protocol Buffers.
+
+```typescript
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { IsInt, IsString } from '@kken94/class-validator';
+import {
+  Body,
+  HeaderParam,
+  JsonController,
+  OnUndefined,
+  Post,
+  RawBody,
+  UnauthorizedError,
+} from '@kken94/routing-controllers';
+
+class OrderEvent {
+  @IsString()
+  type: string;
+
+  @IsInt()
+  orderId: number;
+}
+
+@JsonController('/webhooks')
+export class WebhookController {
+  @Post('/orders')
+  @OnUndefined(204)
+  receive(
+    @RawBody() raw: Buffer,
+    @HeaderParam('x-signature', { required: true }) signature: string,
+    @Body({ required: true }) event: OrderEvent,
+  ): void {
+    const expected = createHmac('sha256', webhookSecret).update(raw).digest();
+    const received = Buffer.from(signature, 'hex');
+    if (received.length !== expected.length || !timingSafeEqual(received, expected)) throw new UnauthorizedError();
+    logger.info(`Order ${event.orderId}: ${event.type}`);
+  }
+}
+```
+
+The bytes are those that the client sent, once decompressed. A request without a body gives an empty `Buffer`, or a 400
+with `required: true`. The value is neither converted nor validated: declare the parameter as a `Buffer` or a
+`Uint8Array`, and read a text from the `Buffer` with `raw.toString('utf8')`.
+
+Next to `@Body()`, `@BodyParam()` or a [custom decorator](#custom-parameter-decorators) that reads the body, the body is
+parsed, refused and validated as it is without `@RawBody()`; an action that is not JSON also answers a 415 to a body
+that its parser does not take, rather than giving no bytes. Alone, `@RawBody()` parses nothing: it takes any media type,
+a missing one included, and `request.body` holds the same bytes. Its limit is then the one of JSON bodies, on every
+action: 100kb on Express and 1mb on Koa, unless the `bodyParser` option of the server or the `options` of the decorator
+give another, such as `@RawBody({ options: { limit: '5mb' } })` on Express and
+`@RawBody({ options: { jsonLimit: '5mb' } })` on Koa.
+
+The bytes are also on the request of Node.js, as `rawBody`, for the `authorizationChecker` and the `@UseBefore()`
+middlewares of the action, which run before the body is validated: `action.request.rawBody` on Express, and
+`action.context.req.rawBody` on Koa. Only the actions with `@RawBody()` keep them.
+
+What reads the body before the action must leave its bytes there, or its text: Cloud Functions does, and so does a
+parser of yours with
+`express.json({ verify: (request, _response, bytes) => Object.assign(request, { rawBody: bytes }) })`. When it kept
+nothing, the action answers a 500, whose error says to register that middleware after the routes, or for other paths,
+since an empty `Buffer` would hide the body.
+
+An action takes `@RawBody()` or uploads, not both: each of them reads the whole body.
 
 ### Uploads
 
@@ -1032,9 +1112,9 @@ async remove(@Param('id') id: number): Promise<void> {
 999 throw a `TypeError` when the decorator is applied.
 
 `@HttpCode()` gives the status of a result that is neither `null` nor `undefined`: `null` keeps its 204, or the status
-of `@OnNull()` or of the default, whatever `@HttpCode()` says. A JSON action sends `null` as the JSON `null` when its
-status has a body, such as the 404 of `@OnNull(404)`; `undefined`, and `null` from another action, are sent with an
-empty body.
+of `@OnNull()` or of the default, whatever `@HttpCode()` says. An action that answers JSON sends `null` as the JSON
+`null` when its status has a body, such as the 404 of `@OnNull(404)`; `undefined`, and `null` from another action, are
+sent with an empty body.
 
 A redirect gets the 3xx status of its `@HttpCode()`, else a 302, and a page of `@Render()` the status of its
 `@HttpCode()`, else a 200: the statuses of `@OnNull()`, `@OnUndefined()` and their defaults are for the other actions,
@@ -1139,6 +1219,32 @@ export class Timing implements KoaMiddlewareInterface {
 }
 ```
 
+An `after` middleware reads the body of the response, to log or to audit it, with `getResponseBody()` on Express, where
+the response is already out, and in `context.body` on Koa:
+
+```typescript
+import type { NextFunction, Request, Response } from 'express';
+import { Middleware } from '@kken94/routing-controllers';
+import { type ExpressMiddlewareInterface, getResponseBody } from '@kken94/routing-controllers/express';
+
+@Middleware({ type: 'after' })
+export class ResponseLogger implements ExpressMiddlewareInterface {
+  use(request: Request, response: Response, next: NextFunction): void {
+    logger.info(request.path, response.statusCode, getResponseBody(response));
+    next();
+  }
+}
+```
+
+`getResponseBody()` gives the value that was sent, before it became text: the result of the action after the
+interceptors and class-transformer, the page of `@Render()`, or the `Buffer` of binary data. It is the value itself, not
+a copy, and a response without a body, that of a HEAD request, a 204 or a 304, has it too. It is undefined for a stream,
+for a redirect, for a result that is `undefined`, and for a response that the action, or the application, sent itself. A
+body can hold personal data: keep in the logs only what you need of it.
+
+No `after` middleware runs for an error. To read the bodies of the errors too, as the `errorFormatter` made them, call
+`getResponseBody()` when the response emits `finish`, in a `response.once('finish', ...)` of a `before` middleware.
+
 Middlewares of one type run by descending `priority`, then in the order of the list. With a `routePrefix`, they run for
 the paths under it only: what the other paths need too, such as a request log, goes to the application itself, with
 `app.use()` before `useExpressServer()` or `useKoaServer()`.
@@ -1183,9 +1289,13 @@ Each request to an action goes through these steps, on both drivers:
 3. the authorization check, for the actions with `@Authorized()`;
 4. the uploads, for the actions with `@UploadedFile()` or `@UploadedFiles()`;
 5. the `@UseBefore()` middlewares, of the controller then of the action;
-6. the action, with its parameters, then the [interceptors](#interceptors): a JSON action that reads the body first
+6. the action, with its parameters, then the [interceptors](#interceptors): a JSON action that parses the body first
    answers a body that nothing read, of a media type that it does not take, with a 415;
-7. the `@UseAfter()` middlewares, then the global `after` middlewares, except on Express after binary data or a stream.
+7. the `@UseAfter()` middlewares, then the global `after` middlewares.
+
+An error of an earlier step skips the last one, on both drivers. On Express, the last step comes when the response is
+out, and for a stream once it was sent whole: it does not run when the stream fails, nor when the client leaves. On Koa,
+it comes before the body goes out, and `context.body` holds what Koa will send, such as the stream.
 
 A request that fails the authorization check never reaches the middlewares of the action, nor its uploads. A middleware
 that sets `request.user` for the `authorizationChecker` must therefore be a global `before` middleware, or its work must
@@ -1199,23 +1309,24 @@ middlewares also run for the requests that no action answers, before they go on.
 
 ## Interceptors
 
-An interceptor receives the result of an action and returns the result to send:
+An interceptor receives the result of an action and returns the result to send, or a promise of it:
 
 ```typescript
 import type { Action, InterceptorInterface } from '@kken94/routing-controllers';
 import { Interceptor } from '@kken94/routing-controllers';
 
-@Interceptor({ priority: 10 })
-export class EnvelopeInterceptor implements InterceptorInterface {
-  intercept(action: Action, content: unknown) {
-    return { data: content };
+@Interceptor()
+export class FlushInterceptor implements InterceptorInterface {
+  async intercept(action: Action, content: unknown) {
+    // What the action changed is in the database before the response goes out.
+    await unitOfWork.flush();
+    return content;
   }
 }
 ```
 
-Global interceptors are listed in the `interceptors` option and run for every action, by descending `priority`, then in
-the order of the list. `@UseInterceptor()` attaches interceptors to a controller or an action: classes, or functions of
-the action and the result:
+Global interceptors are listed in the `interceptors` option and run for every action. `@UseInterceptor()` attaches
+interceptors to a controller or an action: classes, or functions of the action and the result:
 
 <!-- not compiled: an action, shown without its controller class -->
 
@@ -1227,7 +1338,29 @@ list() {
 }
 ```
 
-The global interceptors run first, then those of the controller, then those of the action.
+All the interceptors of an action run in one order, by descending priority. The priority is 0 by default, and any finite
+number: `@Interceptor({ priority })` gives it to a class, and the options of `@UseInterceptor()`, its last argument, to
+the interceptors that it lists, in place of that of their class:
+
+```typescript
+import { JsonController, UseInterceptor } from '@kken94/routing-controllers';
+
+@UseInterceptor(FlushInterceptor, { priority: 10 })
+@JsonController('/orders')
+export class OrderController {}
+```
+
+With equal priorities, the global interceptors run first, in the order of the list, then those of the controller, then
+those of the action, each in the order that its `@UseInterceptor()` lists them. The lower of two `@UseInterceptor()` on
+one class or method runs first. For example:
+
+| Order | Interceptor                                                                                                       | Priority |
+| ----- | ----------------------------------------------------------------------------------------------------------------- | -------- |
+| 1     | `@UseInterceptor(FlushInterceptor, { priority: 10 })` on the controller, or on the action                         | 10       |
+| 2     | a global one, whose class has `@Interceptor()`                                                                    | 0        |
+| 3     | `@UseInterceptor(FilterInterceptor)` on the controller                                                            | 0        |
+| 4     | `@UseInterceptor(FilterInterceptor)` on the action                                                                | 0        |
+| 5     | a global one, whose class has `@Interceptor({ priority: -100 })`, such as an [envelope](#shaping-error-responses) | -100     |
 
 ## Errors
 
@@ -1382,10 +1515,12 @@ Any other error of the action keeps the generic 500, whatever status it carries:
 sent to another server, such as the one of axios, has the status of that server's answer. Throw an `HttpError` to choose
 the status.
 
-The actions of a `@Controller()` answer errors as text: the message of an `HttpError`, else its name; the message of a
-client error when it is exposed, else the reason phrase of its status, else its name; or `Internal Server Error`. Every
-error response is sent with `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`, and without the headers
-that the action sets for its successes.
+The errors of a [JSON action](#request-bodies) are problem details whatever its successful response is, such as a file
+with `@ContentType('text/csv')`. The other actions, those of a `@Controller()` without a JSON `@ContentType()`, answer
+errors as text: the message of an `HttpError`, else its name; the message of a client error when it is exposed, else the
+reason phrase of its status, else its name; or `Internal Server Error`. Every error response is sent with
+`X-Content-Type-Options: nosniff` and `Cache-Control: no-store`, and without the headers that the action sets for its
+successes.
 
 The headers of an error go out with it: those of the `headers` option of an `HttpError`, and the `Allow`, `Retry-After`
 and `WWW-Authenticate` of a client error whose message is exposed, such as the one of
@@ -1488,6 +1623,25 @@ for problem details: keep its headers, as above, to send problem details, or lea
 JSON actions answer the body as `application/json`, and the others send a string body as text and anything else as
 `application/json`.
 
+The successes have no formatter of their own: a global [interceptor](#interceptors) with the lowest priority receives
+each result last, with its action, and shapes it:
+
+```typescript
+import type { Request } from 'express';
+import { type Action, Interceptor, type InterceptorInterface } from '@kken94/routing-controllers';
+
+@Interceptor({ priority: -100 })
+export class EnvelopeInterceptor implements InterceptorInterface {
+  intercept(action: Action, data: unknown) {
+    return { data, requestId: (action.request as Request).get('x-request-id') };
+  }
+}
+```
+
+An envelope hides a stream from the driver, which would send it as JSON, and the values that a redirect or a template
+reads. When a server has such actions, attach the envelope to the other controllers and actions with
+`@UseInterceptor(EnvelopeInterceptor)`, which keeps its priority, rather than list it in the `interceptors` option.
+
 `defaultErrorHandler: false` turns the default responses off. On Express the errors then go to the next error middleware
 of your application. On Koa they are rethrown, to a middleware of yours that catches them: Koa's own handler reads the
 `status` of an error, not the `httpCode` of an `HttpError`, and would answer each of them with a 500.
@@ -1558,9 +1712,9 @@ wrong and the fix:
 - a `ParamConfigurationError` lists every parameter that cannot be handled: an unknown type, a class-typed `@Param()`, a
   validated class without rules or with a `@ValidateNested()` property without a class, a validated class with
   `classTransformer: false`, a `@HeaderParams()`, `@CookieParams()` or validated `@Session()` class with `whitelist` and
-  `forbidNonWhitelisted`, `@CurrentUser()` without `currentUserChecker`, uploads without `multer`, `@State()` on
-  Express, and a `schema` option that is no Standard Schema validator or comes with `type`, `isArray`, `transform` or
-  `validate`;
+  `forbidNonWhitelisted`, a `@RawBody()` that is no `Buffer` or `Uint8Array`, or on an action with uploads,
+  `@CurrentUser()` without `currentUserChecker`, uploads without `multer`, `@State()` on Express, and a `schema` option
+  that is no Standard Schema validator or comes with `type`, `isArray`, `transform` or `validate`;
 - an `AuthorizationCheckerNotDefinedError` when an action has `@Authorized()` and there is no `authorizationChecker`;
 - a `TypeError` for a list that holds anything but classes, a `routePrefix` with route syntax, the route of an action
   without its leading slash, such as `@Get('list')`, a string or regular expression route that does not start with `/`
@@ -1931,6 +2085,31 @@ interceptors and its `@Authorized()`. A subclass that overrides a method keeps t
 declares one, and a subclass that declares the route again makes a new action. The decorators of a base class itself,
 such as `@UseBefore()` or `@Authorized()`, apply to the actions of its subclasses.
 
+A base class is also the place for the prefix that a group of controllers shares, next to its guard:
+
+```typescript
+import { Authorized, Get, JsonController, RoutePrefix } from '@kken94/routing-controllers';
+
+@Authorized('admin')
+@RoutePrefix('/admin')
+abstract class AdminController {}
+
+@JsonController('/reports')
+export class ReportController extends AdminController {
+  // GET /admin/reports, for the requests with the role admin.
+  @Get('/')
+  list() {
+    return reports.list();
+  }
+}
+```
+
+The prefixes add up, where every other decorator of a base class gives way to that of a nearer class. The route of an
+action is the `routePrefix` of the server, the prefixes from the farthest ancestor down to the controller, the base
+route of the controller and the route of the action: the controllers of a `BillingController` with
+`@RoutePrefix('/billing')` that extends `AdminController` are under `/admin/billing`. A class takes one
+`@RoutePrefix()`: a second one is a `TypeError`.
+
 ## Using a service container
 
 Controllers, middlewares and interceptors are created once, with `new` and no arguments. A container can create them
@@ -2004,8 +2183,36 @@ export class InvoiceController {
 ```
 
 The function may return a promise. With `required: true`, a missing value gets a 400. The value is passed as it is,
-without conversion or validation. The body is parsed only for the actions that read it with `@Body()` or `@BodyParam()`,
-so a decorator that reads `action.request.body` needs one of them on its action.
+without conversion or validation.
+
+With `body: true` the function receives the parsed body as its second argument, on any action:
+
+```typescript
+import { createParamDecorator, JsonController, Post } from '@kken94/routing-controllers';
+
+const BodyTenant = createParamDecorator({
+  body: true,
+  required: true,
+  value: (_action, body) => {
+    const { tenant } = body as { tenant?: unknown };
+    return typeof tenant === 'string' ? tenant : undefined;
+  },
+});
+
+@JsonController('/invoice-searches')
+export class InvoiceSearchController {
+  @Post('/')
+  search(@BodyTenant tenant: string) {
+    return invoices.list(tenant);
+  }
+}
+```
+
+Such an action parses its body as one with `@Body()` does, with the same limits and errors, and a request without a body
+gives `{}`. The body is parsed once: every parameter of the action that reads it sees the same value. It is what the
+client sent, not validated, so check what you read from it. The document of [OpenAPI](#openapi) cannot tell what the
+function reads: describe the body with `@OpenAPI({ requestBody })`. Without the option, the function receives no body,
+and an action that reads the body in no other way leaves it unparsed.
 
 ## OpenAPI
 
@@ -2127,8 +2334,8 @@ list(@QueryParam('page') page?: number) {
 one status and media type give a `oneOf`.
 
 Every operation describes the error responses of the default error handler, by range, `4XX` and `5XX`: the problem
-details of a JSON action as `application/problem+json`, with the `ProblemDetails` and `ValidationError` component
-schemas, and the text of the others. An operation that describes a range itself, as
+details of a [JSON action](#request-bodies) as `application/problem+json`, with the `ProblemDetails` and
+`ValidationError` component schemas, and the text of the others. An operation that describes a range itself, as
 `@ResponseSchema(ErrorDto, { statusCode: '4XX' })`, or a `default` response, keeps its own. A schema named
 `ProblemDetails` or `ValidationError` in the `document` option, or a class of that name, describes the bodies instead.
 The responses of an `errorFormatter` that changes the bodies are described with `@ResponseSchema()`, or for every
@@ -2323,6 +2530,9 @@ and digits, and path parameters that fill their whole segment.
   `/Users` and `/users` are two paths in the document, though one of them never answers.
 - A `@Body()` of a `@Controller()` is described as `application/json`, though Express parses it as text. Describe it
   with `@OpenAPI({ requestBody })`.
+- An action that reads the body only with `@RawBody()` is described with a body of any media type, `*/*`. Give its
+  format with a function, `@OpenAPI(operation => ({ ...operation, requestBody }))`: an object would add its media types
+  to that one.
 - `@ValidateNested()` alone does not make a property required, in the schema or in validation: add `@IsDefined()`.
 - `@Header('Content-Type', ...)` does not change the media type of the document: `@ContentType()` does.
 - A path ends with a slash when the route that the server registers does: `/users/` for `@Get('/')` under a base route,
@@ -2344,6 +2554,9 @@ Both drivers follow the same rules, with these differences:
 - The body parsers have their own limits: Express takes JSON and text bodies up to 100kb, Koa JSON up to 1mb and forms
   up to 56kb, so that a body of 150kb gets a 413 on Express and reaches the action on Koa. Their options differ too:
   `limit` in `bodyParser: { json, text }` on Express, `jsonLimit`, `formLimit` and `textLimit` on Koa.
+- `@RawBody()` next to a parsed body gives the exact bytes on Express, and on Koa those of the text that @koa/bodyparser
+  decoded, in UTF-8. They are the same for JSON in UTF-8, but a byte order mark is left out, and bytes that are no UTF-8
+  are replaced, so that the signature of such a body does not match. `@RawBody()` alone gives the exact bytes on both.
 - A string that a `@Controller()` action returns is sent as `text/html` by Express, and as `text/plain` by Koa unless it
   starts with `<`.
 - `@ContentType()` with a value that is not a media type is sent as `text/html` by Express, and as written by Koa.
@@ -2357,8 +2570,8 @@ Both drivers follow the same rules, with these differences:
   error middlewares of the application; on Koa, and in what `createExpressServer` and `createExpressRouter` create,
   routing-controllers answers it.
 - Koa normalizes an absolute redirect URL: `http://example.com` becomes `http://example.com/`.
-- An Express action that returns binary data or a stream ends the request: the `after` middlewares do not run for it, as
-  in 0.x. On Koa they run.
+- The `after` middlewares run once the response is out on Express, where `getResponseBody()` gives what was sent, and
+  before its body goes out on Koa, where `context.body` holds it ([The order of a request](#the-order-of-a-request)).
 - An `@UseAfter()` middleware that fails after the action: Express has sent the answer, so it keeps it, and the error
   goes to [`onLateError`](#errors-after-the-response-started), not to the `errorFormatter`. Koa sends nothing before its
   middlewares end, so it answers the error instead, through the `errorFormatter`.
@@ -2394,7 +2607,7 @@ of your own, which implements its abstract methods:
 | `registerMiddleware(middleware, options)` | Each global middleware: those of `'before'` before the controllers, those of `'after'` after them. |
 | `registerAction(action, execute)`         | Each action: `execute(action)` runs it for a request, and returns what the handlers return.        |
 | `registerRoutes()`                        | Once, after the actions.                                                                           |
-| `getParamFromRequest(action, param)`      | Reading the value of a parameter from the request.                                                 |
+| `getParamFromRequest(action, param)`      | Reading the value of a parameter from the request, `undefined` when the request has none.          |
 | `handleSuccess(result, action, options)`  | Sending the result of an action.                                                                   |
 | `handleError(error, action, options)`     | Answering an error; `action` is `undefined` for the errors of the global middlewares.              |
 
@@ -2466,23 +2679,24 @@ console.log(item); // { id: 7 }
 turns a result into a plain object with class-transformer, `checkResponse` applies the `responseValidation` option,
 `authorize` runs the `authorizationChecker`, and `errorResponse` builds the response of an error with the
 `errorFormatter`. Its public hooks have defaults: `findParamProblem(param)` refuses at startup a parameter that the
-driver cannot read, `isBodyUnread(action)` tells that no parser read the body of a request, which a JSON action then
-answers with a 415, and `registerErrorHandler()` registers what runs after every route, such as a default error handler.
-A driver gives the errors of the steps that check a request before its action, such as its middlewares and the
-authorization check, to `markRequestError(error)`: the default error handler then answers the 4xx `status` that such an
-error carries, as the 401 of express-jwt, where an error of the action with one, which may describe a request that the
-action sent to another server, gets a 500.
+driver cannot read, `isBodyUnread(action)` tells that no parser read the body of a request, which a JSON action that
+parses the body, or any action that also has `@RawBody()`, then answers with a 415, and `registerErrorHandler()`
+registers what runs after every route, such as a default error handler. A driver gives the errors of the steps that
+check a request before its action, such as its middlewares and the authorization check, to `markRequestError(error)`:
+the default error handler then answers the 4xx `status` that such an error carries, as the 401 of express-jwt, where an
+error of the action with one, which may describe a request that the action sent to another server, gets a 500.
 
 ### Metadata
 
 The decorators record what they declare in the storage that `getMetadataArgsStorage()` returns. Its arrays,
-`controllers`, `actions`, `params`, `responseHandlers`, `uses`, `useInterceptors`, `middlewares`, `interceptors` and
-`openApis`, hold objects of the types `ControllerMetadataArgs`, `ActionMetadataArgs`, `ParamMetadataArgs` and so on,
-which its `filter*` methods select by class, and a decorator of your own can push to them as those of the library do.
-When a server starts, the library builds the metadata classes from them for the listed classes: `ControllerMetadata`,
-`ActionMetadata`, `ParamMetadata`, `UseMetadata`, `MiddlewareMetadata`, `InterceptorMetadata` and
-`ResponseHandlerMetadata`, which the drivers receive. A field that only some decorators give is optional, such as the
-`name` of a `ParamMetadata`, which `@Body()`, `@QueryParams()` and the decorators of `createParamDecorator()` leave out.
+`controllers`, `routePrefixes`, `actions`, `params`, `responseHandlers`, `uses`, `useInterceptors`, `middlewares`,
+`interceptors` and `openApis`, hold objects of the types `ControllerMetadataArgs`, `ActionMetadataArgs`,
+`ParamMetadataArgs` and so on, which its `filter*` methods select by class, and a decorator of your own can push to them
+as those of the library do. When a server starts, the library builds the metadata classes from them for the listed
+classes: `ControllerMetadata`, `ActionMetadata`, `ParamMetadata`, `UseMetadata`, `MiddlewareMetadata`,
+`InterceptorMetadata` and `ResponseHandlerMetadata`, which the drivers receive. A field that only some decorators give
+is optional, such as the `name` of a `ParamMetadata`, which `@Body()`, `@QueryParams()` and the decorators of
+`createParamDecorator()` leave out.
 
 The metadata is plain data on `globalThis`, under `Symbol.for('@kken94/routing-controllers.metadata-args-storage.v1')`,
 which every copy of 1.x loaded in one process shares, such as the ESM and the CommonJS build or two installs of 1.x.
@@ -2496,12 +2710,13 @@ value of another shape under one of these keys, such as the data of another majo
 
 Controllers:
 
-| Decorator                           | Description                                                      |
-| ----------------------------------- | ---------------------------------------------------------------- |
-| `@Controller(route?, options?)`     | A controller whose results are sent as the framework sends them. |
-| `@JsonController(route?, options?)` | A controller that answers JSON.                                  |
+| Decorator                           | Description                                                                                   |
+| ----------------------------------- | --------------------------------------------------------------------------------------------- |
+| `@Controller(route?, options?)`     | A controller whose results are sent as the framework sends them.                              |
+| `@JsonController(route?, options?)` | A controller that answers JSON.                                                               |
+| `@RoutePrefix(prefix)`              | A path in front of the base route of a controller, or of the controllers that extend a class. |
 
-Their options, and those of the route decorators, are `transformRequest` and `transformResponse`.
+The options of the controllers and of the route decorators are `transformRequest` and `transformResponse`.
 
 Actions:
 
@@ -2521,14 +2736,14 @@ Actions:
 
 Middlewares, interceptors and authorization:
 
-| Decorator                          | Description                                                       |
-| ---------------------------------- | ----------------------------------------------------------------- |
-| `@Middleware({ type, priority? })` | A global middleware, `'before'` or `'after'`.                     |
-| `@Interceptor({ priority? })`      | A global interceptor.                                             |
-| `@UseBefore(...middlewares)`       | Middlewares before an action, or the actions of a controller.     |
-| `@UseAfter(...middlewares)`        | Middlewares after an action, or the actions of a controller.      |
-| `@UseInterceptor(...interceptors)` | Interceptors of an action, or of the actions of a controller.     |
-| `@Authorized(roles?)`              | Restricts an action, or a controller, to the authorized requests. |
+| Decorator                                         | Description                                                                     |
+| ------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `@Middleware({ type, priority? })`                | A global middleware, `'before'` or `'after'`.                                   |
+| `@Interceptor({ priority? })`                     | A global interceptor, or the priority of one that `@UseInterceptor()` attaches. |
+| `@UseBefore(...middlewares)`                      | Middlewares before an action, or the actions of a controller.                   |
+| `@UseAfter(...middlewares)`                       | Middlewares after an action, or the actions of a controller.                    |
+| `@UseInterceptor(...interceptors, { priority? })` | Interceptors of an action, or of the actions of a controller.                   |
+| `@Authorized(roles?)`                             | Restricts an action, or a controller, to the authorized requests.               |
 
 Parameters: see [Parameters](#parameters). OpenAPI: `@OpenAPI(patch)` and `@ResponseSchema(type, options?)`, see
 [OpenAPI](#openapi).

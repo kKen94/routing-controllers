@@ -1,6 +1,12 @@
 import * as fc from 'fast-check';
 import { pathToRegexp } from 'path-to-regexp';
-import { checkActionRoute, composeRoute, normalizeBaseRoute, prefixMatcher } from '../../src/utils/route.util';
+import {
+  checkActionRoute,
+  composeRoute,
+  normalizeBaseRoute,
+  prefixedBaseRoute,
+  prefixMatcher,
+} from '../../src/utils/route.util';
 
 // The routers append the route of an action to the base route of its controller. In front of a route that starts with a
 // slash, the base route loses its trailing slashes, as the routePrefix does; in front of any other route, the empty
@@ -109,6 +115,66 @@ describe('the base route in front of the route of an action', () => {
       }
     },
   );
+});
+
+describe('the base route behind the prefixes of the class and of its ancestors', () => {
+  class AdminController {}
+  class UserController extends AdminController {}
+
+  /** The prefixes as the decorators record them, that of the farthest ancestor first. */
+  const prefixesOf = (...prefixes: string[]) => prefixes.map(prefix => ({ target: AdminController, prefix }));
+
+  it.each([
+    [['/admin'], '/users', '/admin/users'],
+    // The same prefix, with and without its slashes.
+    [['admin'], '/users', '/admin/users'],
+    [['/admin/'], '/users', '/admin/users'],
+    [['admin//'], '/users', '/admin/users'],
+    [['/a/b'], '/users', '/a/b/users'],
+    // The base route gets its leading slash, and keeps a trailing one.
+    [['/admin'], 'users', '/admin/users'],
+    [['/admin'], '/users/', '/admin/users/'],
+    [['/admin'], 'users//', '/admin/users/'],
+    [['/admin/'], '/', '/admin/'],
+    [['/admin'], undefined, '/admin'],
+    [['/admin'], '', '/admin'],
+    // A prefix without a path adds nothing.
+    [['/'], '/users', '/users'],
+    [[''], 'users', '/users'],
+    [['/', ''], undefined, ''],
+    // The prefixes add up, in their order.
+    [['/admin', '/billing'], '/invoices', '/admin/billing/invoices'],
+    [['admin/', '/', 'billing/'], 'invoices', '/admin/billing/invoices'],
+    // Route syntax, as in a base route.
+    [['/tenants/:tenant'], '/users', '/tenants/:tenant/users'],
+    [['{/:tenant}'], '/users', '{/:tenant}/users'],
+  ])('puts the prefixes %j in front of the base route %j: %j', (prefixes, baseRoute, composed) => {
+    expect(prefixedBaseRoute(prefixesOf(...prefixes), baseRoute, UserController)).toBe(composed);
+  });
+
+  it('leaves the base route as it is written without a prefix', () => {
+    for (const baseRoute of [...BASE_ROUTES, 'api/users']) {
+      expect(prefixedBaseRoute([], baseRoute, UserController)).toBe(baseRoute);
+    }
+  });
+
+  it.each(['a/b', 'a/b/', '{:tenant}/users'])(
+    "refuses the prefix '%s', which would be glued to what is in front of it, with the class that has it and the fix",
+    prefix => {
+      const written = prefix.replace(/\/$/, '');
+      for (const prefixes of [prefixesOf(prefix), prefixesOf('/admin', prefix)]) {
+        expect(() => prefixedBaseRoute(prefixes, '/users', UserController)).toThrow(
+          new TypeError(`The route prefix '${written}' of AdminController must start with '/', as '/${written}'.`),
+        );
+      }
+    },
+  );
+
+  it('refuses a base route behind a prefix that has a slash but not in front', () => {
+    expect(() => prefixedBaseRoute(prefixesOf('/admin'), 'api/users', UserController)).toThrow(
+      new TypeError("The base route 'api/users' of UserController must start with '/', as '/api/users'."),
+    );
+  });
 });
 
 describe('the route composed from the prefix, the base route and the route of an action', () => {

@@ -29,7 +29,8 @@ export class ControllerMetadata {
   target: AnyClass;
 
   /**
-   * Base route for all actions registered in this controller.
+   * The base route of the actions of this controller, behind the prefixes that `@RoutePrefix()` gives to its class and
+   * to its ancestors.
    */
   route?: string;
 

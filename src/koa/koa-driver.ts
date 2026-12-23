@@ -1,9 +1,7 @@
-import { bodyParser } from '@koa/bodyparser';
 import Router from '@koa/router';
 import type { RouterContext, RouterInstance, RouterMiddleware } from '@koa/router';
 import Koa from 'koa';
 import type { Context, Middleware, Next } from 'koa';
-import { METHODS } from 'node:http';
 import type { IncomingMessage } from 'node:http';
 import type { Action } from '../interfaces/action.interface.js';
 import type { ActionMetadata } from '../metadata/action-metadata.js';
@@ -18,6 +16,7 @@ import type { ClassConstructor } from '../interfaces/class-constructor.type.js';
 import type { ActionType } from '../interfaces/action-type.type.js';
 import { redirectTarget } from '../utils/redirect.util.js';
 import { resultStatus } from '../utils/result-status.util.js';
+import { bodyParserOf } from './utils/body-parser.util.js';
 import { checkKoaDriverOptions } from './utils/driver-options.util.js';
 import { setActionHeaders, setResultBody } from './utils/result.util.js';
 import { jsonText, unmatchedRequestError, utf8ContentType } from './utils/error-response.util.js';
@@ -25,7 +24,7 @@ import type { ErrorResponse } from '../interfaces/error-response.interface.js';
 import { uploadFields, uploadOptions } from '../utils/upload-options.util.js';
 import { parseCookieHeader } from '../utils/cookie.util.js';
 import { ownValue } from '../utils/own-value.util.js';
-import { hasUnreadBody } from '../utils/unread-body.util.js';
+import { hasUnreadBody, parsedBody, rawBody } from '../utils/request-body.util.js';
 import {
   areDecodable,
   prefixMatcher,
@@ -43,19 +42,6 @@ type RouteMethod = (path: string | RegExp, ...middleware: RouterMiddleware[]) =>
  * @koa/multer as the driver calls it: with the merged `options` of the upload decorators of an action.
  */
 type MulterCall = (options?: object) => ReturnType<KoaMulter>;
-
-/**
- * The methods whose requests the body parser reads: all those of Node.js, such as REPORT, SEARCH or PROPFIND, which
- * `@Method()` and `@All()` take. @koa/bodyparser reads only POST, PUT and PATCH by default; like Express, and like
- * koa-bodyparser before it, the driver reads the body of any request to an action that uses it.
- */
-const PARSED_METHODS: string[] = [...METHODS];
-
-/**
- * The body types of a JSON action: a form, which any page can post to the server with the cookies of its user, is
- * parsed only when the options of `@Body()` enable it, with `enableTypes: ['json', 'form']`.
- */
-const JSON_ONLY: Parameters<typeof bodyParser>[0] = { enableTypes: ['json'] };
 
 /**
  * The requests whose action has started, in any Koa driver of the process: when several routes match a request, as
@@ -255,11 +241,16 @@ export class KoaDriver extends BaseDriver {
     const request = context.request;
     switch (param.type) {
       case 'body':
-        // A request without a body gives {}, as on Express, so that a validated body is never skipped.
-        return request.body ?? {};
+        return parsedBody(context.req, request.body, param.decorator);
+
+      case 'custom-converter':
+        return param.readsBody ? parsedBody(context.req, request.body, param.decorator) : undefined;
+
+      case 'raw-body':
+        return rawBody(context.req, param.decorator);
 
       case 'body-param':
-        return ownValue(request.body, param.name);
+        return ownValue(parsedBody(context.req, request.body, param.decorator), param.name);
 
       case 'param':
         return ownValue(context.params, param.name);
@@ -305,7 +296,7 @@ export class KoaDriver extends BaseDriver {
         return parseCookieHeader(request.headers.cookie);
 
       default:
-        // The request, the response, the context and the values of custom decorators are read elsewhere.
+        // The request, the response, the context and the user are read elsewhere.
         return undefined;
     }
   }
@@ -518,22 +509,15 @@ export class KoaDriver extends BaseDriver {
   }
 
   /**
-   * Parses the body of the action's requests, with the options of the server, then those of the body decorators of
-   * the action: JSON only for a JSON action, as on Express, unless its own options enable other types, and JSON and
-   * forms for the others, as @koa/bodyparser does by default. A body that cannot be parsed, or is too large, is
-   * answered as a 400 or a 413 in the format of the action.
+   * Reads the body of the action's requests, with the parser of the action. A body that cannot be parsed, or is too
+   * large, is answered as a 400 or a 413 in the format of the action.
    */
   private bodyParser(actionMetadata: ActionMetadata): RouterMiddleware {
-    const parse = bodyParser({
-      parsedMethods: PARSED_METHODS,
-      ...this.bodyParserOptions,
-      ...(actionMetadata.isJsonTyped ? JSON_ONLY : undefined),
-      ...actionMetadata.bodyExtraOptions,
-    });
+    const parse = bodyParserOf(actionMetadata, this.bodyParserOptions);
     return async (context: RouterContext, next: Next) => {
       try {
         // Only the parsing is guarded here: the failures of the next steps are theirs.
-        await parse(context, () => Promise.resolve());
+        await parse(context);
       } catch (error) {
         await this.handleError(this.requestBodyError(error), actionMetadata, actionOf(context, next));
         return;
