@@ -15,8 +15,57 @@ and its entry under Fixed says so.
 
 ## [Unreleased]
 
+This version works with version 2 of `@kken94/class-transformer` and `@kken94/class-validator`: requests, responses,
+errors and the OpenAPI document all have the names, the groups and the values that these two give. An action can return
+an async iterable, sent as JSON, NDJSON or server-sent events, and read the raw body of its request; controllers can
+share a prefix, and all the interceptors of an action have one order. The [migration guide][migration-guide] has the
+steps, from 1.x and from routing-controllers 0.11.
+
 ### Breaking Changes
 
+- The peer dependencies are `@kken94/class-transformer` ^2.0.0 and `@kken94/class-validator` ^2.0.0. Upgrade the three
+  packages in one command, or npm stops with `ERESOLVE`. The classes of your requests and responses follow what changes
+  in the other two, in the changelogs of [class-transformer][class-transformer-changelog] and of
+  [class-validator][class-validator-changelog]: for example, a missing object with `@ValidateNested()` is a 400.
+- The 400 of a validation has the names and the values that the client sent
+  ([typestack/class-transformer#1705](https://github.com/typestack/class-transformer/issues/1705),
+  [typestack/class-validator#220](https://github.com/typestack/class-validator/issues/220),
+  [typestack/class-validator#1273](https://github.com/typestack/class-validator/issues/1273)). For
+  `@Expose({ name: 'first_name' }) firstName`, its `detail`, its `errors` and their messages say `first_name`, with the
+  value of the body, where they said `firstName`, with the value that class-transformer had made of it. A
+  `ResponseValidationError` has the names that go out in the same way.
+  `validation: { propertyPath: property => [property] }` gives the names of the classes again.
+- Each wrong item of a list has an error of its own, in the `children` of the error of the list, and the `detail` names
+  it, as `tags[1] (isString)`. The failures of all the items were together in the `constraints` of the list.
+- A 400 reports at most 1,000 wrong values, for a list body as for any other: the `maxErrors` of `validation` changes
+  the limit. The `errors` of a `ParamSchemaError` hold at most 1,000 issues, and 100,000 characters of paths and
+  messages, since the path of each issue repeats the keys above it: a body of 100 kB could ask for an answer of 100 MB.
+  Its `issues` still hold them all.
+- The rules of a property that a request cannot fill do not run on it: one with `@Exclude({ toClassOnly: true })`, or
+  with an `@Expose()` for a group that the parameter does not have. They answered every request with a 400.
+  `validation: { properties: () => true }` runs them.
+- An object whose discriminator has an unknown name, or none, is a 400 that lists the names
+  ([typestack/class-transformer#1762](https://github.com/typestack/class-transformer/issues/1762),
+  [typestack/class-validator#2199](https://github.com/typestack/class-validator/issues/2199),
+  [typestack/class-validator#1033](https://github.com/typestack/class-validator/issues/1033)). It became an instance of
+  the base class, and only the rules of that class ran. Name a `fallback` class in the discriminator to accept such an
+  object.
+- A single value for a property that holds a list is a list of one in a form, urlencoded or multipart, where it was a
+  string that the rules with `each` did not look at. In a query, the headers, the cookies and the route parameters,
+  where an array already took one, so do a `Set`, a property with another name in the request, and one that only its
+  rules make a list. In a JSON body, which has lists, a string in the place of a list fails its rules.
+- `controllers`, `middlewares` and `interceptors` take only classes with the decorator of their list. Any other, such as
+  a service or a base class, stops the server with a `TypeError` that names every such class. It was ignored, and its
+  routes were missing without a sign.
+- A class that class-transformer refuses for every value stops the server at startup, with an error that names the class
+  and the property: a discriminator without classes, or two properties to which the naming policy gives one name. The
+  first chose no class, and the second answered each request with a 500.
+- `BaseDriver.checkResponse()` takes the `Action` of the request as a third argument, which the rules receive as their
+  context: a driver of your own that calls it, or overrides it, passes it on.
+- The metadata of the decorators is on `globalThis` under
+  `Symbol.for('@kken94/routing-controllers.metadata-args-storage.v2')`, since its shape is another. A server of 2.x
+  refuses, by its name, a controller that 1.x decorated. The container of `useContainer()` and the identity of the error
+  classes keep their keys, so that both versions share them.
 - All the interceptors of an action run in one order, by descending priority: the global ones, those of the controller
   and those of the action, in this order for equal priorities. A global interceptor with a negative priority, which ran
   before those of the controllers and of the actions, runs after them, and a class with `@Interceptor({ priority })`
@@ -46,6 +95,25 @@ and its entry under Fixed says so.
 
 ### Added
 
+- The functions of `@Transform()`, `@Type()` and `@Exclude({ if })`, and the rules of class-validator with their
+  messages and their conditions, receive the `Action` of the request as their `context`, for the parameters, for the
+  results and in `responseValidation`
+  ([typestack/class-transformer#900](https://github.com/typestack/class-transformer/issues/900),
+  [typestack/class-validator#677](https://github.com/typestack/class-validator/issues/677)): a rule can check the tenant
+  of the user, and a transform write a text in the language of the client. A `context` of your own in the options of
+  class-transformer or class-validator takes its place.
+- A class of `@QueryParams()` reads the parts of a key: with `@Expose({ path: ['page', 'size'] }) size: number`,
+  `?page[size]=20` gives the number 20, on both drivers and with any query parser. The OpenAPI document describes these
+  properties as one parameter, `page`, with the style `deepObject`.
+- A parameter takes one of several classes when it is declared with the class that they extend, abstract or not, and
+  that class has a `@Discriminator()` of class-transformer. The document describes such a class with `oneOf` and
+  `discriminator`. The startup checks look at the classes that a discriminator names, and at those of an `@AnyOf()`.
+- `ParamMetadata.showsValue` tells whether the errors of a parameter may show its value, for a driver of your own that
+  builds them.
+- The `ValidationError` schema of the document has the `constraintValues` that
+  `validation: { validationError: { constraintValues: true } }` adds to the errors.
+- The script of the README that prepares the document for a conversion to OpenAPI 3.0 takes the tuples of `@IsTuple()`
+  too.
 - `@RoutePrefix('/admin')` puts a path in front of the base route of a controller, or of every controller that extends
   the decorated class: a group of controllers has its prefix written once, next to the `@Authorized()` and the
   middlewares that it shares
@@ -82,6 +150,19 @@ and its entry under Fixed says so.
 
 ### Fixed
 
+- `responseValidation` no longer answers a right result with a 500 when a property of its class has a name, an
+  `@Exclude()` or a group for the responses alone: the class reads the names that went out, and what did not go out is
+  not validated.
+- The strings of a query, a header, a cookie or a route parameter are converted for the properties that have another
+  name there too: `?page_size=20` gives the number 20 to `@Expose({ name: 'page_size' }) pageSize: number`, and to
+  `pageSize` under the `snakeCaseNaming` policy. They stayed strings, which the rules of a number refused.
+- An `ObjectId`, a decimal, or a date of a library such as luxon in a result goes out as its `toJSON()` writes it
+  ([values of other libraries](https://github.com/kKen94/class-transformer#values-of-other-libraries)). It went out with
+  its internal fields, or as a 500.
+- The OpenAPI document follows the options of the server: the naming policies, the groups and the versions of
+  `plainToInstanceOptions` and `instanceToPlainOptions`, and the groups of `validation`. It had the properties and the
+  rules of every group, and the names without the policy. The `groups`, `always`, `strictGroups` and
+  `skipMissingProperties` of the `schemas` option take the place of those of the server.
 - Express: an action of a `@JsonController()` with a `@ContentType()` that is not JSON, such as `text/csv`, reads the
   JSON bodies of its requests. A text parser refused them, and `@Body()` gave `{}`.
 - Koa: an action whose body a platform such as Cloud Functions read before it takes the parsed body that the platform
@@ -89,8 +170,9 @@ and its entry under Fixed says so.
   and answered with a 499.
 - An action that returns a Node.js stream of objects no longer stops the process on Node.js 22, with an uncaught
   `ERR_INVALID_ARG_TYPE`, nor cuts the connection on later versions.
-- Express: a `HEAD` request for a stream, and a stream with a status that has no body, such as a 204, are answered, and
-  the stream is destroyed. They were never answered, and the stream was read to its end.
+- Express: a `HEAD` request for a stream, and a stream with a status that has no body, such as a 204, are answered at
+  once, and the stream is destroyed. They were answered once the stream had been read to its end, and never when it had
+  none.
 - Express: a stream of another library, such as readable-stream, or of the legacy Stream API goes out whole. A large one
   could leave the request open: it closed, as they do at their end, while its last bytes still waited for the client.
 - Express: a stream that closes before its end, without an error, is one that failed: the client gets a 500 before the
@@ -1051,5 +1133,7 @@ behind them:
 [v1.0.1]: https://github.com/kKen94/routing-controllers/releases/tag/v1.0.1
 [v1.0.0]: https://github.com/kKen94/routing-controllers/releases/tag/v1.0.0
 [migration-guide]: https://github.com/kKen94/routing-controllers/blob/main/MIGRATION.md
+[class-transformer-changelog]: https://github.com/kKen94/class-transformer/blob/main/CHANGELOG.md
+[class-validator-changelog]: https://github.com/kKen94/class-validator/blob/main/CHANGELOG.md
 [keep-a-changelog]: https://keepachangelog.com/en/1.1.0/
 [semver]: https://semver.org/spec/v2.0.0.html

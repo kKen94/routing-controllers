@@ -1,7 +1,7 @@
 import type { ValidationError } from '@kken94/class-validator';
 
 /**
- * How many failed properties a message lists. The `errors` of the error have them all.
+ * How many failed properties a message lists, before it says how many more there are.
  */
 const LISTED_FAILURES = 10;
 
@@ -66,8 +66,10 @@ export function describeIssues(subject: string, paths: readonly (readonly (strin
  */
 function pathSegment(property: string, first: boolean): string {
   if (property === '') return '';
-  const name = property.length > LONGEST_NAME ? `${property.slice(0, LONGEST_NAME)}...` : property;
-  if (/^\d+$/.test(property)) return `[${name}]`;
-  if (/^[A-Za-z_$][\w$]*$/.test(property)) return first ? name : `.${name}`;
+  // Only what the message shows is read: one long key can be in the path of every error.
+  const start = property.slice(0, LONGEST_NAME);
+  const name = start === property ? property : `${start}...`;
+  if (/^\d+$/.test(start)) return `[${name}]`;
+  if (/^[A-Za-z_$][\w$]*$/.test(start)) return first ? name : `.${name}`;
   return `[${JSON.stringify(name)}]`;
 }

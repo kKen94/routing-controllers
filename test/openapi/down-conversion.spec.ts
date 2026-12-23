@@ -6,6 +6,8 @@ import { Converter } from '@apiture/openapi-down-convert';
 import { Type } from '@kken94/class-transformer';
 import {
   Allow,
+  AllowIf,
+  AnyOf,
   ArrayContains,
   ArrayMaxSize,
   ArrayMinSize,
@@ -15,6 +17,7 @@ import {
   Contains,
   Equals,
   EqualsProperty,
+  IsAbaRouting,
   IsAlpha,
   IsAlphanumeric,
   IsArray,
@@ -23,6 +26,7 @@ import {
   IsBase58,
   IsBase64,
   IsBIC,
+  IsBigInt,
   IsBoolean,
   IsBooleanString,
   IsBtcAddress,
@@ -50,12 +54,15 @@ import {
   IsHSL,
   IsIBAN,
   IsIdentityCard,
+  IsIMEI,
   IsIn,
   IsInstance,
   IsInt,
   IsIP,
+  IsIPRange,
   IsISBN,
   IsISIN,
+  IsISO15924,
   IsISO31661Alpha2,
   IsISO31661Alpha3,
   IsISO31661Numeric,
@@ -71,8 +78,10 @@ import {
   IsLocale,
   IsLongitude,
   IsLowercase,
+  IsLuhnNumber,
   IsMACAddress,
   IsMagnetURI,
+  IsMailtoURI,
   IsMilitaryTime,
   IsMimeType,
   IsMobilePhone,
@@ -95,16 +104,21 @@ import {
   IsRFC3339,
   IsRgbColor,
   IsSemVer,
+  IsSlug,
   IsString,
   IsStrongPassword,
   IsSurrogatePair,
   IsTaxId,
+  IsTime,
   IsTimeZone,
+  IsTuple,
+  IsULID,
   IsUndefinable,
   IsUppercase,
   IsUrl,
   IsUUID,
   IsVariableWidth,
+  IsVAT,
   Length,
   Matches,
   Max,
@@ -115,8 +129,10 @@ import {
   MinLength,
   NotContains,
   NotEquals,
+  NotMatches,
   Validate,
   ValidateBy,
+  ValidateEach,
   ValidateIf,
   ValidateNested,
   ValidatePromise,
@@ -222,6 +238,16 @@ class EveryRuleDto {
   @IsString()
   conditionalValidation: string;
 
+  @AllowIf((dto: EveryRuleDto) => dto.isString === '')
+  @IsString()
+  allowIf: string | null;
+
+  @AnyOf([IsString(), [IsArray(), IsString({ each: true })]])
+  anyOf: string | string[];
+
+  @ValidateEach([IsArray(), IsInt({ each: true })])
+  validateEach: number[][];
+
   @Allow()
   whitelistValidation: unknown;
 
@@ -296,6 +322,10 @@ class EveryRuleDto {
   @IsInt()
   isInt: number;
 
+  @IsBigInt()
+  @Type(() => BigInt)
+  isBigInt: bigint;
+
   @IsString()
   isString: string;
 
@@ -344,6 +374,9 @@ class EveryRuleDto {
 
   @NotContains('x')
   notContains: string;
+
+  @IsAbaRouting()
+  isAbaRouting: string;
 
   @IsAlpha()
   isAlpha: string;
@@ -439,8 +472,14 @@ class EveryRuleDto {
   @IsIdentityCard('IT')
   isIdentityCard: string;
 
+  @IsIMEI()
+  isIMEI: string;
+
   @IsIP()
   isIp: string;
+
+  @IsIPRange()
+  isIPRange: string;
 
   @IsISBN()
   isIsbn: string;
@@ -450,6 +489,9 @@ class EveryRuleDto {
 
   @IsISO8601()
   isIso8601: string;
+
+  @IsISO15924()
+  isISO15924: string;
 
   @IsISO31661Alpha2()
   isISO31661Alpha2: string;
@@ -484,11 +526,17 @@ class EveryRuleDto {
   @IsLowercase()
   isLowercase: string;
 
+  @IsLuhnNumber()
+  isLuhnNumber: string;
+
   @IsMACAddress()
   isMacAddress: string;
 
   @IsMagnetURI()
   isMagnetURI: string;
+
+  @IsMailtoURI()
+  isMailtoURI: string;
 
   @IsMilitaryTime()
   isMilitaryTime: string;
@@ -533,17 +581,26 @@ class EveryRuleDto {
   @IsSemVer()
   isSemVer: string;
 
+  @IsSlug()
+  isSlug: string;
+
   @IsStrongPassword()
   isStrongPassword: string;
 
   @IsSurrogatePair()
   isSurrogatePair: string;
 
-  @IsTaxId('IT')
+  @IsTaxId('it-IT')
   isTaxId: string;
+
+  @IsTime()
+  isTime: string;
 
   @IsTimeZone()
   isTimeZone: string;
+
+  @IsULID()
+  isULID: string;
 
   @IsUppercase()
   isUppercase: string;
@@ -553,6 +610,9 @@ class EveryRuleDto {
 
   @IsUUID()
   isUuid: string;
+
+  @IsVAT('IT')
+  isVAT: string;
 
   @Length(1, 5)
   isLength: string;
@@ -565,6 +625,9 @@ class EveryRuleDto {
 
   @Matches(/^a/)
   matches: string;
+
+  @NotMatches(/^a/)
+  notMatches: string;
 
   @IsNotEmptyObject()
   isNotEmptyObject: object;
@@ -592,6 +655,13 @@ class EveryRuleDto {
 
   @ArrayUnique()
   arrayUnique: number[];
+
+  @IsTuple([IsNumber(), [IsOptional(), IsString()]])
+  isTuple: [number, (string | null)?];
+
+  @IsOptional()
+  @IsTuple([IsNumber(), IsNumber()])
+  optionalTuple?: [number, number];
 
   @IsOptional()
   @ValidateNested()
@@ -727,6 +797,20 @@ describe('the conversion of the document to OpenAPI 3.0', () => {
     expect(properties.isJson).toEqual({ type: 'string' });
     expect(properties.arrayContains).toEqual({ type: 'array' });
     expect(properties.arrayContainsTwo).toEqual({ type: 'array', allOf: [{}, {}] });
+    // The length of a tuple stays, and each item is of any of its positions.
+    expect(properties.isTuple).toEqual({
+      type: 'array',
+      items: { anyOf: [{ type: 'number' }, { type: 'string', nullable: true }] },
+      minItems: 1,
+      maxItems: 2,
+    });
+    expect(properties.optionalTuple).toEqual({
+      type: 'array',
+      nullable: true,
+      items: { anyOf: [{ type: 'number' }, { type: 'number' }] },
+      minItems: 2,
+      maxItems: 2,
+    });
     expect(properties.contains).toEqual({ type: 'string', pattern: 'x' });
     expect(properties.type).toEqual({ type: 'string' });
   });

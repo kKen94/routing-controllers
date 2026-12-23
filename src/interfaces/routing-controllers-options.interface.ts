@@ -20,21 +20,22 @@ export interface RoutingControllersOptions {
   /**
    * The controllers to register, in the order their routes are registered: when two routes match a request, the one
    * of the controller listed first answers. Only listed controllers are registered; an omitted or empty list registers
-   * none.
+   * none. A class without `@Controller()` or `@JsonController()` of its own, such as a base class, stops the server at
+   * startup.
    */
   controllers?: readonly AnyClass[];
 
   /**
    * The global middlewares (classes decorated with `@Middleware()`) to register. Only listed middlewares are
-   * registered; an omitted or empty list registers none. Middlewares attached with `@UseBefore()` and `@UseAfter()`
-   * need no listing.
+   * registered; an omitted or empty list registers none. A class without the decorator stops the server at startup.
+   * Middlewares attached with `@UseBefore()` and `@UseAfter()` need no listing.
    */
   middlewares?: readonly AnyClass[];
 
   /**
    * The global interceptors (classes decorated with `@Interceptor()`) to register. Only listed interceptors are
-   * registered; an omitted or empty list registers none. Interceptors attached with `@UseInterceptor()` need no
-   * listing.
+   * registered; an omitted or empty list registers none. A class without the decorator stops the server at startup.
+   * Interceptors attached with `@UseInterceptor()` need no listing.
    */
   interceptors?: readonly AnyClass[];
 
@@ -45,13 +46,16 @@ export interface RoutingControllersOptions {
 
   /**
    * Global class transformer options passed to class-transformer's instanceToPlain, which turns the results of the
-   * actions into the bodies of the responses.
+   * actions into the bodies of the responses. Their `context` is the action of the request, unless they give another.
+   * The validation of the responses and the OpenAPI document follow them, such as their naming policy.
    */
   instanceToPlainOptions?: ClassTransformOptions;
 
   /**
    * Global class transformer options passed to class-transformer's plainToInstance, which builds the class instances
-   * of the parameters. The `transform` option of a parameter replaces them.
+   * of the parameters. The `transform` option of a parameter replaces them. Their `context` is the action of the
+   * request, unless they give another. The conversion of the strings of a query and the like, the errors and the
+   * OpenAPI document follow them, such as their naming policy.
    */
   plainToInstanceOptions?: ClassTransformOptions;
 
@@ -62,7 +66,9 @@ export interface RoutingControllersOptions {
    * is true, and the errors of a 400 response carry the invalid `value` but not the `target` object
    * (`validationError: { target: true }` adds it back, `validationError: { value: false }` removes the values). The
    * errors of the headers, the cookies, the session and the state leave out the values and the targets, whatever this
-   * option says: only the `validate` option of the parameter brings them back.
+   * option says: only the `validate` option of the parameter brings them back. `context` is the action of the request,
+   * and `propertyPath` and `properties` give the names that the client sent and leave out what the request cannot fill:
+   * each of them gives way to the one that you give.
    */
   validation?: boolean | ValidatorOptions;
 

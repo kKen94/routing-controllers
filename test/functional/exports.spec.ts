@@ -205,10 +205,10 @@ describe('package exports', () => {
 describe('state shared by every copy of the library', () => {
   it('keeps the metadata of the decorators on the global object as plain data, under a key of its own', () => {
     const { controllers } = getMetadataArgsStorage();
-    const shared: unknown = Reflect.get(globalThis, Symbol.for('@kken94/routing-controllers.metadata-args-storage.v1'));
+    const shared: unknown = Reflect.get(globalThis, Symbol.for('@kken94/routing-controllers.metadata-args-storage.v2'));
 
     expect(Object.getPrototypeOf(shared)).toBe(Object.prototype);
-    expect(shared).toMatchObject({ version: 1 });
+    expect(shared).toMatchObject({ version: 2 });
     expect(Reflect.get(shared as object, 'controllers')).toBe(controllers);
   });
 

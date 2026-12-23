@@ -61,17 +61,29 @@ const VALIDATION_ERROR = {
   type: 'object',
   description: 'An error of class-validator, for a property of the value of a parameter.',
   properties: {
-    property: { type: 'string', description: 'The property, or the index of an item of a list.' },
-    value: { description: 'The value of the property, unless the validationError option leaves it out.' },
+    property: {
+      type: 'string',
+      description:
+        'The name of the property in the request, or the position of an item of a list; empty for an error about an ' +
+        'object as a whole.',
+    },
+    value: { description: 'The value that the request gave it, unless the validationError option leaves it out.' },
     constraints: {
       type: 'object',
       additionalProperties: { type: 'string' },
       description: 'The message of each constraint that the value fails, by the name of the constraint.',
     },
+    constraintValues: {
+      type: 'object',
+      additionalProperties: { type: 'array', items: {} },
+      description:
+        'The values of each constraint that the value fails, such as the limits of a length, by the name of the ' +
+        'constraint: only when the validationError option asks for them.',
+    },
     contexts: { type: 'object', description: 'The context of each constraint that the value fails and that has one.' },
     children: {
       type: 'array',
-      description: 'The errors of the properties of a nested object.',
+      description: 'The errors inside the value: those of a nested object, or of the items of a list.',
       items: { $ref: '#/components/schemas/ValidationError' },
     },
   },

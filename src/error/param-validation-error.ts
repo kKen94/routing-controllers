@@ -16,8 +16,8 @@ export class ParamValidationError extends BadRequestError {
   }
 
   /**
-   * The errors that class-validator returned. For an array of instances, one error per invalid item, whose property
-   * is the index of the item.
+   * The errors that class-validator returned, with the names and the values that the client sent: a level for each key
+   * and for each position. For an array of instances, one error per invalid item, whose property is its position.
    */
   errors: ValidationError[];
 

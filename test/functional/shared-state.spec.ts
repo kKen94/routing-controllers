@@ -3,19 +3,23 @@ import {
   Controller,
   Get,
   getMetadataArgsStorage,
+  HttpError,
   JsonController,
   MetadataArgsStorage,
+  NotFoundError,
   useContainer,
 } from '../../src/index';
 import type { ActionMetadataArgs, ControllerMetadataArgs } from '../../src/index';
 import { getFromContainer } from '../../src/container/container';
 import type { SharedMetadataArgs } from '../../src/metadata-builder/shared-metadata-args';
+import { drivers } from '../utilities/drivers';
+import { listen } from '../utilities/listen';
 import { actionsOf } from '../utilities/metadata';
 
 // The state that routing-controllers shares with its other copies in one process, such as its ESM and its CommonJS
 // build or a second install, as the README documents it: plain data under registered symbols of the global object,
 // which each copy reads and changes with code of its own.
-const KEY = Symbol.for('@kken94/routing-controllers.metadata-args-storage.v1');
+const KEY = Symbol.for('@kken94/routing-controllers.metadata-args-storage.v2');
 const CONTAINER_KEY = Symbol.for('@kken94/routing-controllers.container.v1');
 
 /** The arrays of the shared metadata, one per kind of decorator. */
@@ -40,9 +44,9 @@ function sharedData(): SharedMetadataArgs {
   return Reflect.get(globalThis, KEY) as SharedMetadataArgs;
 }
 
-/** The metadata of version 1 with nothing in it, as a copy that found no metadata would create it. */
+/** The metadata of version 2 with nothing in it, as a copy that found no metadata would create it. */
 function emptyData(): Record<string, unknown> {
-  return { version: 1, ...Object.fromEntries(FIELDS.map(field => [field, []])) };
+  return { version: 2, ...Object.fromEntries(FIELDS.map(field => [field, []])) };
 }
 
 /** Loads another copy of the library, with modules of its own, as a second build or a second install would be. */
@@ -71,12 +75,12 @@ function targetsOf(entries: readonly { target: unknown }[]): unknown[] {
 }
 
 describe('metadata shared by every copy', () => {
-  it('is a plain object of version 1 on the global object, with an array for each kind of decorator', () => {
+  it('is a plain object of version 2 on the global object, with an array for each kind of decorator', () => {
     const data = sharedData();
 
     expect(Object.getPrototypeOf(data)).toBe(Object.prototype);
     expect(data).not.toBe(getMetadataArgsStorage());
-    expect(data.version).toBe(1);
+    expect(data.version).toBe(2);
     for (const field of FIELDS) expect(data[field]).toBeInstanceOf(Array);
   });
 
@@ -219,7 +223,7 @@ describe('metadata shared by every copy', () => {
   });
 
   it.each([
-    ['another version', () => ({ ...emptyData(), version: 2 })],
+    ['another version', () => ({ ...emptyData(), version: 1 })],
     ['a missing array', () => ({ ...emptyData(), openApis: undefined })],
     ['a field that is not an array', () => ({ ...emptyData(), params: new Set() })],
     ['a value that is not an object', () => 'metadata'],
@@ -303,5 +307,35 @@ describe('container state shared by every copy', () => {
       expect(getFromContainer(Created)).toBeInstanceOf(Created);
       expect(state.instances.has(Created)).toBe(true);
     });
+  });
+});
+
+describe.each(drivers)('error classes shared by every copy on %s', (_driver, create) => {
+  it('keep the marks of 1.x, so that the error of a dependency that still uses it keeps its status', async () => {
+    // A class of its own, as the HttpError of a copy of 1.x is, whose prototype carries the mark.
+    class HttpErrorOf1 extends Error {
+      readonly httpCode = 418;
+    }
+    Object.defineProperty(HttpErrorOf1.prototype, Symbol.for('@kken94/routing-controllers.http-error.v1'), {
+      value: true,
+    });
+    expect(new HttpErrorOf1()).toBeInstanceOf(HttpError);
+    expect(new HttpErrorOf1()).not.toBeInstanceOf(NotFoundError);
+
+    @JsonController()
+    class TeapotController {
+      @Get('/teapot')
+      brew(): string {
+        throw new HttpErrorOf1('No coffee here');
+      }
+    }
+    const server = await listen(create({ controllers: [TeapotController] }));
+    try {
+      const response = await fetch(`${server.url}/teapot`);
+      expect(response.status).toBe(418);
+      expect(await response.json()).toMatchObject({ status: 418, detail: 'No coffee here' });
+    } finally {
+      await server.close();
+    }
   });
 });

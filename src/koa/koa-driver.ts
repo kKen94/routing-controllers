@@ -325,7 +325,7 @@ export class KoaDriver extends BaseDriver {
     if (opening !== undefined) return opening.then(stream => this.setResult(stream, action, options));
 
     const sent = this.transformResult(result, action, options);
-    const checking = this.checkResponse(sent, action);
+    const checking = this.checkResponse(sent, action, options);
     if (checking !== undefined) return checking.then(() => this.setResult(sent, action, options));
     return this.setResult(sent, action, options);
   }

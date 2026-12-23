@@ -1,6 +1,7 @@
 /* Derived from routing-controllers-openapi 5.0.1, Copyright (c) 2017 Aleksi Pekkala, MIT License: see LICENSE. */
 
-import { defaultMetadataStorage } from '@kken94/class-transformer';
+import { type ClassTransformOptions, defaultMetadataStorage } from '@kken94/class-transformer';
+import type { ValidatorOptions } from '@kken94/class-validator';
 import { ParamConfigurationError } from '../error/param-configuration-error.js';
 import type { AnyClass } from '../interfaces/class-constructor.type.js';
 import type { ParamType } from '../interfaces/param-type.type.js';
@@ -12,6 +13,7 @@ import { MetadataBuilder } from '../metadata-builder/metadata-builder.js';
 import { findUnknownTypes } from '../metadata-builder/param-checks.js';
 import { classList } from '../utils/class-list.util.js';
 import { isBuiltInType } from '../utils/design-types.util.js';
+import { OWN_NAMES, plainNames } from '../utils/plain-names.util.js';
 import { checkActionRoute, normalizeRoutePrefix } from '../utils/route.util.js';
 import type {
   HttpMethod,
@@ -19,11 +21,16 @@ import type {
   ParameterLocation,
   PathItemObject,
 } from './interfaces/open-api-document.interface.js';
-import type { OpenApiOptions, OpenApiRoute, OperationPatch } from './interfaces/open-api-options.interface.js';
+import type {
+  OpenApiOptions,
+  OpenApiRoute,
+  OpenApiSchemaOptions,
+  OperationPatch,
+} from './interfaces/open-api-options.interface.js';
 import type { OperationPlan } from './interfaces/operation-plan.interface.js';
 import type { ResponseSchemaEntry } from './interfaces/response-schema-entry.interface.js';
 import { OperationWriter } from './operation-writer.js';
-import { componentSchemas, type ComponentSchemas } from './utils/component-schemas.util.js';
+import { componentSchemas, type ComponentSchemas, type DirectionOptions } from './utils/component-schemas.util.js';
 import { describeValue } from './utils/describe-value.util.js';
 import {
   checkOperationIds,
@@ -125,7 +132,11 @@ class DocumentGenerator {
     if (unknownTypes.length > 0) throw new ParamConfigurationError(unknownTypes);
 
     const generated = this.generateSchemas();
-    const writer = new OperationWriter(this.options, generated);
+    const names = plainNames(
+      'input',
+      this.transformerStorage === undefined ? OWN_NAMES : this.routing.plainToInstanceOptions,
+    );
+    const writer = new OperationWriter(this.options, generated, names);
     const paths: Record<string, PathItemObject> = {};
     for (const plan of this.plans) {
       (paths[plan.route.path] ??= {})[plan.route.method] = writer.operation(plan);
@@ -297,22 +308,48 @@ class DocumentGenerator {
     }
     for (const target of classList(schemas.classes, 'schemas.classes')) input.add(target);
 
-    const storage =
-      schemas.classTransformerMetadataStorage === undefined
-        ? this.routing.classTransformer === false
-          ? undefined
-          : defaultMetadataStorage
-        : (schemas.classTransformerMetadataStorage ?? undefined);
-    return componentSchemas([...input], [...output], {
-      additionalConverters: schemas.additionalConverters,
-      groups: schemas.groups,
-      always: schemas.always,
-      strictGroups: schemas.strictGroups,
-      skipMissingProperties: schemas.skipMissingProperties,
-      inline: schemas.inline,
-      schemaNameField: schemas.schemaNameField,
-      classTransformerMetadataStorage: storage,
-    });
+    const { plainToInstanceOptions, instanceToPlainOptions, validation, responseValidation } = this.routing;
+    return componentSchemas(
+      this.directionOptions(input, plainToInstanceOptions, validation),
+      this.directionOptions(output, instanceToPlainOptions, responseValidation),
+      {
+        additionalConverters: schemas.additionalConverters,
+        inline: schemas.inline,
+        schemaNameField: schemas.schemaNameField,
+        classTransformerMetadataStorage: this.transformerStorage,
+      },
+    );
+  }
+
+  /**
+   * The classes that the server builds or writes, with the options that it gives to class-transformer for them, and
+   * those of its validation that choose the rules, unless the `schemas` option has them.
+   */
+  private directionOptions(
+    classes: ReadonlySet<AnyClass>,
+    transform: ClassTransformOptions | undefined,
+    validation: boolean | ValidatorOptions | undefined,
+  ): DirectionOptions {
+    const { schemas = {} } = this.options;
+    const rules = typeof validation === 'object' ? validation : {};
+    return {
+      classes: [...classes],
+      classTransformerOptions: this.transformerStorage === undefined ? undefined : transform,
+      groups: schemas.groups ?? rules.groups,
+      always: schemas.always ?? rules.always,
+      strictGroups: schemas.strictGroups ?? rules.strictGroups,
+      skipMissingProperties: schemas.skipMissingProperties ?? rules.skipMissingProperties,
+    };
+  }
+
+  /**
+   * The metadata storage of class-transformer that the schemas follow: undefined when they describe the classes without
+   * class-transformer.
+   */
+  private get transformerStorage(): Exclude<OpenApiSchemaOptions['classTransformerMetadataStorage'], null> {
+    const given = this.options.schemas?.classTransformerMetadataStorage;
+    if (given === undefined) return this.routing.classTransformer === false ? undefined : defaultMetadataStorage;
+    return given ?? undefined;
   }
 }
 

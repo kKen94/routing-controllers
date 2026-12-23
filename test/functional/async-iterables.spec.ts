@@ -519,7 +519,7 @@ describe.each(drivers)('the format of the values on %s', (driver, create) => {
 });
 
 describe('the JSON settings of an Express application', () => {
-  const post = { id: 1n, title: '<b>&</b>', draft: 'secret' };
+  const post = { id: 1, title: '<b>&</b>', draft: 'secret' };
 
   @JsonController('/posts')
   class PostController {
@@ -555,10 +555,7 @@ describe('the JSON settings of an Express application', () => {
 
   const server = serve(() => {
     const app = createExpressServer({ controllers: [PostController] });
-    app.set('json replacer', (key: string, value: unknown) => {
-      if (key === 'draft') return undefined;
-      return typeof value === 'bigint' ? Number(value) : value;
-    });
+    app.set('json replacer', (key: string, value: unknown) => (key === 'draft' ? undefined : value));
     app.set('json escape', true);
     app.set('json spaces', 2);
     return app;

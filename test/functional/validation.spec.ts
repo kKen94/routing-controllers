@@ -281,7 +281,6 @@ describe.each(drivers)('validation on %s', (driver, create) => {
           },
         },
       ],
-      constraints: {},
     });
     expect(invalid.body.errors[1].children[0].constraints).toEqual({
       unknownValue: 'the value must be an object, not a string',
@@ -309,7 +308,6 @@ describe.each(drivers)('validation on %s', (driver, create) => {
             constraints: { minLength: 'name must be longer than or equal to 3 characters' },
           },
         ],
-        constraints: {},
       },
     ]);
   });

@@ -1,5 +1,6 @@
 /* Derived from routing-controllers-openapi 5.0.1, Copyright (c) 2017 Aleksi Pekkala, MIT License: see LICENSE. */
 
+import { isPlainObject } from '../../utils/plain-object.util.js';
 import type { DeepPartial } from '../interfaces/deep-partial.type.js';
 import type {
   HttpMethod,
@@ -9,7 +10,7 @@ import type {
   SchemaObject,
   TagObject,
 } from '../interfaces/open-api-document.interface.js';
-import { cloneData, isPlainObject, mergeValue } from './merge.util.js';
+import { cloneData, mergeValue } from './merge.util.js';
 
 /**
  * The methods that a Path Item of OpenAPI 3.1 has an operation for, in the order of the specification.

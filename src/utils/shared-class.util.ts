@@ -7,9 +7,9 @@ import type { AnyClass } from '../interfaces/class-constructor.type.js';
 const MARKS = new WeakMap<AnyClass, symbol>();
 
 /**
- * Marks the prototype of a public class with a key that is the same in every copy of this major version loaded in one
- * process, such as its ESM and its CommonJS build, whose classes are otherwise distinct. The instances of the class and
- * of its subclasses carry the mark, through their prototype chain.
+ * Marks the prototype of a public class with a key that is the same in every copy of the library loaded in one process,
+ * such as its ESM and its CommonJS build, or a copy of 1.x that a dependency brings, whose classes are otherwise
+ * distinct. The instances of the class and of its subclasses carry the mark, through their prototype chain.
  */
 export function nameSharedClass(cls: AnyClass, name: string): void {
   const mark = Symbol.for(`@kken94/routing-controllers.${name}.v1`);

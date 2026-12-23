@@ -32,7 +32,8 @@ import { isStream } from '../utils/is-stream.util.js';
 import { isJsonMediaType } from '../utils/media-type.util.js';
 import { isJsonObject, PROBLEM_JSON, problemDetails, statusTitle } from '../utils/problem-details.util.js';
 import { isErrorStatus, isStatusCode } from '../utils/status-code.util.js';
-import { responseClassesOf, validateResponse } from './response-validator.js';
+import { responseTransformOf } from './response-transform.js';
+import { type ResponseCheck, responseClassesOf, validateResponse } from './response-validator.js';
 import { givesValues, openValues } from './value-stream.js';
 
 /**
@@ -217,35 +218,29 @@ export abstract class BaseDriver {
   /**
    * Turns the result of an action into what the response sends. With class-transformer enabled and unless the action
    * sets `transformResponse: false`, an object becomes a plain object, with the `@ResponseClassTransformOptions()` of
-   * the action or else the `instanceToPlainOptions` option; binary data, streams and primitive values stay as
-   * they are. A driver can override it, and receives the request of the action as `options` for that.
+   * the action or else the `instanceToPlainOptions` option, and the request of the action, `options`, as the `context`
+   * of the transforms; binary data, streams and primitive values stay as they are.
    */
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- a hook: a driver that overrides it can read the request, which this one does not need.
   protected transformResult(result: unknown, action: ActionMetadata, options: Action): unknown {
+    const transform = responseTransformOf(action, this);
     const shouldTransform =
-      this.useClassTransformer && // transform only if class-transformer is enabled
-      action.options.transformResponse !== false && // don't transform if action response transform is disabled
+      transform !== undefined &&
       result instanceof Object && // don't transform primitive types (string/number/boolean)
       !(result instanceof Uint8Array) && // binary data goes out as it is
       !isStream(result); // and so do streams, which instanceToPlain would turn into empty objects
 
-    if (shouldTransform) {
-      result = instanceToPlain(result, action.responseClassTransformOptions ?? this.instanceToPlainOptions);
-    }
-
-    return result;
+    return shouldTransform ? instanceToPlain(result, { context: options, ...transform }) : result;
   }
 
   /**
    * Validates a result that goes out as JSON against the classes of the `@ResponseSchema()` of its action, with the
-   * `responseValidation` option. The result is the one that `transformResult` gave. Returns undefined when there is
-   * nothing to validate, so that the drivers send the other results at once.
+   * `responseValidation` option. The result is the one that `transformResult` gave, for the same request. Returns
+   * undefined when there is nothing to validate, so that the drivers send the other results at once.
    */
-  protected checkResponse(result: unknown, action: ActionMetadata): Promise<void> | undefined {
-    if (this.responseValidation === false || result === undefined || result === null) return undefined;
-    if (result instanceof Uint8Array || isStream(result)) return undefined;
-    const classes = responseClassesOf(action);
-    return classes === undefined ? undefined : validateResponse(result, action, classes, this.responseValidation);
+  protected checkResponse(result: unknown, action: ActionMetadata, options: Action): Promise<void> | undefined {
+    if (result === undefined || result === null || result instanceof Uint8Array || isStream(result)) return undefined;
+    const check = this.responseCheck(action, options);
+    return check === undefined ? undefined : validateResponse(result, action, check);
   }
 
   /**
@@ -267,16 +262,13 @@ export abstract class BaseDriver {
     if (!givesValues(result)) return undefined;
     const contentType = action.contentType ?? response.getHeader('content-type');
     const mediaType = String(contentType ?? (action.isJsonTyped ? 'application/json' : 'application/octet-stream'));
-    const validation = isJsonMediaType(mediaType) && this.responseValidation;
-    const classes = validation === false ? undefined : responseClassesOf(action);
+    const check = isJsonMediaType(mediaType) ? this.responseCheck(action, options) : undefined;
     return openValues(result, {
       mediaType,
       response,
       prepare: async (value, position) => {
         const sent = this.transformResult(value, action, options);
-        if (classes !== undefined && validation !== false) {
-          await validateResponse([sent], action, classes, validation, position);
-        }
+        if (check !== undefined) await validateResponse([sent], action, check, position);
         return sent;
       },
       stringify: value => this.jsonText(value, options),
@@ -505,6 +497,17 @@ export abstract class BaseDriver {
     const body = json ? this.jsonErrorBody(error) : this.textErrorBody(error);
     const allHeaders = json && isJsonObject(body) ? { 'Content-Type': PROBLEM_JSON, ...headers } : headers;
     return Object.keys(allHeaders).length === 0 ? { status, body } : { status, body, headers: allHeaders };
+  }
+
+  /**
+   * How the results of an action are validated for a request: undefined without the `responseValidation` option, or
+   * without a class to match.
+   */
+  private responseCheck(action: ActionMetadata, context: Action): ResponseCheck | undefined {
+    const validation = this.responseValidation;
+    if (validation === false) return undefined;
+    const classes = responseClassesOf(action);
+    return classes && { classes, validation, transform: responseTransformOf(action, this), context };
   }
 
   /**

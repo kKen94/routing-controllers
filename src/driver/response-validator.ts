@@ -1,12 +1,17 @@
-import { plainToInstance } from '@kken94/class-transformer';
+import { type ClassTransformOptions, DiscriminatorError, plainToInstance } from '@kken94/class-transformer';
 import { ValidationError, type ValidatorOptions } from '@kken94/class-validator';
 import { ResponseValidationError } from '../error/response-validation-error.js';
+import type { Action } from '../interfaces/action.interface.js';
 import type { AnyClass } from '../interfaces/class-constructor.type.js';
 import type { ActionMetadata } from '../metadata/action-metadata.js';
 import type { ResponseSchemaEntry } from '../openapi/interfaces/response-schema-entry.interface.js';
+import { clientErrors } from '../utils/client-errors.util.js';
 import { isBuiltInType } from '../utils/design-types.util.js';
+import { discriminatorError } from '../utils/discriminator-error.util.js';
 import { isJsonMediaType, successMediaType } from '../utils/media-type.util.js';
+import { OWN_NAMES, plainNames } from '../utils/plain-names.util.js';
 import { validateInstance } from '../utils/validate-instance.util.js';
+import { errorsOfItems } from './list-errors.js';
 
 /**
  * A class that a successful response of an action must match, from a `@ResponseSchema()`.
@@ -19,7 +24,32 @@ interface ResponseClass {
 /**
  * The classes that a successful response of an action must match: at least one.
  */
-export type ResponseClasses = readonly [ResponseClass, ...ResponseClass[]];
+type ResponseClasses = readonly [ResponseClass, ...ResponseClass[]];
+
+/**
+ * How the result of an action is validated.
+ */
+export interface ResponseCheck {
+  /**
+   * The classes that it may match.
+   */
+  readonly classes: ResponseClasses;
+
+  /**
+   * The options of the validation, from the `responseValidation` option.
+   */
+  readonly validation: ValidatorOptions;
+
+  /**
+   * The options with which class-transformer made what goes out of the result; undefined when it left it as it is.
+   */
+  readonly transform: ClassTransformOptions | undefined;
+
+  /**
+   * The action of the request, the `context` of the transforms and of the rules.
+   */
+  readonly context: Action;
+}
 
 /**
  * The classes that the successful JSON response of an action must match, as the OpenAPI document describes them, or
@@ -53,22 +83,23 @@ export function responseClassesOf(action: ActionMetadata): ResponseClasses | und
 /**
  * Validates the value that an action sends against the classes of its `@ResponseSchema()`: it matches when it
  * matches one of them. The value is the plain object or array that goes out, which is made an instance of each class
- * before its validation. A list that goes out in parts is validated part by part: `start` is the index of the first
- * item of the part, which the errors name.
+ * before its validation, by the names that it has.
  *
+ * @param first - The position of the first item of a list that goes out in parts, each validated on its own: the
+ * errors name it.
  * @throws ResponseValidationError when it matches none, with the errors of the first class.
  */
 export async function validateResponse(
   value: unknown,
   action: ActionMetadata,
-  [first, ...others]: ResponseClasses,
-  options: ValidatorOptions,
-  start = 0,
+  check: ResponseCheck,
+  first = 0,
 ): Promise<void> {
-  const errors = await errorsAgainst(value, first, options, start);
+  const [main, ...others] = check.classes;
+  const errors = await errorsAgainst(value, main, check, first);
   if (errors.length === 0) return;
   for (const other of others) {
-    if ((await errorsAgainst(value, other, options, start)).length === 0) return;
+    if ((await errorsAgainst(value, other, check, first)).length === 0) return;
   }
   throw new ResponseValidationError(`${action.controllerMetadata.target.name}.${action.method}`, errors);
 }
@@ -79,48 +110,51 @@ export async function validateResponse(
 function errorsAgainst(
   value: unknown,
   { type, isArray }: ResponseClass,
-  options: ValidatorOptions,
-  start: number,
+  check: ResponseCheck,
+  first: number,
 ): Promise<ValidationError[]> {
-  return isArray ? validateList(value, type, options, start) : validateItem(value, type, options);
+  return isArray ? errorsOfList(value, type, check, first) : errorsOfValue(value, type, check, check.validation);
 }
 
 /**
  * The errors of an array response: one per invalid item, whose property is the index of the item, as class-validator
  * gives them for the items of an array property; or one, with the isArray constraint, when the value is no array.
  */
-async function validateList(
+async function errorsOfList(
   value: unknown,
   type: AnyClass,
-  options: ValidatorOptions,
-  start: number,
+  check: ResponseCheck,
+  first: number,
 ): Promise<ValidationError[]> {
   if (!Array.isArray(value)) {
-    const error = new ValidationError();
-    error.property = '';
-    error.constraints = { isArray: 'the result must be an array' };
-    error.children = [];
-    return [error];
+    const constraints = { isArray: 'the result must be an array' };
+    return [Object.assign(new ValidationError(), { children: [], constraints })];
   }
-  const errors: ValidationError[] = [];
-  for (const [index, item] of (value as unknown[]).entries()) {
-    const children = await validateItem(item, type, options);
-    if (children.length === 0) continue;
-    const error = new ValidationError();
-    error.property = String(start + index);
-    error.children = children;
-    error.constraints = {};
-    errors.push(error);
-  }
-  return errors;
+  const errorsOf = (item: unknown, options: ValidatorOptions): Promise<ValidationError[]> =>
+    errorsOfValue(item, type, check, options);
+  return errorsOfItems(value, check.validation, errorsOf, { first });
 }
 
 /**
  * The errors of one value against one class. A value that is no object is an error, as for a parameter.
  */
-async function validateItem(value: unknown, type: AnyClass, options: ValidatorOptions): Promise<ValidationError[]> {
-  const isObject = typeof value === 'object' && value !== null && !Array.isArray(value);
-  // The classes of @ResponseSchema() are those of the responses, which the application instantiates, and which
-  // class-transformer creates with no arguments.
-  return validateInstance(isObject ? plainToInstance(type as new () => object, value) : value, options);
+async function errorsOfValue(
+  value: unknown,
+  type: AnyClass,
+  { transform = OWN_NAMES, context }: ResponseCheck,
+  options: ValidatorOptions,
+): Promise<ValidationError[]> {
+  let instance = value;
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    try {
+      // The classes of @ResponseSchema() are those of the responses, which the application instantiates, and which
+      // class-transformer creates with no arguments.
+      instance = plainToInstance(type as new () => object, value, { context, ...transform, direction: 'output' });
+    } catch (error) {
+      if (!(error instanceof DiscriminatorError)) throw error;
+      return [discriminatorError(error, options.validationError?.value === false ? undefined : value)];
+    }
+  }
+  const names = plainNames('output', transform);
+  return clientErrors(await validateInstance(instance, { context, ...names.validation, ...options }), value);
 }

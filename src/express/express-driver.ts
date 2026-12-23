@@ -335,7 +335,7 @@ export class ExpressDriver extends BaseDriver {
     }
 
     const sent = this.transformResult(result, action, options);
-    const checking = this.checkResponse(sent, action);
+    const checking = this.checkResponse(sent, action, options);
     if (checking !== undefined) {
       return checking.then(() => {
         this.sendResult(sent, action, options);

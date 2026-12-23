@@ -91,6 +91,28 @@ describe('classes imported from their modules', () => {
   });
 });
 
+/** A class that no decorator of the library declares. */
+class UserService {}
+
+/** The base class of controllers, which declares routes but is no controller itself. */
+abstract class BaseController {
+  @Get('/inherited')
+  inherited(): string {
+    return 'inherited';
+  }
+}
+
+/** Decorates a class as a copy of 1.x does, whose metadata is elsewhere on the global object. */
+function decoratedByVersion1(): AnyClass {
+  class OldController {}
+  const key = Symbol.for('@kken94/routing-controllers.metadata-args-storage.v1');
+  Reflect.set(globalThis, key, {
+    version: 1,
+    controllers: [{ type: 'json', target: OldController, route: '/old' }],
+  });
+  return OldController;
+}
+
 describe.each(drivers)('class lists on %s', (_driver, create) => {
   let server: Listening | undefined;
 
@@ -171,10 +193,10 @@ describe.each(drivers)('class lists on %s', (_driver, create) => {
     expect(await (await fetch(`${server.url}/same`)).text()).toBe('first-b-a');
   });
 
-  it('runs a global interceptor whose args have no priority, as a decorator of an earlier version pushes them, as 0', async () => {
+  it('runs a global interceptor whose args have no priority, which JavaScript code can push, as 0', async () => {
     const [appendA, appendB] = [appendingClass('a'), appendingClass('b')];
     for (const target of [appendA, appendB]) {
-      // The type asks for a priority, which JavaScript code can leave out.
+      // The type asks for a priority.
       getMetadataArgsStorage().interceptors.push({ target, global: true } as InterceptorMetadataArgs);
     }
     @Interceptor({ priority: 1 })
@@ -187,6 +209,49 @@ describe.each(drivers)('class lists on %s', (_driver, create) => {
 
     server = await listen(create({ controllers: [controller], interceptors: [appendA, appendB, AppendFirst] }));
     expect(await (await fetch(`${server.url}/same`)).text()).toBe('first-1-a-b');
+  });
+
+  it('stops at startup on a class without the decorator of its list, naming every such class', () => {
+    const [controller] = defineSameRouteControllers();
+    const [middleware] = defineRecordingMiddlewares([], _driver);
+    const [interceptor] = defineAppendingInterceptors();
+    const reasons =
+      'leave out a class without it, such as a service or a base class. If a class has it, another major version of ' +
+      '@kken94/routing-controllers decorated it, whose metadata this one does not read.';
+
+    expect(() => create({ controllers: [controller, UserService, BaseController, class {}] })).toThrow(
+      new TypeError(
+        'The controllers option lists classes that are no controllers: UserService, BaseController, an anonymous ' +
+          `class. Each class of the list needs @Controller() or @JsonController() itself: ${reasons}`,
+      ),
+    );
+    expect(() => create({ controllers: [controller], middlewares: [middleware, controller, interceptor] })).toThrow(
+      new TypeError(
+        'The middlewares option lists classes that are no middlewares: FirstSameRouteController, ' +
+          `AppendingInterceptor. Each class of the list needs @Middleware() itself: ${reasons}`,
+      ),
+    );
+    expect(() => create({ controllers: [controller], interceptors: [middleware, interceptor] })).toThrow(
+      new TypeError(
+        `The interceptors option lists classes that are no interceptors: ${middleware.name}. Each class of the list ` +
+          `needs @Interceptor() itself: ${reasons}`,
+      ),
+    );
+  });
+
+  it('stops at startup on a controller of another major version, whose metadata it does not read', () => {
+    const controller = decoratedByVersion1();
+    expect(() => create({ controllers: [controller] })).toThrow(
+      /^The controllers option lists classes that are no controllers: OldController\. .* another major version /,
+    );
+  });
+
+  it('registers the routes of a base class with a listed subclass', async () => {
+    @Controller()
+    class ListedController extends BaseController {}
+
+    server = await listen(create({ controllers: [ListedController] }));
+    expect(await (await fetch(`${server.url}/inherited`)).text()).toBe('inherited');
   });
 
   it.each([

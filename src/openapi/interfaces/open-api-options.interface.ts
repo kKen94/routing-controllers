@@ -58,7 +58,9 @@ export interface SkippedAction {
 }
 
 /**
- * Options of the component schemas, which @kken94/class-validator/json-schema generates.
+ * Options of the component schemas, which @kken94/class-validator/json-schema generates. The `groups`, `always`,
+ * `strictGroups` and `skipMissingProperties` given here are those of every schema. Without them the requests follow the
+ * `validation` option of the server, and the responses its `responseValidation`.
  */
 export interface OpenApiSchemaOptions extends Pick<
   JsonSchemaOptions,
@@ -71,8 +73,9 @@ export interface OpenApiSchemaOptions extends Pick<
 
   /**
    * The metadata storage of class-transformer, which gives the classes of nested values and follows `@Exclude()` and
-   * `@Expose()`. The `defaultMetadataStorage` of @kken94/class-transformer by default, unless the `classTransformer`
-   * option of the server is false; null turns it off.
+   * `@Expose()`, with the `plainToInstanceOptions` of the server for the requests and its `instanceToPlainOptions` for
+   * the responses. The `defaultMetadataStorage` of @kken94/class-transformer by default, unless the `classTransformer`
+   * option of the server is false; null turns it off, with those options.
    */
   classTransformerMetadataStorage?: ClassTransformerMetadataStorage | null;
 }

@@ -11,18 +11,19 @@ import type { UseMetadataArgs } from '../interfaces/metadata-args/use-metadata-a
 import { getGlobalSlot } from '../utils/global-slot.util.js';
 
 /**
- * The metadata of the decorators that every copy of routing-controllers 1.x loaded in one process shares, such as its
- * ESM and its CommonJS build: plain data under `Symbol.for('@kken94/routing-controllers.metadata-args-storage.v1')` of
+ * The metadata of the decorators that every copy of routing-controllers 2.x loaded in one process shares, such as its
+ * ESM and its CommonJS build: plain data under `Symbol.for('@kken94/routing-controllers.metadata-args-storage.v2')` of
  * the global object. Each copy reads and changes it with code of its own, its `MetadataArgsStorage`, so that a copy
  * never calls a method that the copy that created the data lacks. The first copy to load creates it, and the others
  * use it, whatever their release.
  *
- * Within 1.x the shape only gains fields, and a copy that finds the data without a field it needs adds it: the copies
- * that do not know the field leave it alone. Changing or removing a field takes a new major version and a new key.
+ * Within 2.x the shape only gains fields, and a copy that finds the data without a field it needs adds it: the copies
+ * that do not know the field leave it alone. Changing or removing a field takes a new major version and a new key, and
+ * so does a field that the older copies must not miss, as they would serve other routes without it.
  */
 export interface SharedMetadataArgs {
-  /** The version of this shape: 1 in every 1.x release. */
-  readonly version: 1;
+  /** The version of this shape: 2 in every 2.x release. */
+  readonly version: 2;
   /** What `@Controller()` and `@JsonController()` declared, in the order the decorators ran. */
   readonly controllers: ControllerMetadataArgs[];
   /** What `@RoutePrefix()` declared. */
@@ -47,10 +48,10 @@ export interface SharedMetadataArgs {
 
 /**
  * The key of the shared data on the global object. It is this fork's own, so that the original routing-controllers,
- * loaded next to it, keeps its metadata apart, and the `.v1` names the shape of the data, which every 1.x release
+ * loaded next to it, keeps its metadata apart, and the `.v2` names the shape of the data, which every 2.x release
  * keeps.
  */
-const SHARED_DATA_KEY = Symbol.for('@kken94/routing-controllers.metadata-args-storage.v1');
+const SHARED_DATA_KEY = Symbol.for('@kken94/routing-controllers.metadata-args-storage.v2');
 
 /** The fields of the shared data that hold the metadata, each an array. */
 const ARRAY_FIELDS = [
@@ -67,21 +68,21 @@ const ARRAY_FIELDS = [
 ] as const satisfies readonly (keyof SharedMetadataArgs)[];
 
 /**
- * Tells shared data in the shape of version 1, which every 1.x release reads. Data of another shape, such as the data
+ * Tells shared data in the shape of version 2, which every 2.x release reads. Data of another shape, such as the data
  * of another major version, is left as it is.
  */
 function isSharedMetadataArgs(value: unknown): value is SharedMetadataArgs {
   return (
     typeof value === 'object' &&
     value !== null &&
-    Reflect.get(value, 'version') === 1 &&
+    Reflect.get(value, 'version') === 2 &&
     ARRAY_FIELDS.every(field => Array.isArray(Reflect.get(value, field)))
   );
 }
 
 function createSharedMetadataArgs(): SharedMetadataArgs {
   return {
-    version: 1,
+    version: 2,
     controllers: [],
     routePrefixes: [],
     middlewares: [],

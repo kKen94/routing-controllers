@@ -1,4 +1,5 @@
-import { IsInt, MaxLength } from '@kken94/class-validator';
+import { Exclude, Expose, Type } from '@kken94/class-transformer';
+import { IsInt, IsString, MaxLength, ValidateNested } from '@kken94/class-validator';
 import type { Context, Next } from 'koa';
 import { Body } from '../../src/decorators/body.decorator';
 import { CookieParams } from '../../src/decorators/cookie-params.decorator';
@@ -47,6 +48,23 @@ class AppSession {
   @IsInt()
   visits: number;
 
+  user: CachedUser;
+}
+
+/**
+ * A visit, which a session holds as a plain object, with the instance of a cached user in it.
+ */
+class Visit {
+  @IsString()
+  @Expose({ name: 'landing_page' })
+  landingPage: string;
+
+  @Exclude({ toClassOnly: true })
+  @IsInt()
+  number: number;
+
+  @ValidateNested()
+  @Type(() => CachedUser)
   user: CachedUser;
 }
 
@@ -184,6 +202,67 @@ describe.each(drivers)('a validated session on %s', (_driver, create) => {
 
     expect(response.status).toBe(400);
     expect(((await response.json()) as { errors: object[] }).errors).toEqual([error]);
+  });
+});
+
+describe.each(drivers)('a validated value that holds a cached instance on %s', (_driver, create) => {
+  const user = cachedUser();
+  const visits = {
+    plain: { landing_page: '/', user },
+    // An instance that the application made: its properties have the names of the class.
+    instance: Object.assign(new Visit(), { landingPage: '/', number: 1, user }),
+    broken: Object.assign(new Visit(), { landingPage: 1, number: 'one', user }),
+  };
+
+  class VisitsMiddleware {
+    use(requestOrContext: { session?: unknown }, responseOrNext: unknown, next?: () => unknown): unknown {
+      requestOrContext.session = visits;
+      return next === undefined ? (responseOrNext as () => unknown)() : next();
+    }
+  }
+
+  @JsonController('/visits')
+  @UseBefore(VisitsMiddleware)
+  class VisitController {
+    @Get('/plain')
+    plain(@SessionParam('plain', { validate: true }) visit: Visit): unknown {
+      return { isVisit: visit instanceof Visit, isUser: visit.user instanceof CachedUser, id: visit.user.id };
+    }
+
+    @Get('/instance')
+    instance(@SessionParam('instance', { validate: true }) visit: Visit): unknown {
+      return { isShared: visit === visits.instance, isSharedUser: visit.user === user };
+    }
+
+    @Get('/broken')
+    broken(@SessionParam('broken', { validate: true }) visit: Visit): unknown {
+      return visit;
+    }
+  }
+
+  const server = serve(() => create({ controllers: [VisitController], validation: { whitelist: true } }));
+
+  it('leaves the instance as it is, though the whitelist takes properties from the one that is validated', async () => {
+    const response = await fetch(`${server.url}/visits/plain`);
+
+    expect(await response.json()).toEqual({ isVisit: true, isUser: true, id: 1 });
+    expect(user).toEqual(cachedUser());
+  });
+
+  it('leaves what is in an instance of the application, too', async () => {
+    const response = await fetch(`${server.url}/visits/instance`);
+
+    expect(await response.json()).toEqual({ isShared: true, isSharedUser: true });
+    expect(user).toEqual(cachedUser());
+  });
+
+  it('names the properties of an instance as its class does, and runs the rules of all of them', async () => {
+    const response = await fetch(`${server.url}/visits/broken`);
+
+    expect(response.status).toBe(400);
+    expect(
+      ((await response.json()) as { errors: { property: string }[] }).errors.map(({ property }) => property),
+    ).toEqual(['landingPage', 'number']);
   });
 });
 

@@ -7,11 +7,12 @@ Write the routes of an Express or Koa application as classes, with decorators on
 parameters arrive converted and validated, and what the methods return becomes the response.
 
 > This is a maintained fork of [typestack/routing-controllers](https://github.com/typestack/routing-controllers), from
-> its release 0.11.3. Version 1.0.0 brings it to current TypeScript and Node.js: Express 5 and Koa 3, ESM and CommonJS
-> builds, a request pipeline where each error has one owner, validation that no setting skips silently, and OpenAPI 3.1
-> generation, folded in from [routing-controllers-openapi](https://github.com/epiphone/routing-controllers-openapi). See
-> the [changelog](https://github.com/kKen94/routing-controllers/blob/main/CHANGELOG.md) for the changes, and the
-> [migration guide](https://github.com/kKen94/routing-controllers/blob/main/MIGRATION.md) for the steps from 0.11.
+> its release 0.11.3, for current TypeScript and Node.js: Express 5 and Koa 3, ESM and CommonJS builds, a request
+> pipeline where each error has one owner, validation that no setting skips silently, and OpenAPI 3.1 generation, folded
+> in from [routing-controllers-openapi](https://github.com/epiphone/routing-controllers-openapi). See the
+> [changelog](https://github.com/kKen94/routing-controllers/blob/main/CHANGELOG.md) for the changes, and the
+> [migration guide](https://github.com/kKen94/routing-controllers/blob/main/MIGRATION.md) for the steps from 1.x and
+> from 0.11.
 >
 > It is published on npm as [`@kken94/routing-controllers`](https://www.npmjs.com/package/@kken94/routing-controllers).
 > The original work is by the
@@ -67,11 +68,15 @@ parameters arrive converted and validated, and what the methods return becomes t
   - [Error middlewares](#error-middlewares)
   - [Startup errors](#startup-errors)
 - [Validation](#validation)
+  - [One of several classes](#one-of-several-classes)
   - [Validation errors](#validation-errors)
   - [What validation never skips](#what-validation-never-skips)
   - [Standard Schema](#standard-schema)
   - [Validating responses](#validating-responses)
 - [Transforming parameters and results](#transforming-parameters-and-results)
+  - [Names in requests and responses](#names-in-requests-and-responses)
+  - [Reading the request in a transform or a rule](#reading-the-request-in-a-transform-or-a-rule)
+  - [Values of other libraries](#values-of-other-libraries)
 - [Authorization](#authorization)
   - [The current user](#the-current-user)
 - [Inheritance](#inheritance)
@@ -197,10 +202,11 @@ name: npm refuses @types/express 4 (ERESOLVE). The other type packages, koa-sess
 of the application alone. npm installs none of them by itself, and the package loads none of them by name: the
 application imports them and passes them through the [options](#options).
 
-Coming from routing-controllers 0.11, uninstall it first, with class-transformer, class-validator and the framework: npm
-refuses the new packages next to Express 4 or Koa 2. Then change your imports to the `@kken94/` packages. The
-[migration guide](https://github.com/kKen94/routing-controllers/blob/main/MIGRATION.md) has the commands and the other
-changes. The features of routing-controllers-openapi are part of this package, in
+The three `@kken94/` packages go together: version 2 of this one needs version 2 of the other two, so upgrade them in
+one command. Coming from routing-controllers 0.11, uninstall it first, with class-transformer, class-validator and the
+framework: npm refuses the new packages next to Express 4 or Koa 2. Then change your imports to the `@kken94/` packages.
+The [migration guide](https://github.com/kKen94/routing-controllers/blob/main/MIGRATION.md) has the commands and the
+other changes. The features of routing-controllers-openapi are part of this package, in
 [`@kken94/routing-controllers/openapi`](#openapi).
 
 Your classes must import their decorators from `@kken94/class-validator` and `@kken94/class-transformer`. The original
@@ -212,6 +218,9 @@ class decorated through them is not validated, and the server stops at startup b
 - Node.js 22.12 or later. The code targets ES2022.
 - TypeScript 5.6 or later, for the type declarations, with the decorator settings below.
 - Express 5, or Koa 3 with @koa/router 15 or 16 and @koa/bodyparser 6.
+- @kken94/class-transformer 2 and @kken94/class-validator 2. An application has one major version of each of the three
+  packages: they read what the decorators declared for a class, and refuse a class that another major version decorated,
+  with an error that names it.
 
 Each peer range starts above the known security advisories of its package: @koa/router 15.7.2, koa 3.3.1 and multer
 2.5.0 are the releases that fix the latest ones. npm installs the dependencies of the framework with it, so keep them
@@ -222,7 +231,7 @@ The package has an ESM build for `import` and a CommonJS build for `require`. Bo
 and the container in one place on `globalThis`, as plain data that each build reads with code of its own, and they share
 the identity of the error classes, so an application that loads both builds still has one library: a controller
 decorated through one build is served by the other, and `instanceof` recognizes the errors of either build. Two installs
-of 1.x share them in the same way: see [Metadata](#metadata).
+of 2.x share them in the same way: see [Metadata](#metadata).
 
 ### Decorators and reflect-metadata
 
@@ -394,15 +403,15 @@ app.listen(3000);
 
 | Option                   | Default | Description                                                                                                                            |
 | ------------------------ | ------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `controllers`            | none    | The controller classes, in the order their routes are registered.                                                                      |
+| `controllers`            | none    | The controller classes, decorated with `@Controller()` or `@JsonController()`, in the order their routes are registered.               |
 | `middlewares`            | none    | The global middleware classes, decorated with `@Middleware()`.                                                                         |
 | `interceptors`           | none    | The global interceptor classes, decorated with `@Interceptor()`.                                                                       |
 | `routePrefix`            | none    | A path in front of every route and global middleware, such as `/api`.                                                                  |
 | `validation`             | `true`  | Validates the class parameters; an object gives the options of `@kken94/class-validator`.                                              |
 | `responseValidation`     | `false` | Validates the JSON results against their `@ResponseSchema()`: see [Validating responses](#validating-responses).                       |
 | `classTransformer`       | `true`  | Builds class instances from requests and turns results into plain objects with `@kken94/class-transformer`.                            |
-| `plainToInstanceOptions` | none    | The options of `plainToInstance`, for parameters.                                                                                      |
-| `instanceToPlainOptions` | none    | The options of `instanceToPlain`, for results.                                                                                         |
+| `plainToInstanceOptions` | none    | The options of `plainToInstance`, for parameters, such as a [naming policy](#names-in-requests-and-responses).                         |
+| `instanceToPlainOptions` | none    | The options of `instanceToPlain`, for results, such as the same policy.                                                                |
 | `authorizationChecker`   | none    | Decides whether a request may run an action with `@Authorized()`.                                                                      |
 | `currentUserChecker`     | none    | Gives the user of a request, for `@CurrentUser()`.                                                                                     |
 | `defaultErrorHandler`    | `true`  | Turns the default error responses on or off.                                                                                           |
@@ -416,8 +425,10 @@ app.listen(3000);
 | `bodyParser`             | none    | The options of the body parsers, such as their limits: see [Request bodies](#request-bodies).                                          |
 
 Only the classes you list are registered: an omitted or empty list registers none, and decorating a class does not
-register it. Lists hold classes, not paths: a string, such as a glob pattern of earlier versions, stops the server at
-startup. List the classes themselves, imported from their modules.
+register it. Each class of a list needs the decorator of that list. One without it, such as a service or the base class
+of some controllers, stops the server at startup, with a `TypeError` that names every such class: its routes would
+otherwise be missing without a sign. So does a string, such as a glob pattern of earlier versions: list the classes
+themselves, imported from their modules.
 
 ### CORS
 
@@ -682,7 +693,7 @@ export class ManualController {
 | `@QueryParam('page')`      | A query string parameter.                                          |
 | `@QueryParams()`           | The query string, as an object or a class.                         |
 | `@HeaderParam('x-tenant')` | A request header, by name in any case.                             |
-| `@HeaderParams()`          | The request headers.                                               |
+| `@HeaderParams()`          | The request headers, their names in lower case.                    |
 | `@CookieParam('theme')`    | A cookie.                                                          |
 | `@CookieParams()`          | The cookies.                                                       |
 | `@Body()`                  | The request body.                                                  |
@@ -742,10 +753,10 @@ body, such as `@BodyParam('ids') ids: string[]`, are not checked: they keep thei
 `type` option, such as `{ type: String }`, or a class, to have them checked.
 
 A class-typed `@QueryParam`, `@HeaderParam` or `@CookieParam` is parsed as JSON first. For `@QueryParams()`,
-`@HeaderParams()`, `@CookieParams()` and `@Params()` of a class, each string is converted to the declared type of its
-property, in a copy: the request objects are never changed. A property that TypeScript records as `Object`, such as an
-interface, `any`, a union with `undefined` or `null` under `strict`, or a generic type such as `keyof T`, is parsed as
-JSON: declare it with a concrete type, such as `string`, to receive the string.
+`@HeaderParams()`, `@CookieParams()` and `@Params()` of a class, each string is converted to the declared type of the
+property that it fills, in a copy: the request objects are never changed. The property has the name that the client
+sends, so `?page_size=20` gives the number 20 to `@Expose({ name: 'page_size' }) pageSize: number`, and to `pageSize`
+under a [naming policy](#names-in-requests-and-responses). A string that fills no property stays as it is.
 
 ```typescript
 import { IsInt, IsOptional, IsString, Max, Min } from '@kken94/class-validator';
@@ -772,6 +783,17 @@ export class PostSearchController {
 ```
 
 `GET /posts/search?limit=20` gives a `PostQuery` whose `limit` is the number 20.
+
+Two kinds of properties take their string in another way:
+
+- One that holds a list, by its declared type, an array or a `Set`, or by its rules, `@IsArray()` or one with
+  `each: true`, takes a single value as a list of one: `?tags=a` gives `['a']` to `tags`. The items stay strings, unless
+  `@Type(() => Number)` converts them.
+- One that holds an object, such as a class or a `Map`, is parsed as JSON, and so is one that TypeScript records as
+  `Object`, such as an interface, `any`, a union with `undefined` or `null` under `strict`, or a generic type such as
+  `keyof T`: declare it with a concrete type, such as `string`, to receive the string. With an
+  [`@AnyOf()`](https://github.com/kKen94/class-validator#one-of-several-rules), such as that of a `string | string[]`, a
+  property recorded as `Object` receives the string as it came, or the list of a repeated key.
 
 ### The type option
 
@@ -841,6 +863,33 @@ app.set('query parser', 'extended');
 useExpressServer(app, { controllers: [PostController] });
 ```
 
+A class of `@QueryParams()` reads such a key with any parser, on both drivers: the path of an `@Expose()` names its
+parts, and the string is converted as that of any other property.
+
+```typescript
+import { Expose } from '@kken94/class-transformer';
+import { IsInt, IsOptional, Max, Min } from '@kken94/class-validator';
+
+export class PageQuery {
+  // ?page[size]=20
+  @Expose({ path: ['page', 'size'] })
+  @IsInt()
+  @Max(100)
+  size!: number;
+
+  // ?page[size]=20&page[number]=3
+  @Expose({ path: ['page', 'number'] })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  number?: number;
+}
+```
+
+A key that names no such property stays one key, and so does one whose place holds something else, as `page[size]` after
+`page=2`. `@Expose({ name: 'page[size]' })` names that very key. The [OpenAPI document](#openapi) has one parameter for
+the parts of a key, here `page`, an object with the style `deepObject`.
+
 ### Request bodies
 
 `@Body()` and `@BodyParam()` read the body that the driver parses for the actions that use them, whatever the method of
@@ -883,6 +932,12 @@ const app = createExpressServer({
 });
 app.listen(3000);
 ```
+
+The values of a form are strings, and a form cannot tell one value from a list. In a body that came as a form,
+urlencoded or multipart, a property that holds a list therefore takes a single value, such as the only checked box of a
+group, as a list of one, as it does in [a query](#types-and-conversion). The other strings stay strings, unless
+`@Type(() => Number)` or the like converts them. Inside an object of the form, a list of one is written
+`address[tags][]=a`. JSON has lists, so in a JSON body a string stays one, and fails the rules of a list with a 400.
 
 On Express, `bodyParser` holds the options of each parser: `json` for the JSON actions, `text` for the others. On Koa,
 it holds the options of @koa/bodyparser, such as `jsonLimit`, `formLimit`, `textLimit` and `enableTypes`; a JSON action
@@ -1830,24 +1885,26 @@ A server whose configuration cannot work stops when it starts, before it registe
 wrong and the fix:
 
 - a `ParamConfigurationError` lists every parameter that cannot be handled: an unknown type, a class-typed `@Param()`, a
-  validated class without rules or with a `@ValidateNested()` property without a class, a validated class with
+  validated class without rules or with a `@ValidateNested()` property without a class, a class that class-transformer
+  refuses for every value ([What validation never skips](#what-validation-never-skips)), a validated class with
   `classTransformer: false`, a `@HeaderParams()`, `@CookieParams()` or validated `@Session()` class with `whitelist` and
   `forbidNonWhitelisted`, a `@RawBody()` that is no `Buffer` or `Uint8Array`, or on an action with uploads,
   `@CurrentUser()` without `currentUserChecker`, uploads without `multer`, `@State()` on Express, and a `schema` option
   that is no Standard Schema validator or comes with `type`, `isArray`, `transform` or `validate`;
 - an `AuthorizationCheckerNotDefinedError` when an action has `@Authorized()` and there is no `authorizationChecker`;
-- a `TypeError` for a list that holds anything but classes, a `routePrefix` with route syntax, the route of an action
-  without its leading slash, such as `@Get('list')`, a string or regular expression route that does not start with `/`
-  once the base route of its controller is in front of it, or a regular expression route behind a base route with route
-  syntax ([Base routes and slashes](#base-routes-and-slashes)), a `cors` or `multer` option that is not a function, a
-  `bodyParser` option that does not hold the options of the parsers of the driver, any of the three that
-  `createExecutor` gets and the driver does not, a router with a prefix of its own in [`KoaDriver`](#koa), an
-  `errorFormatter` or `onLateError` that is not a function, an `authorizationChallenge` that is not the value of a
-  header, a `responseValidation` with `whitelist` and without `forbidNonWhitelisted`, and the options of earlier
-  versions `classToPlainTransformOptions`, `plainToClassTransformOptions` and `errorOverridingMap`;
+- a `TypeError` for a list that holds anything but classes with the decorator of that list ([Options](#options)), a
+  `routePrefix` with route syntax, the route of an action without its leading slash, such as `@Get('list')`, a string or
+  regular expression route that does not start with `/` once the base route of its controller is in front of it, or a
+  regular expression route behind a base route with route syntax ([Base routes and slashes](#base-routes-and-slashes)),
+  a `cors` or `multer` option that is not a function, a `bodyParser` option that does not hold the options of the
+  parsers of the driver, any of the three that `createExecutor` gets and the driver does not, a router with a prefix of
+  its own in [`KoaDriver`](#koa), an `errorFormatter` or `onLateError` that is not a function, an
+  `authorizationChallenge` that is not the value of a header, a `responseValidation` with `whitelist` and without
+  `forbidNonWhitelisted`, and the options of earlier versions `classToPlainTransformOptions`,
+  `plainToClassTransformOptions` and `errorOverridingMap`;
 - a `TypeError` that lists the actions whose responses `responseValidation` would all refuse, or not check: a class of
-  their `@ResponseSchema()` without validation rules, while `forbidUnknownValues` is on, its default, or with a
-  `@ValidateNested()` property without a class.
+  their `@ResponseSchema()` without validation rules, while `forbidUnknownValues` is on, its default, with a
+  `@ValidateNested()` property without a class, or that class-transformer refuses for every value.
 
 The decorators check their own arguments when they are applied: a status code out of range, or a decorator in the wrong
 place, throws a `TypeError` while the class is defined.
@@ -1893,6 +1950,9 @@ export class CustomerUpdate extends PartialType(NewCustomer) {}
 export class CustomerSummary extends OmitType(NewCustomer, ['address']) {}
 ```
 
+The rules can read the request, such as its user or its language, as the `context` of their arguments: see
+[Reading the request in a transform or a rule](#reading-the-request-in-a-transform-or-a-rule).
+
 The `validation` option gives the options of class-validator for every parameter, and the `validate` option of a
 parameter is merged over them:
 
@@ -1911,23 +1971,139 @@ it on for that parameter even then. The whitelist strips the instance that class
 never an object of your application: a value that already is an instance of the class of the parameter, such as a user
 in the session or the state, is validated without `whitelist` and `forbidNonWhitelisted`, and left as it is.
 
+### One of several classes
+
+A parameter that takes one of several classes is declared with the class that they extend, abstract or not, whose
+`@Discriminator()` of [class-transformer](https://github.com/kKen94/class-transformer#a-discriminator-on-the-class)
+tells them apart:
+
+```typescript
+import { Discriminator } from '@kken94/class-transformer';
+import { IsPositive } from '@kken94/class-validator';
+import { Body, JsonController, Post } from '@kken94/routing-controllers';
+
+@Discriminator({
+  property: 'kind',
+  subTypes: () => [
+    { name: 'circle', value: Circle },
+    { name: 'square', value: Square },
+  ],
+})
+export abstract class Shape {}
+
+export class Circle extends Shape {
+  @IsPositive()
+  radius!: number;
+}
+
+export class Square extends Shape {
+  @IsPositive()
+  side!: number;
+}
+
+@JsonController('/shapes')
+export class ShapeController {
+  @Post('/')
+  add(@Body() shape: Shape) {
+    return shape instanceof Circle ? Math.PI * shape.radius ** 2 : (shape as Square).side ** 2;
+  }
+}
+```
+
+The body `{ "kind": "circle", "radius": 2 }` gives a `Circle`, with the rules of `Circle`. One whose `kind` is missing,
+or names neither class, gets a 400 that lists the names, `kind must be one of the following values: circle, square`. It
+is the only error of a body, since class-transformer stops there, however deep the object is; in a list body, every
+other item still reports its own. Name a `fallback` class in the discriminator to accept such an object. `Shape` itself
+needs no rules. The [document](#openapi) describes the body with `oneOf` and `discriminator`. A body that no property
+tells apart goes through a [`schema`](#standard-schema).
+
 ### Validation errors
 
 A value that fails validation gets a 400 `ParamValidationError`, a `BadRequestError`, whose body carries the errors of
-class-validator, as in [the first example](#what-is-routing-controllers):
+class-validator, with the names and the values that the client sent. For example, this class
 
-- `detail` lists at most ten failed properties with their rules, such as
-  `Request body is invalid: email (isEmail), address.city (isString)`;
-- `errors` holds the `ValidationError` objects, with the invalid `value` and without the `target` object;
-  `validation: { validationError: { target: true } }` adds the targets, and `{ value: false }` removes the values. The
-  errors of the headers, the cookies, the session and the state leave out the values, and the targets that hold them,
-  whatever the server's options: they hold credentials, such as an `Authorization` header or a session cookie, and the
-  data of the server. Only the `validate` option of the parameter itself gives them back, with
-  `validationError: { value: true }` or `{ target: true }`;
+```typescript
+import { Expose, Type } from '@kken94/class-transformer';
+import { IsInt, IsString, ValidateNested } from '@kken94/class-validator';
+
+export class OrderLine {
+  @Expose({ name: 'product_id' })
+  @IsInt()
+  productId!: number;
+}
+
+export class NewOrder {
+  @Expose({ path: ['customer', 'name'] })
+  @IsString()
+  customerName!: string;
+
+  @ValidateNested({ each: true })
+  @Type(() => OrderLine)
+  lines!: OrderLine[];
+}
+```
+
+answers the body `{ "customer": { "name": 5 }, "lines": [{ "product_id": "a" }] }` with:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Request body is invalid: customer.name (isString), lines[0].product_id (isInt)",
+  "name": "ParamValidationError",
+  "errors": [
+    {
+      "property": "customer",
+      "children": [
+        {
+          "property": "name",
+          "value": 5,
+          "children": [],
+          "constraints": { "isString": "customer.name must be a string" }
+        }
+      ]
+    },
+    {
+      "property": "lines",
+      "value": [{ "product_id": "a" }],
+      "children": [
+        {
+          "property": "0",
+          "value": { "product_id": "a" },
+          "children": [
+            {
+              "property": "product_id",
+              "value": "a",
+              "children": [],
+              "constraints": { "isInt": "product_id must be an integer number" }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+- `detail` lists at most ten failed properties, with their rules.
+- `errors` holds the `ValidationError` objects, one level for each key and for each position of a list; those of a list
+  body start with the positions. The `value` is what the client sent there, before the conversion of class-transformer,
+  or the value of the class where the client sent none; in a query and the like, the converted one.
+  `validation: { validationError: { value: false } }` leaves the values out, and `{ target: true }` adds the validated
+  objects as `target`.
+- The errors of the headers, the cookies, the session and the state leave out the values, and the targets that hold
+  them, whatever the options of the server: they hold credentials, such as an `Authorization` header or a session
+  cookie, and the data of the server. Only the `validate` option of the parameter itself gives them back, with
+  `validationError: { value: true }` or `{ target: true }`.
 - `paramName` names the parameter, when it has a name.
 
-For an array, each invalid item is an error whose `property` is its index. A validator that throws, such as a custom
-rule with a bug, gives a 500, not a 400.
+`validation: { propertyPath: property => [property] }` gives the names of the classes instead, `customerName` here. An
+instance that is validated as it is, such as a user in the session, has no other names.
+
+At most 1,000 values are reported, for a list body as for any other, so that a large body does not get a far larger
+answer: the `maxErrors` of `validation` changes the limit. A validator that throws, such as a custom rule with a bug,
+gives a 500, not a 400.
 
 A value nested more deeply than class-transformer builds or class-validator validates, 64 levels unless their `maxDepth`
 option, in `plainToInstanceOptions`, `validation` or the options of the parameter, says otherwise, gets a 400
@@ -1942,11 +2118,42 @@ routing-controllers 0.x turned class-validator's `forbidUnknownValues` off, whic
 its default, so a value that is not an instance of the class is rejected. A value that can never be one, such as a
 number or an array where an object is expected, is rejected even with `forbidUnknownValues: false`, and the error says
 so: `the value must be an object, not an array`. What would make validation pass anything is a startup error instead,
-which names the class and the property:
+which names the class and the property that leads to it:
 
 - a validated class without rules, which `forbidUnknownValues` would reject on every request;
 - a `@ValidateNested()` property whose class class-transformer cannot know: add `@Type(() => Address)`;
-- a validated class parameter with `classTransformer: false`, which would never be built.
+- a validated class parameter with `classTransformer: false`, which would never be built;
+- a class that class-transformer refuses for every value, validated or not: a discriminator without classes, or that
+  does not name the subclass which the parameter takes, and two properties to which the naming policy gives one name.
+
+The checks go through the nested classes, those of an `@AnyOf()` included. In place of a class with a discriminator they
+look at the classes that it names and at its fallback. The function of a `@Type()` that reads the value to choose the
+class names none before a request, and is trusted.
+
+**A property that the request cannot fill is not validated.** With `@Exclude({ toClassOnly: true })`, or an `@Expose()`
+for a group that the parameter does not have, class-transformer never takes the property from the request, so that its
+value, if any, is the one that the class gives. A rule about it would refuse every request, for something that no client
+can send. One class can therefore serve a request and its response:
+
+```typescript
+import { Exclude } from '@kken94/class-transformer';
+import { IsInt, IsString } from '@kken94/class-validator';
+
+export class Article {
+  // Of the server alone: not read from a request, and required in a response.
+  @Exclude({ toClassOnly: true })
+  @IsInt()
+  id!: number;
+
+  @IsString()
+  title!: string;
+}
+```
+
+`validation: { properties: () => true }` runs the rules of every property, those included. A rule about the whole
+object, of [`@ValidateObject()`](https://github.com/kKen94/class-validator#object-rules), does not run when one of the
+`properties` that it lists is not validated; one that lists none always runs, and reads `undefined` for what the request
+could not fill: list them.
 
 Arrays of classes are validated item by item, and actions with `transformRequest: false` still validate their
 parameters: they receive the plain value. That value is the request's own, which `whitelist` cannot strip, so
@@ -2001,10 +2208,15 @@ A rejected value is a 400 `ParamSchemaError`, whose `detail` lists the paths of 
 }
 ```
 
+The `errors` stop after 1,000 issues, and before the JSON of their paths and messages passes 100,000 characters; the
+first issue is always there, and no text is cut. Each path repeats the keys above it, so that one long key over many
+wrong items would otherwise make an answer a thousand times larger than the request. The `detail` counts every issue,
+and the `issues` of the error hold them all, for the logs.
+
 For the headers, the cookies, the session and the state the messages are `'is invalid'`, since the message of a library
-may quote the value; the `issues` of the error keep them, for the logs. A validator that throws gives a 500. The OpenAPI
-document describes the parameter with the JSON Schema of the validator when its library provides one, as zod does
-through Standard JSON Schema, and leaves it open otherwise.
+may quote the value; the `issues` of the error keep them. A validator that throws gives a 500. The OpenAPI document
+describes the parameter with the JSON Schema of the validator when its library provides one, as zod does through
+Standard JSON Schema, and leaves it open otherwise.
 
 ### Validating responses
 
@@ -2048,13 +2260,19 @@ const app = createExpressServer({
 ```
 
 The value checked is the one that goes out: the plain object or array that `instanceToPlain` makes of the result, built
-into an instance of each class. The classes are those of the controller and of the action for the status of the success,
-from `@HttpCode()` or 200: the schemas of that code, or else of its range such as `2XX`, or else of `default`, with
-`isArray` for an array and a JSON media type. A result that matches one of them goes out. One that matches none is a
-fault of the server: the client gets the generic 500, and the `errorFormatter` receives a `ResponseValidationError`,
-with the `errors` of class-validator, whose values are those of the result: log its message, or set
-`validationError: { value: false }` in the option. Schemas named by a string, types such as `String`, errors, binary
-data, streams of bytes, redirects and templates are not validated.
+into an instance of each class with the names of the responses. The classes are those of the controller and of the
+action for the status of the success, from `@HttpCode()` or 200: the schemas of that code, or else of its range such as
+`2XX`, or else of `default`, with `isArray` for an array and a JSON media type. A result that matches one of them goes
+out. One that matches none is a fault of the server: the client gets the generic 500, and the `errorFormatter` receives
+a `ResponseValidationError`, with the `errors` of class-validator, whose values are those of the result: log its
+message, or set `validationError: { value: false }` in the option. Schemas named by a string, types such as `String`,
+errors, binary data, streams of bytes, redirects and templates are not validated.
+
+A property that did not go out is not validated: one that `@Exclude()` or a group keeps out of the responses, one that a
+condition of `@Exclude()` left out of this one, and, with `exposeNullFields: false`, one that `@IsNullable()` lets be
+null. Any other missing property is an error, one that only the server can set included. The errors have the names that
+go out, such as `product_id`. A result that class-transformer leaves as it is, with `transformResponse: false` or
+`classTransformer: false`, is read by the names of its class.
 
 Each value of an [async iterable](#streams-async-iterables-and-binary-data) that goes out as a JSON array is validated
 before it goes out, as an item of a list, which a class describes with `isArray`. When the first one does not match, the
@@ -2112,6 +2330,107 @@ export class AccountController {
 `classTransformer: false` turns class-transformer off: parameters are then plain values, and validated class parameters
 stop the server at startup. Each value of an async iterable is transformed on its own, as a result is, and so is the
 `data` of a server-sent event. Streams of bytes and typed arrays are never transformed.
+
+### Names in requests and responses
+
+`@Expose({ name })` and `@Expose({ path })` give a property another name in JSON, or a place inside an object, and the
+`namingPolicy` of class-transformer gives one to every property:
+
+```typescript
+import { snakeCaseNaming } from '@kken94/class-transformer';
+import { createExpressServer } from '@kken94/routing-controllers/express';
+
+const app = createExpressServer({
+  controllers: [CustomerController],
+  // The property firstName of a class is first_name in the requests, and in the responses.
+  plainToInstanceOptions: { namingPolicy: snakeCaseNaming },
+  instanceToPlainOptions: { namingPolicy: snakeCaseNaming },
+});
+```
+
+These are the names of the bodies and of the results, and also of the query, the headers, the cookies and the route
+parameters that a class takes, of the [errors](#validation-errors) and of the [OpenAPI document](#openapi). A name for
+one direction, as in `@Expose({ name: 'id', toPlainOnly: true })`, holds in the requests or in the responses alone. Only
+the properties of classes are named: the keys of a `Map`, of a record or of an object without a class are data, and stay
+as they are.
+
+### Reading the request in a transform or a rule
+
+The functions of `@Transform()`, `@Type()` and `@Exclude({ if })`, and the rules of class-validator with their messages
+and their conditions, receive the [action of the request](#the-action-of-a-request) as their `context`: the same object
+that the interceptors and the checkers receive.
+
+```typescript
+import type { Request } from 'express';
+import { Transform } from '@kken94/class-transformer';
+import {
+  IsInt,
+  Validate,
+  ValidatorConstraint,
+  type ValidationArguments,
+  type ValidatorConstraintInterface,
+} from '@kken94/class-validator';
+import type { Action } from '@kken94/routing-controllers';
+
+@ValidatorConstraint({ name: 'isOwnTenant' })
+class IsOwnTenant implements ValidatorConstraintInterface {
+  validate(tenant: unknown, { context }: ValidationArguments<object, Action<Request> | undefined>): boolean {
+    return tenant === context?.request.get('x-tenant');
+  }
+}
+
+export class Product {
+  @IsInt()
+  id!: number;
+
+  @Validate(IsOwnTenant)
+  tenant!: string;
+
+  // { en: 'Desk', it: 'Scrivania' } in the database, and the name in the language of the client in the response.
+  @Transform<Record<string, string>, Product, Action<Request> | undefined>(
+    ({ value, context }) => value[context?.request.acceptsLanguages('en', 'it') || 'en'],
+    { toPlainOnly: true },
+  )
+  name!: Record<string, string>;
+}
+```
+
+On Koa, `context.context` is the context of Koa, with its state and its session: type it as
+`Action<Request, Response, Context> | undefined`, with the types of Koa. The `| undefined` is for the same class outside
+a request, in a job or a test, where there is no action: TypeScript takes the type as you state it, and cannot ask for
+it.
+
+The context reaches every parameter with a class, each result, each value of an async iterable and the `data` of each
+event, and the [validation of the responses](#validating-responses). A `context` of your own, in any of the options of
+class-transformer and class-validator above, takes its place, and `context: undefined` gives none. It is never in an
+error, nor in a response. A [Standard Schema](#standard-schema) receives none, since its interface has no place for it.
+
+### Values of other libraries
+
+A result that holds an `ObjectId`, a decimal or a date of another library goes out as `JSON.stringify()` writes it, with
+the `toJSON()` of its class, and needs no decorator. A body gives such a value as text: a `@Transform()` that makes it
+only from text that is right, with `@IsInstance()`, answers anything else with a 400:
+
+```typescript
+import { Transform } from '@kken94/class-transformer';
+import { IsInstance } from '@kken94/class-validator';
+import { JSONSchema } from '@kken94/class-validator/json-schema';
+import { ObjectId } from 'bson';
+
+export class PostUpdate {
+  // The document cannot know the JSON of an ObjectId.
+  @JSONSchema(() => ({ type: 'string', pattern: '^[0-9a-f]{24}$' }))
+  @IsInstance(ObjectId)
+  @Transform(({ value }) => (typeof value === 'string' && ObjectId.isValid(value) ? new ObjectId(value) : value), {
+    toClassOnly: true,
+  })
+  author!: ObjectId;
+}
+```
+
+`@Type(() => ObjectId)` is not for a body: of an object such as `{}` it would make a new, random id, which the
+validation accepts. class-transformer says more on the
+[values of other libraries](https://github.com/kKen94/class-transformer#values-of-other-libraries).
 
 ## Authorization
 
@@ -2369,10 +2688,11 @@ writeFileSync('openapi.json', JSON.stringify(document, null, 2));
 ```
 
 Each action gives an operation, with its parameters, its request body and its response, and the classes they use give
-the component schemas. The paths are the [routes that the servers register](#base-routes-and-slashes): `@Get('/list')`
-in `@JsonController('/users/')` is the path `/users/list`, `@Get()` there `/users/`, and `@Get()` in `@JsonController()`
-the root, `/`. `@OpenAPI()` changes the operations of a controller or of an action, and `@ResponseSchema()` describes a
-response:
+the component schemas. A class of `@QueryParams()`, or of another decorator that reads a whole object, gives one
+parameter for each of its properties, under the name that the client sends. The paths are the
+[routes that the servers register](#base-routes-and-slashes): `@Get('/list')` in `@JsonController('/users/')` is the
+path `/users/list`, `@Get()` there `/users/`, and `@Get()` in `@JsonController()` the root, `/`. `@OpenAPI()` changes
+the operations of a controller or of an action, and `@ResponseSchema()` describes a response:
 
 ```typescript
 import { Get, JsonController, Param } from '@kken94/routing-controllers';
@@ -2432,6 +2752,17 @@ The class-transformer metadata of `@kken94/class-transformer` is used by default
 nested values and `@Exclude()` and `@Expose()` are followed. With `classTransformer: false` in the server options, it is
 not; `schemas.classTransformerMetadataStorage: null` turns it off too.
 
+The schemas describe what the options of the server make of the classes:
+
+|                                                             | Requests                 | Responses                                   |
+| ----------------------------------------------------------- | ------------------------ | ------------------------------------------- |
+| names, groups, versions and null fields                     | `plainToInstanceOptions` | `instanceToPlainOptions`                    |
+| `groups`, `always`, `strictGroups`, `skipMissingProperties` | `validation`             | `responseValidation`, when it holds options |
+
+The four options of the last row, given in `schemas`, take the place of those of the server for both. The options of one
+parameter or of one action, such as `transform`, `validate` or `@ResponseClassTransformOptions()`, do not change the
+document: a schema describes a class once.
+
 ### Merge rules
 
 `@OpenAPI()`, the `operation` option and the `document` option merge their objects into the generated ones:
@@ -2471,9 +2802,11 @@ details of a [JSON action](#request-bodies) as `application/problem+json`, with 
 The responses of an `errorFormatter` that changes the bodies are described with `@ResponseSchema()`, or for every
 operation with the `operation` option; a function given to it or to `@OpenAPI()` can remove them.
 
-A class used both as a request body and as a response gets one schema, unless `@Exclude()` or `@Expose()` with
-`toClassOnly` or `toPlainOnly` make the two differ: the response schema then gets the `Output` suffix, as
-`AccountOutput`, and so do the classes that refer to it.
+A class used both as a request body and as a response gets one schema, unless the two differ: the response schema then
+gets the `Output` suffix, as `AccountOutput`, and so do the classes that refer to it. They differ with an `@Exclude()`
+or an `@Expose()` for one direction, with a value that the class gives to a property, which a request can leave out,
+with a discriminator, whose name every response has, and with [options](#openapi-options) that the server gives to one
+direction.
 
 ### Converting to OpenAPI 3.0
 
@@ -2493,10 +2826,11 @@ The script rewrites these constructs of OpenAPI 3.1, which the default converter
 | `not: { type: 'null' }`                               | `@IsDefined()`, `@IsNotEmpty()`                                                                  | left out: a schema rejects null unless it is `nullable`                              |
 | `'null'` in `type`, and `{ type: 'null' }` in `anyOf` | `@IsOptional()` and `skipMissingProperties`, `@IsEmpty()`, `@IsIn()` and `@Equals()` with `null` | `nullable: true`; a nested class gets `type: 'object'` and its `$ref` in `allOf`     |
 | a list of types                                       | `@IsLatitude()`, `@IsLongitude()`, `@IsIn()` with values of several types                        | `anyOf` with one type each                                                           |
-| `const`                                               | `@Equals()`, `@NotEquals()`, the subtypes of a discriminator in `@Type()`                        | `enum` with one value: the converter leaves `0`, `false`, `''` and `null` as `const` |
+| `const`                                               | `@Equals()`, `@NotEquals()`, the names of a discriminator                                        | `enum` with one value: the converter leaves `0`, `false`, `''` and `null` as `const` |
 | a number in `exclusiveMinimum` or `exclusiveMaximum`  | `@IsPositive()`, `@IsNegative()`                                                                 | `minimum` or `maximum`, with `exclusiveMinimum: true` or `exclusiveMaximum: true`    |
 | `contentEncoding`                                     | `@IsBase64()`, `@IsBase32()`                                                                     | `format: byte` for base64; left out for the others, at which the converter stops     |
 | `contains`                                            | `@ArrayContains()`                                                                               | left out: OpenAPI 3.0 cannot say that a list holds a value                           |
+| `prefixItems` with `items: false`                     | `@IsTuple()`                                                                                     | `items` with an `anyOf` of the positions, and `maxItems`: their order is lost        |
 
 The converter then turns `examples` into `example`, and leaves out `contentMediaType`, which `@IsJSON()` and the files
 of an upload write (a file keeps its `format: binary`), and `$comment`, `patternProperties`, `propertyNames` and
@@ -2532,6 +2866,12 @@ function prepare(value, names = false) {
     if (members.length > 1) schema.anyOf = members;
     else Object.assign(schema, members[0].$ref === undefined ? members[0] : { type: 'object', allOf: members });
     schema.nullable = true;
+  }
+  // A tuple becomes a list of its length, whose items match any of its positions.
+  if (Array.isArray(schema.prefixItems) && schema.items === false) {
+    schema.items = { anyOf: schema.prefixItems };
+    schema.maxItems = schema.prefixItems.length;
+    delete schema.prefixItems;
   }
   for (const [key, item] of Object.entries(schema)) {
     if (!DATA.has(key) && !key.startsWith('x-')) schema[key] = prepare(item, NAMES.has(key));
@@ -2663,7 +3003,10 @@ and digits, and path parameters that fill their whole segment.
 - An action that reads the body only with `@RawBody()` is described with a body of any media type, `*/*`. Give its
   format with a function, `@OpenAPI(operation => ({ ...operation, requestBody }))`: an object would add its media types
   to that one.
-- `@ValidateNested()` alone does not make a property required, in the schema or in validation: add `@IsDefined()`.
+- A class of `@QueryParams()` whose discriminator [chooses among other classes](#one-of-several-classes) gives no
+  parameter, since OpenAPI has no form for it: describe them with `@OpenAPI({ parameters })`.
+- A property with the class of another library, such as an `ObjectId`, has an empty schema: its JSON is known to that
+  library alone. Say it with [`@JSONSchema()`](#values-of-other-libraries).
 - A path ends with a slash when the route that the server registers does: `/users/` for `@Get('/')` under a base route,
   or for `@Get()` under one that ends with a slash.
 - The document describes the requests that a default router answers. Two actions on `/users` and `/users/` are refused,
@@ -2807,17 +3150,19 @@ const item = await routes.get('GET /items/:id')?.({ request: { params: { id: '7'
 console.log(item); // { id: 7 }
 ```
 
-`BaseDriver` holds what the two drivers share, in protected methods that a driver calls or overrides: `transformResult`
-turns a result into a plain object with class-transformer, `checkResponse` applies the `responseValidation` option,
-`openValues` opens an async iterable as a stream of bytes in the format of the response, with the JSON that `jsonText`
-gives for each value, `authorize` runs the `authorizationChecker`, and `errorResponse` builds the response of an error
-with the `errorFormatter`. Its public hooks have defaults: `findParamProblem(param)` refuses at startup a parameter that
-the driver cannot read, `isBodyUnread(action)` tells that no parser read the body of a request, which a JSON action that
-parses the body, or any action that also has `@RawBody()`, then answers with a 415, and `registerErrorHandler()`
-registers what runs after every route, such as a default error handler. A driver gives the errors of the steps that
-check a request before its action, such as its middlewares and the authorization check, to `markRequestError(error)`:
-the default error handler then answers the 4xx `status` that such an error carries, as the 401 of express-jwt, where an
-error of the action with one, which may describe a request that the action sent to another server, gets a 500.
+`BaseDriver` holds what the two drivers share, in protected methods that a driver calls or overrides:
+`transformResult(result, action, options)` turns a result into a plain object with class-transformer, and
+`checkResponse(result, action, options)` applies the `responseValidation` option to it, where `options` is the `Action`
+of the request, which the transforms and the rules receive; `openValues` opens an async iterable as a stream of bytes in
+the format of the response, with the JSON that `jsonText` gives for each value, `authorize` runs the
+`authorizationChecker`, and `errorResponse` builds the response of an error with the `errorFormatter`. Its public hooks
+have defaults: `findParamProblem(param)` refuses at startup a parameter that the driver cannot read,
+`isBodyUnread(action)` tells that no parser read the body of a request, which a JSON action that parses the body, or any
+action that also has `@RawBody()`, then answers with a 415, and `registerErrorHandler()` registers what runs after every
+route, such as a default error handler. A driver gives the errors of the steps that check a request before its action,
+such as its middlewares and the authorization check, to `markRequestError(error)`: the default error handler then
+answers the 4xx `status` that such an error carries, as the 401 of express-jwt, where an error of the action with one,
+which may describe a request that the action sent to another server, gets a 500.
 
 ### Metadata
 
@@ -2831,13 +3176,17 @@ classes: `ControllerMetadata`, `ActionMetadata`, `ParamMetadata`, `UseMetadata`,
 is optional, such as the `name` of a `ParamMetadata`, which `@Body()`, `@QueryParams()` and the decorators of
 `createParamDecorator()` leave out.
 
-The metadata is plain data on `globalThis`, under `Symbol.for('@kken94/routing-controllers.metadata-args-storage.v1')`,
-which every copy of 1.x loaded in one process shares, such as the ESM and the CommonJS build or two installs of 1.x.
+The metadata is plain data on `globalThis`, under `Symbol.for('@kken94/routing-controllers.metadata-args-storage.v2')`,
+which every copy of 2.x loaded in one process shares, such as the ESM and the CommonJS build or two installs of 2.x.
 Each copy reads and changes it through a storage of its own, whose arrays are those of the shared data: a storage cannot
-replace them, and `reset()` empties them for every copy. The container of `useContainer()` is kept in the same way,
-under `Symbol.for('@kken94/routing-controllers.container.v1')`. Within 1.x the shape of this data only gains fields. A
-value of another shape under one of these keys, such as the data of another major version, makes the library throw a
-`TypeError` instead of replacing it.
+replace them, and `reset()` empties them for every copy. Within 2.x the shape of this data only gains fields. The
+metadata of 1.x is apart, under `.v1`: a server of 2.x does not read it, and refuses at startup a controller that 1.x
+decorated.
+
+The container of `useContainer()` is kept in the same way, under
+`Symbol.for('@kken94/routing-controllers.container.v1')`, with a shape that 2.0 did not change, so that the servers of
+both share it, as they share the identity of the error classes. A value of another shape under one of these keys makes
+the library throw a `TypeError` instead of replacing it.
 
 ## Decorators reference
 

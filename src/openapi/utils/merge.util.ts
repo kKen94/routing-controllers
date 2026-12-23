@@ -1,20 +1,13 @@
 /* Derived from routing-controllers-openapi 5.0.1, Copyright (c) 2017 Aleksi Pekkala, MIT License: see LICENSE. */
 
+import { isPlainObject } from '../../utils/plain-object.util.js';
+
 // The merge rules of the openapi entry, which `@OpenAPI()`, the operation option and the document option share:
 // objects merge key by key, arrays replace, except `parameters`, which merge by `in` and `name`, and the tags of the
 // document, which merge by name; a schema replaces instead of merging, because a merged schema can describe values
 // that neither schema allows.
 
 type Data = Record<string, unknown>;
-
-/**
- * Whether a value is a plain object, as the JSON of a document holds: not an array, and not an instance of a class.
- */
-export function isPlainObject(value: unknown): value is Data {
-  if (typeof value !== 'object' || value === null) return false;
-  const prototype: unknown = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
 
 /**
  * A copy of plain data, so that what an option gives never ends up shared between operations: plain objects and

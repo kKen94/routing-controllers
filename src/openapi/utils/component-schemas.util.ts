@@ -28,25 +28,37 @@ export interface ComponentSchemas {
 }
 
 /**
+ * What the schemas of the requests, or those of the responses, describe: their classes, with the options that the
+ * server gives to class-transformer and to class-validator for them.
+ */
+export type DirectionOptions = Required<Pick<JsonSchemaOptions, 'classes'>> &
+  Pick<JsonSchemaOptions, 'classTransformerOptions' | 'groups' | 'always' | 'strictGroups' | 'skipMissingProperties'>;
+
+/**
  * Generates the schemas of the classes that requests and responses use, and of the classes they reference, with
  * @kken94/class-validator/json-schema. Requests are described with `direction: 'input'` and responses with
- * `direction: 'output'`, which follow `@Exclude()` and `@Expose()` with `toClassOnly` or `toPlainOnly`. A class whose
- * two schemas differ keeps its name for requests, and its response schema gets the Output suffix; a class that
- * references such a class in its response schema then differs too, and is renamed in turn.
+ * `direction: 'output'`, which follow `@Exclude()` and `@Expose()` with `toClassOnly` or `toPlainOnly`, each with the
+ * options of its own. A class whose two schemas differ keeps its name for requests, and its response schema gets the
+ * Output suffix; a class that references such a class in its response schema then differs too, and is renamed in turn.
  */
 export function componentSchemas(
-  input: readonly AnyClass[],
-  output: readonly AnyClass[],
-  options: Omit<JsonSchemaOptions, 'classes' | 'direction' | 'refPointerPrefix'>,
+  input: DirectionOptions,
+  output: DirectionOptions,
+  options: Omit<JsonSchemaOptions, keyof DirectionOptions | 'direction' | 'refPointerPrefix'>,
 ): ComponentSchemas {
   const field = options.schemaNameField ?? 'name';
-  checkNames([...input, ...output], field);
+  checkNames([...input.classes, ...output.classes], field);
   const generate = (
-    classes: readonly AnyClass[],
+    ofDirection: DirectionOptions,
     direction: SchemaDirection,
     nameOf: (name: string) => string,
   ): Record<string, SchemaObject> =>
-    validationMetadatasToSchemas({ ...options, classes, direction, refPointerPrefix: name => schemaRef(nameOf(name)) });
+    validationMetadatasToSchemas({
+      ...options,
+      ...ofDirection,
+      direction,
+      refPointerPrefix: name => schemaRef(nameOf(name)),
+    });
 
   const inputSchemas = generate(input, 'input', name => name);
   let split = new Set<string>();
@@ -64,9 +76,27 @@ export function componentSchemas(
     outputSchemas = generate(output, 'output', outputName(split));
   }
 
+  return {
+    schemas: joinSchemas(inputSchemas, outputSchemas, outputName(split)),
+    nameOf: (target, direction) => {
+      const name = schemaNameOf(target, field);
+      return direction === 'output' ? outputName(split)(name) : name;
+    },
+  };
+}
+
+/**
+ * The schemas of the two directions, sorted by name: a response schema that differs from the request schema of its
+ * class under its other name.
+ */
+function joinSchemas(
+  inputSchemas: Record<string, SchemaObject>,
+  outputSchemas: Record<string, SchemaObject>,
+  outputName: (name: string) => string,
+): Record<string, SchemaObject> {
   const schemas = new Map(Object.entries(inputSchemas));
   for (const [name, schema] of Object.entries(outputSchemas)) {
-    const renamed = outputName(split)(name);
+    const renamed = outputName(name);
     if (renamed !== name && (Object.hasOwn(inputSchemas, renamed) || Object.hasOwn(outputSchemas, renamed))) {
       throw new TypeError(
         `The response schema of ${name} differs from its request schema, and would be named ${renamed}, which ` +
@@ -75,14 +105,7 @@ export function componentSchemas(
     }
     if (!schemas.has(renamed)) schemas.set(renamed, schema);
   }
-  const sorted = [...schemas].sort(([a], [b]) => (a < b ? -1 : 1));
-  return {
-    schemas: Object.fromEntries(sorted),
-    nameOf: (target, direction) => {
-      const name = schemaNameOf(target, field);
-      return direction === 'output' ? outputName(split)(name) : name;
-    },
-  };
+  return Object.fromEntries([...schemas].sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 
 /**

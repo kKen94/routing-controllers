@@ -1,12 +1,12 @@
-import { defaultMetadataStorage, type ClassTransformOptions } from '@kken94/class-transformer';
-import { getMetadataStorage, ValidationTypes, type ValidatorOptions } from '@kken94/class-validator';
+import { getMetadataStorage } from '@kken94/class-validator';
 import type { AnyClass } from '../interfaces/class-constructor.type.js';
 import type { ParamProblem } from '../interfaces/param-problem.interface.js';
 import type { ParamType } from '../interfaces/param-type.type.js';
 import type { ControllerMetadata } from '../metadata/controller-metadata.js';
 import type { ParamMetadata } from '../metadata/param-metadata.js';
 import { nameOf } from '../utils/class-name.util.js';
-import { canReadDesignTypes, getDesignType, isBuiltInType } from '../utils/design-types.util.js';
+import { canReadDesignTypes, getDesignType } from '../utils/design-types.util.js';
+import { findClassProblems } from './class-checks.js';
 
 /**
  * The parameter types whose value is converted by its type, so that a parameter without a known type would silently
@@ -179,7 +179,8 @@ function checkParam(param: ParamMetadata, options: ParamCheckOptions, report: Re
     return;
   }
   checkPropertyTypes(param, reportOnce);
-  checkValidation(param, cls, report, reportOnce);
+  checkValidation(param, cls, report);
+  checkClasses(param, cls, reportOnce);
 }
 
 /**
@@ -214,17 +215,16 @@ function checkPropertyTypes(param: ParamMetadata, reportOnce: Report): void {
 /**
  * Reports a validation of a parameter of a class that would check nothing, or let through what it should stop.
  */
-function checkValidation(param: ParamMetadata, cls: AnyClass, report: Report, reportOnce: Report): void {
+function checkValidation(param: ParamMetadata, cls: AnyClass, report: Report): void {
   const validatorOptions = param.validatorOptions;
   if (validatorOptions === undefined) return;
-  const hasValidateOption = !WITHOUT_VALIDATE_OPTION.has(param.type);
   if (!param.usesClassTransformer) {
     report(
       `it is validated against ${nameOf(cls)}, but the classTransformer option of the server is false, so ` +
         'no instance is built and nothing would be validated: turn classTransformer on, or ' +
-        (hasValidateOption
-          ? 'set `validate: false` on the parameter.'
-          : 'declare the parameter with an interface, which is not validated.'),
+        (WITHOUT_VALIDATE_OPTION.has(param.type)
+          ? 'declare the parameter with an interface, which is not validated.'
+          : 'set `validate: false` on the parameter.'),
     );
     return;
   }
@@ -244,18 +244,29 @@ function checkValidation(param: ParamMetadata, cls: AnyClass, report: Report, re
         'the action receives the stripped instance.',
     );
   }
-  const noRules: NoRulesMessage = (className, path) =>
-    path === undefined
+}
+
+/**
+ * Reports what would fail every request in the class of a parameter, and in the classes that it leads to.
+ */
+function checkClasses(param: ParamMetadata, cls: AnyClass, reportOnce: Report): void {
+  // Without class-transformer there is no instance, which checkValidation reports when it would be validated.
+  if (!param.usesClassTransformer) return;
+  const other = WITHOUT_VALIDATE_OPTION.has(param.type) ? 'or' : 'set `validate: false` on the parameter, or';
+  const noRules = (className: string, role: string | undefined): string =>
+    role === undefined
       ? `${className} has no validation rules, so with forbidUnknownValues every request would get a 400 ` +
-        `(unknownValue): add rules to ${className}, ` +
-        (hasValidateOption ? 'set `validate: false` on the parameter, or set ' : 'or set ') +
-        '`validation: { forbidUnknownValues: false }`.'
-      : `${className}, the class of ${path}, has no validation rules, so with forbidUnknownValues every ` +
+        `(unknownValue): add rules to ${className}, ${other} set \`validation: { forbidUnknownValues: false }\`.`
+      : `${className}, ${role}, has no validation rules, so with forbidUnknownValues every ` +
         `request with a value for it would get a 400 (unknownValue): add rules to ${className}, or set ` +
         '`validation: { forbidUnknownValues: false }`.';
-  for (const message of findClassProblems(cls, validatorOptions, param.transformOptions, noRules)) {
-    reportOnce(message);
-  }
+  const problems = findClassProblems(cls, {
+    direction: 'input',
+    transform: param.transformOptions,
+    validation: param.validatorOptions,
+    noRules,
+  });
+  problems.forEach(reportOnce);
 }
 
 /**
@@ -381,93 +392,4 @@ function findPropertyTypeProblems(root: AnyClass): string[] {
     );
   }
   return problems;
-}
-
-/**
- * The problem of a class without validation rules, by its name: the validated class itself when `path` is undefined,
- * else the class of the nested property at `path`, such as `Order.address`.
- */
-export type NoRulesMessage = (className: string, path: string | undefined) => string;
-
-/**
- * The problems of a class that a value is validated against, a parameter or a response, and of the classes nested in
- * it: no rules while forbidUnknownValues rejects such values, which `noRulesMessage` describes, and
- * `@ValidateNested()` properties whose class class-transformer cannot know.
- */
-export function findClassProblems(
-  root: AnyClass,
-  validatorOptions: ValidatorOptions,
-  transformOptions: ClassTransformOptions | undefined,
-  noRulesMessage: NoRulesMessage,
-): string[] {
-  const problems: string[] = [];
-  const forbidsUnknownValues = validatorOptions.forbidUnknownValues !== false;
-  const seen = new Set<AnyClass>();
-
-  const check = (cls: AnyClass, path: string | undefined): void => {
-    if (seen.has(cls)) return;
-    seen.add(cls);
-    const rules = getMetadataStorage().getTargetValidationMetadatas(cls, false, false);
-    if (rules.length === 0 && forbidsUnknownValues) problems.push(noRulesMessage(nameOf(cls), path));
-    const nestedProperties = new Set(
-      rules.filter(rule => rule.type === ValidationTypes.NESTED_VALIDATION).map(rule => rule.propertyName),
-    );
-    for (const property of nestedProperties) {
-      const propertyPath = `${nameOf(cls)}.${property}`;
-      const nested = findNestedClasses(cls, property, transformOptions);
-      if (nested === undefined) {
-        problems.push(
-          `${propertyPath} has @ValidateNested() but no class for its value, which would stay a plain object ` +
-            `and fail or skip its validation: add @Type(() => TheClass) to ${propertyPath}.`,
-        );
-        continue;
-      }
-      for (const nestedClass of nested) {
-        if (!isBuiltInType(nestedClass)) check(nestedClass, propertyPath);
-      }
-    }
-  };
-
-  check(root, undefined);
-  return problems;
-}
-
-/**
- * The classes that class-transformer builds for the value of a property, as it decides them: `@Type`, else the
- * `targetMaps` option, else, with `enableImplicitConversion`, the declared type. Undefined when it builds none. A type
- * function that needs the value to choose gives no class here, and is trusted.
- */
-function findNestedClasses(
-  cls: AnyClass,
-  property: string,
-  transformOptions: ClassTransformOptions | undefined,
-): AnyClass[] | undefined {
-  const metadata = defaultMetadataStorage.findTypeMetadata(cls, property);
-  if (metadata !== undefined) {
-    const subTypes = metadata.options.discriminator?.subTypes;
-    if (subTypes !== undefined) return subTypes.map(subType => subType.value);
-    try {
-      const type: unknown = metadata.typeFunction({ newObject: {}, object: {}, property });
-      return typeof type === 'function' ? [type as AnyClass] : [];
-    } catch {
-      return [];
-    }
-  }
-  if (transformOptions?.targetMaps !== undefined) {
-    // As class-transformer reads them: every map of the class, the last that names the property winning, and only by
-    // an own key, so that a property named toString never gets the function of Object.prototype as its class.
-    let mapped: AnyClass | undefined;
-    for (const map of transformOptions.targetMaps) {
-      const named = map.target === cls && Object.hasOwn(map.properties, property);
-      if (named && map.properties[property]) mapped = map.properties[property];
-    }
-    return mapped === undefined ? undefined : [mapped];
-  }
-  if (transformOptions?.enableImplicitConversion === true) {
-    const declared = getDesignType(cls.prototype as object, property);
-    if (declared !== undefined && declared !== Object && declared !== Array && declared !== Set && declared !== Map) {
-      return [declared];
-    }
-  }
-  return undefined;
 }

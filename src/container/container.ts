@@ -29,8 +29,8 @@ export interface UseContainerOptions {
 
 /**
  * The container state lives on the global object, next to the metadata of the decorators, so that a container set
- * through one build of this major version, ESM or CommonJS, is used by the servers of the other. It is plain data,
- * which each copy reads with code of its own; within 1.x its shape only gains fields.
+ * through one copy of the library, such as its ESM or its CommonJS build, is used by the servers of the others. It is
+ * plain data, which each copy reads with code of its own: its shape, the same in 1.x and in 2.x, only gains fields.
  */
 interface ContainerState {
   container: IocContainer | undefined;

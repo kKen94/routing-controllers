@@ -16,6 +16,7 @@ import type { InterceptorMetadata } from '../metadata/interceptor-metadata.js';
 import type { ParamMetadata } from '../metadata/param-metadata.js';
 import type { RoutingControllersOptions } from '../interfaces/routing-controllers-options.interface.js';
 import { checkActionRoute } from '../utils/route.util.js';
+import { responseTransformOf } from './response-transform.js';
 
 /**
  * An interceptor as the actions call it: the result of the action, or of the interceptor before, goes in; what it
@@ -221,7 +222,9 @@ export class RoutingControllers<T extends BaseDriver> {
     });
     if (problems.length > 0) throw new ParamConfigurationError(problems);
     if (this.driver.responseValidation !== false) {
-      const responseProblems = findResponseClassProblems(controllers, this.driver.responseValidation);
+      const responseProblems = findResponseClassProblems(controllers, this.driver.responseValidation, action =>
+        responseTransformOf(action, this.driver),
+      );
       if (responseProblems.length > 0) {
         throw new TypeError(
           ['The responseValidation option would refuse every response of these actions:', ...responseProblems].join(

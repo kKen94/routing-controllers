@@ -1,23 +1,36 @@
 import { Readable } from 'node:stream';
-import { Type } from '@kken94/class-transformer';
-import { IsEmail, IsInt, IsString, ValidateNested } from '@kken94/class-validator';
+import { Exclude, Expose, snakeCaseNaming, Transform, Type } from '@kken94/class-transformer';
+import {
+  IsDefined,
+  IsEmail,
+  IsInt,
+  IsNullable,
+  IsString,
+  MinDate,
+  ValidateNested,
+  ValidateObject,
+} from '@kken94/class-validator';
 import Koa from 'koa';
+import { Body } from '../../src/decorators/body.decorator';
 import { ContentType } from '../../src/decorators/content-type.decorator';
 import { Controller } from '../../src/decorators/controller.decorator';
 import { Get } from '../../src/decorators/get.decorator';
 import { Header } from '../../src/decorators/header.decorator';
 import { HttpCode } from '../../src/decorators/http-code.decorator';
 import { JsonController } from '../../src/decorators/json-controller.decorator';
+import { Post } from '../../src/decorators/post.decorator';
 import { Redirect } from '../../src/decorators/redirect.decorator';
 import { Res } from '../../src/decorators/res.decorator';
+import { ResponseClassTransformOptions } from '../../src/decorators/response-class-transform-options.decorator';
 import { ResponseValidationError } from '../../src/error/response-validation-error';
 import type { ErrorFormatter, RoutingControllersOptions } from '../../src/index';
 import { ResponseSchema } from '../../src/openapi';
 import { drivers } from '../utilities/drivers';
 import type { ServerFactory } from '../utilities/drivers';
-import { serve } from '../utilities/listen';
+import { listen, serve } from '../utilities/listen';
+import { classSchemasOf, documentOf } from '../utilities/openapi';
 import { problem, SERVER_ERROR } from '../utilities/problems';
-import { later } from '../utilities/requests';
+import { jsonRequest, later } from '../utilities/requests';
 
 // #745: the responseValidation option validates the results of the actions against their @ResponseSchema().
 
@@ -436,6 +449,370 @@ describe.each(drivers)('response validation on %s', (_driver, create: ServerFact
         stack: expect.stringContaining('ResponseValidationError') as unknown,
       });
     });
+  });
+});
+
+// The decorators of class-transformer may say one thing of what comes in and another of what goes out: the validation of
+// a response reads what went out by the names, the exclusions and the groups that made it.
+
+class AccountDto {
+  // The server sets it, and reads none from a client.
+  @Exclude({ toClassOnly: true })
+  @IsInt()
+  id: number;
+
+  // It comes in, and never goes out.
+  @Exclude({ toPlainOnly: true })
+  @IsString()
+  password: string;
+
+  @Expose({ name: 'shownName', toPlainOnly: true })
+  @IsString()
+  displayName: string;
+
+  @Expose({ path: ['address', 'zip'], toPlainOnly: true })
+  @IsString()
+  zipCode: string;
+
+  @Expose({ groups: ['admin'] })
+  @IsString()
+  adminNote: string;
+
+  @Exclude({ toPlainOnly: true, if: ({ obj }) => obj.displayName === 'hidden' })
+  @IsEmail()
+  mail: string;
+
+  @IsNullable()
+  @IsString()
+  nickname: string | null;
+}
+
+class TitledDto {
+  @IsString()
+  title: string;
+}
+
+class DatesDto {
+  @Type(() => Date)
+  @MinDate(new Date('2026-01-01'), { each: true })
+  days: Set<Date>;
+
+  @Type(() => Date)
+  @MinDate(new Date('2026-01-01'))
+  day: Date;
+}
+
+const account = {
+  id: 1,
+  password: 'secret',
+  displayName: 'Ada',
+  zipCode: '00100',
+  adminNote: 'a note',
+  mail: 'ada@example.com',
+  nickname: null,
+};
+
+function accountOf(properties: Record<string, unknown> = {}): AccountDto {
+  return Object.assign(new AccountDto(), { ...account, ...properties });
+}
+
+@JsonController('/accounts')
+class AccountController {
+  @Get('/')
+  @ResponseSchema(AccountDto)
+  get(): AccountDto {
+    return accountOf();
+  }
+
+  @Get('/hidden')
+  @ResponseSchema(AccountDto)
+  hidden(): AccountDto {
+    return accountOf({ displayName: 'hidden' });
+  }
+
+  @Get('/wrong')
+  @ResponseSchema(AccountDto)
+  wrong(): AccountDto {
+    return accountOf({ id: undefined, displayName: 5, zipCode: 6, adminNote: 7, mail: undefined, password: 8 });
+  }
+
+  @Get('/without-nulls')
+  @ResponseSchema(AccountDto)
+  @ResponseClassTransformOptions({ exposeNullFields: false })
+  withoutNulls(): AccountDto {
+    return accountOf();
+  }
+
+  @Get('/without-title')
+  @ResponseSchema(TitledDto)
+  withoutTitle(): unknown {
+    return { title: null };
+  }
+
+  @Get('/dates')
+  @ResponseSchema(DatesDto)
+  dates(): DatesDto {
+    const day = new Date('2025-01-01');
+    return Object.assign(new DatesDto(), { days: new Set([day]), day });
+  }
+
+  @Get('/untouched', { transformResponse: false })
+  @ResponseSchema(AccountDto)
+  untouched(): unknown {
+    return account;
+  }
+
+  @Get('/values')
+  @ResponseSchema(AccountDto, { isArray: true })
+  async *values(): AsyncGenerator<AccountDto> {
+    yield accountOf();
+    yield await later(accountOf({ id: 2 }));
+  }
+}
+
+describe.each(drivers)('the validation of what goes out under names of its own on %s', (_driver, create) => {
+  const errors: ResponseValidationError[] = [];
+
+  async function get(
+    path: string,
+    options: RoutingControllersOptions = {},
+  ): Promise<{ status: number; body: any; errors: string[] }> {
+    errors.length = 0;
+    const server = await listen(
+      create({
+        controllers: [AccountController],
+        responseValidation: true,
+        errorFormatter: (error, _action, response) => {
+          errors.push(error as ResponseValidationError);
+          return response;
+        },
+        ...options,
+      }),
+    );
+    try {
+      const response = await fetch(`${server.url}/accounts${path}`);
+      const messages = errors.map(({ message }) => message.replace(/^.* @ResponseSchema\(\): /, ''));
+      return { status: response.status, body: await response.json(), errors: messages };
+    } finally {
+      await server.close();
+    }
+  }
+
+  const sent = { id: 1, shownName: 'Ada', address: { zip: '00100' }, mail: 'ada@example.com', nickname: null };
+
+  it('never refuses a right result, whatever its decorators say of one direction', async () => {
+    expect(await get('/')).toEqual({ status: 200, body: sent, errors: [] });
+    expect(await get('/values')).toEqual({ status: 200, body: [sent, { ...sent, id: 2 }], errors: [] });
+  });
+
+  it('nor one with the groups, the naming policy or without the null fields of the options', async () => {
+    const instanceToPlainOptions = { groups: ['admin'], namingPolicy: snakeCaseNaming, exposeNullFields: false };
+    const { nickname, ...withoutNulls } = sent;
+    void nickname;
+
+    expect(await get('/', { instanceToPlainOptions })).toEqual({
+      status: 200,
+      body: { ...withoutNulls, admin_note: 'a note' },
+      errors: [],
+    });
+    expect(await get('/without-nulls')).toEqual({ status: 200, body: withoutNulls, errors: [] });
+  });
+
+  it('nor one without a property that a condition of @Exclude() left out', async () => {
+    const { mail, ...rest } = sent;
+    void mail;
+
+    expect(await get('/hidden')).toEqual({ status: 200, body: { ...rest, shownName: 'hidden' }, errors: [] });
+  });
+
+  it('names what is wrong as it goes out, and leaves alone what does not', async () => {
+    expect(await get('/wrong')).toMatchObject({
+      status: 500,
+      body: SERVER_ERROR,
+      // The mail has a condition: the result cannot tell whether it left out one that was missing.
+      errors: ['id (isInt), shownName (isString), address.zip (isString)'],
+    });
+    expect(errors[0]?.errors[2]).toEqual({
+      property: 'address',
+      children: [
+        { property: 'zip', value: 6, children: [], constraints: { isString: 'address.zip must be a string' } },
+      ],
+    });
+    expect((await get('/wrong', { instanceToPlainOptions: { groups: ['admin'] } })).errors).toEqual([
+      'id (isInt), shownName (isString), address.zip (isString), adminNote (isString)',
+    ]);
+  });
+
+  it('still refuses a null that no rule accepts, though the options leave the null fields out', async () => {
+    const options = { instanceToPlainOptions: { exposeNullFields: false } };
+
+    expect((await get('/without-title', options)).errors).toEqual(['title (isString)']);
+    expect(await get('/', options)).toMatchObject({ status: 200 });
+  });
+
+  it('shows the values as they went out, not those of the instances made to validate them', async () => {
+    const { status, errors: messages } = await get('/dates');
+
+    expect([status, messages]).toEqual([500, ['days[0] (minDate), day (minDate)']]);
+    // The Set of the result is a list in JSON.
+    const day = new Date('2025-01-01');
+    expect(errors[0]?.errors.map(({ property, value }) => [property, value])).toEqual([
+      ['days', [day]],
+      ['day', day],
+    ]);
+  });
+
+  it('reads a result that class-transformer leaves as it is by the names of its class', async () => {
+    expect(await get('/untouched')).toEqual({ status: 200, body: account, errors: [] });
+    expect(await get('/', { classTransformer: false })).toEqual({ status: 200, body: account, errors: [] });
+    expect((await get('/wrong', { classTransformer: false })).errors).toEqual([
+      'id (isInt), password (isString), displayName (isString), zipCode (isString), adminNote (isString), ' +
+        'mail (isEmail)',
+    ]);
+  });
+});
+
+describe.each(drivers)('one class for a request and its response on %s', (_driver, create) => {
+  class PostDto {
+    @Exclude({ toClassOnly: true })
+    @IsInt()
+    id: number;
+
+    @IsString()
+    title: string;
+  }
+
+  @JsonController('/posts')
+  class PostController {
+    @Post('/')
+    @ResponseSchema(PostDto)
+    add(@Body() post: PostDto): PostDto {
+      if (post.title !== 'forgotten') post.id = 1;
+      return post;
+    }
+  }
+
+  const options = { controllers: [PostController], responseValidation: true };
+  const server = serve(() => create(options));
+
+  it('asks the server alone for what the client cannot send, as its two schemas say', async () => {
+    const added = await fetch(`${server.url}/posts`, jsonRequest({ title: 'A title' }));
+    expect([added.status, await added.json()]).toEqual([200, { id: 1, title: 'A title' }]);
+    // The id of the client is not read, so the response has none.
+    const forgotten = await fetch(`${server.url}/posts`, jsonRequest({ id: 5, title: 'forgotten' }));
+    expect(forgotten.status).toBe(500);
+
+    expect(classSchemasOf(await documentOf(options))).toEqual({
+      PostDto: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] },
+      PostDtoOutput: {
+        type: 'object',
+        properties: { id: { type: 'integer' }, title: { type: 'string' } },
+        required: ['id', 'title'],
+      },
+    });
+  });
+});
+
+describe.each(drivers)('a rule about the whole object on %s', (_driver, create) => {
+  const calls: string[] = [];
+  function watch(name: string): { validate: () => boolean } {
+    return {
+      validate: () => {
+        calls.push(name);
+        return true;
+      },
+    };
+  }
+
+  @ValidateObject(watch('both'), { name: 'both', properties: ['from', 'to'] })
+  @ValidateObject(watch('to'), { name: 'to', properties: ['to'] })
+  @ValidateObject(watch('whole'), { name: 'whole' })
+  class RangeDto {
+    @Expose({ groups: ['admin'] })
+    @IsDefined()
+    from: number;
+
+    @IsInt()
+    to: number;
+  }
+
+  @JsonController('/ranges')
+  class RangeController {
+    @Post('/')
+    @ResponseSchema(RangeDto)
+    add(@Body() range: RangeDto): RangeDto {
+      calls.push('action');
+      return range;
+    }
+  }
+
+  async function callsWith(options: RoutingControllersOptions): Promise<string[]> {
+    const server = await listen(create({ ...options, controllers: [RangeController], responseValidation: true }));
+    try {
+      calls.length = 0;
+      const response = await fetch(`${server.url}/ranges`, jsonRequest({ from: 1, to: 2 }));
+      expect(response.status).toBe(200);
+      return [...calls];
+    } finally {
+      await server.close();
+    }
+  }
+
+  it('runs when every property that it lists is validated, and always when it lists none', async () => {
+    const groups = { groups: ['admin'] };
+
+    expect(await callsWith({})).toEqual(['to', 'whole', 'action', 'to', 'whole']);
+    expect(await callsWith({ plainToInstanceOptions: groups })).toEqual([
+      ...['both', 'to', 'whole'],
+      'action',
+      ...['to', 'whole'],
+    ]);
+    expect(await callsWith({ plainToInstanceOptions: groups, instanceToPlainOptions: groups })).toEqual([
+      ...['both', 'to', 'whole'],
+      'action',
+      ...['both', 'to', 'whole'],
+    ]);
+  });
+});
+
+describe.each(drivers)('an error of the application in the validation of a response on %s', (_driver, create) => {
+  class BrokenDto {
+    @Transform(
+      () => {
+        throw new RangeError('A bug of the application.');
+      },
+      { toClassOnly: true },
+    )
+    @IsString()
+    name: string;
+  }
+
+  @JsonController('/broken')
+  class BrokenController {
+    @Get('/')
+    @ResponseSchema(BrokenDto)
+    get(): unknown {
+      return { name: 'a' };
+    }
+  }
+
+  const errors: Error[] = [];
+  const server = serve(() =>
+    create({
+      controllers: [BrokenController],
+      responseValidation: true,
+      errorFormatter: (error, _action, response) => {
+        errors.push(error as Error);
+        return response;
+      },
+    }),
+  );
+
+  it('is that error, not a result that does not match', async () => {
+    const response = await fetch(`${server.url}/broken`);
+
+    expect([response.status, await response.json()]).toEqual([500, SERVER_ERROR]);
+    expect(errors.map(error => [error.name, error.message])).toEqual([['RangeError', 'A bug of the application.']]);
   });
 });
 

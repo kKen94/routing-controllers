@@ -202,6 +202,12 @@ export class ParamMetadata {
    */
   validatorOptions: ValidatorOptions | undefined;
 
+  /**
+   * Whether the errors of the parameter show its values, as the `validatorOptions` say, or would say for a parameter
+   * that is not validated: the error of a discriminator that names no class comes before the validation.
+   */
+  showsValue: boolean;
+
   // -------------------------------------------------------------------------
   // Constructor
   // -------------------------------------------------------------------------
@@ -243,7 +249,11 @@ export class ParamMetadata {
     this.usesClassTransformer = options.classTransformer ?? true;
     this.buildsInstance = this.usesClassTransformer && actionMetadata.options.transformRequest !== false;
     this.transformOptions = args.classTransform ?? options.plainToInstanceOptions;
-    this.validatorOptions = this.classType ? this.planValidation(options) : undefined;
+    const validation = this.planValidation(options);
+    // The option of the parameter, true or options, turns the validation on even when the server turns it off.
+    const isValidated = this.validate ?? options.validation ?? true;
+    this.validatorOptions = this.classType !== undefined && isValidated !== false ? validation : undefined;
+    this.showsValue = validation.validationError?.value !== false;
   }
 
   // -------------------------------------------------------------------------
@@ -264,11 +274,7 @@ export class ParamMetadata {
     return this.isArray || (this.explicitType !== undefined && this.designType === Array) ? 'class-array' : 'class';
   }
 
-  private planValidation(options: RoutingControllersOptions): ValidatorOptions | undefined {
-    if (this.validate === false) return undefined;
-    // The option of the parameter, true or options, turns the validation on even when the server turns it off.
-    const enabled = this.validate !== undefined || (options.validation ?? true) !== false;
-    if (!enabled) return undefined;
+  private planValidation(options: RoutingControllersOptions): ValidatorOptions {
     const own = typeof this.validate === 'object' ? this.validate : undefined;
     const merged = { ...(typeof options.validation === 'object' ? options.validation : undefined), ...own };
     if (!hidesValues(this.type)) return merged;

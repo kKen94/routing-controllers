@@ -24,8 +24,9 @@ const BUDGET = {
   // The tarball that npm publish uploads. The package runs on servers only: no browser bundle to measure. @RawBody(),
   // @RoutePrefix(), getResponseBody(), the body of the custom decorators and the priorities of @UseInterceptor(), with
   // their sections of the README, raised it from 238594 to 251712 bytes; the async iterables and the server-sent
-  // events, with theirs, to 263057 (23 December 2026).
-  tarball: 265_000,
+  // events, with theirs, to 263057; the names and the values of the client, the context, the discriminators, the lists
+  // of one and the checks of the classes, with theirs, to 283587 (23 December 2026).
+  tarball: 287_000,
 };
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -234,10 +235,10 @@ for (const [decorating, decoratingOpenApi, documenting, label] of documentations
 
 // The metadata of the decorators is plain data on the global object, which each build reads and changes through a
 // storage of its own: the controllers that one build decorated above are those that the other serves.
-const sharedMetadata = Reflect.get(globalThis, Symbol.for('@kken94/routing-controllers.metadata-args-storage.v1'));
+const sharedMetadata = Reflect.get(globalThis, Symbol.for('@kken94/routing-controllers.metadata-args-storage.v2'));
 check(
   Object.getPrototypeOf(sharedMetadata) === Object.prototype &&
-    sharedMetadata.version === 1 &&
+    sharedMetadata.version === 2 &&
     esm.getMetadataArgsStorage() !== cjs.getMetadataArgsStorage() &&
     esm.getMetadataArgsStorage().controllers === sharedMetadata.controllers &&
     cjs.getMetadataArgsStorage().controllers === sharedMetadata.controllers,

@@ -10,6 +10,7 @@ import type { OpenApiMetadataArgs } from '../interfaces/metadata-args/open-api-m
 import { UseMetadata } from '../metadata/use-metadata.js';
 import { getMetadataArgsStorage } from './metadata-args-storage.js';
 import type { AnyClass } from '../interfaces/class-constructor.type.js';
+import { nameOf } from '../utils/class-name.util.js';
 import { prefixedBaseRoute } from '../utils/route.util.js';
 
 /**
@@ -34,7 +35,8 @@ export class MetadataBuilder {
   // -------------------------------------------------------------------------
 
   /**
-   * Builds the metadata of the given controllers, in the order of the list.
+   * Builds the metadata of the given controllers, in the order of the list. A class that is no controller throws a
+   * `TypeError`, as in the two lists below: what the application expects of it would be missing without a sign.
    */
   buildControllerMetadata(classes: readonly AnyClass[]): ControllerMetadata[] {
     return this.createControllers(classes);
@@ -63,6 +65,7 @@ export class MetadataBuilder {
    */
   protected createMiddlewares(classes: readonly AnyClass[]): MiddlewareMetadata[] {
     const middlewares = getMetadataArgsStorage().filterMiddlewareMetadatasForClasses(classes);
+    this.checkListed('middlewares', classes, middlewares, '@Middleware()');
     return middlewares.map(middlewareArgs => new MiddlewareMetadata(middlewareArgs));
   }
 
@@ -71,6 +74,7 @@ export class MetadataBuilder {
    */
   protected createInterceptors(classes: readonly AnyClass[]): InterceptorMetadata[] {
     const interceptors = getMetadataArgsStorage().filterInterceptorMetadatasForClasses(classes);
+    this.checkListed('interceptors', classes, interceptors, '@Interceptor()');
     return interceptors.map(
       interceptorArgs =>
         new InterceptorMetadata({
@@ -85,6 +89,7 @@ export class MetadataBuilder {
    */
   protected createControllers(classes: readonly AnyClass[]): ControllerMetadata[] {
     const controllers = getMetadataArgsStorage().filterControllerMetadatasForClasses(classes);
+    this.checkListed('controllers', classes, controllers, '@Controller() or @JsonController()');
     return controllers.map(controllerArgs => {
       const { target, route } = controllerArgs;
       const ancestry = this.getAncestry(target);
@@ -214,6 +219,31 @@ export class MetadataBuilder {
   // -------------------------------------------------------------------------
   // Private Methods
   // -------------------------------------------------------------------------
+
+  /**
+   * Throws a `TypeError` that names every class of a list without the decorator of that list.
+   *
+   * @param option - The option that gives the list.
+   * @param classes - The classes of the list.
+   * @param found - The metadata that the decorators of the list declared for them.
+   * @param decorators - The decorators of the list, as the message names them.
+   */
+  private checkListed(
+    option: 'controllers' | 'middlewares' | 'interceptors',
+    classes: readonly AnyClass[],
+    found: readonly { target: AnyClass }[],
+    decorators: string,
+  ): void {
+    const declared = new Set(found.map(({ target }) => target));
+    const others = classes.filter(cls => !declared.has(cls));
+    if (others.length === 0) return;
+    throw new TypeError(
+      `The ${option} option lists classes that are no ${option}: ${others.map(nameOf).join(', ')}. Each class of the ` +
+        `list needs ${decorators} itself: leave out a class without it, such as a service or a base class. If a ` +
+        'class has it, another major version of @kken94/routing-controllers decorated it, whose metadata this one ' +
+        'does not read.',
+    );
+  }
 
   /**
    * The class and its ancestors, nearest first.

@@ -6,6 +6,9 @@ import type { ParamType } from '../interfaces/param-type.type.js';
 import type { ParamMetadata } from '../metadata/param-metadata.js';
 import { getDesignType, isBuiltInType } from '../utils/design-types.util.js';
 import { successMediaType } from '../utils/media-type.util.js';
+import type { ClassNames } from '../utils/plain-names.util.js';
+import { isPlainObject } from '../utils/plain-object.util.js';
+import { stringFormOf } from '../utils/string-form.util.js';
 import type {
   OperationObject,
   ParameterLocation,
@@ -21,7 +24,7 @@ import type { OperationPlan, PathParamPlan } from './interfaces/operation-plan.i
 import type { ComponentSchemas, SchemaDirection } from './utils/component-schemas.util.js';
 import { describeValue } from './utils/describe-value.util.js';
 import { ordered } from './utils/document.util.js';
-import { cloneData, isPlainObject, mergeValue } from './utils/merge.util.js';
+import { cloneData, mergeValue } from './utils/merge.util.js';
 import { ERROR_SCHEMA_NAMES, errorResponses } from './utils/problem-details-schemas.util.js';
 import { schemaRef } from './utils/references.util.js';
 import { StandardJsonSchemas } from './standard-json-schemas.js';
@@ -42,11 +45,6 @@ const PARAMETER_CLASSES: ReadonlySet<ParamType> = new Set<ParamType>(['queries',
  * and the security schemes.
  */
 const IGNORED_HEADERS: ReadonlySet<string> = new Set(['accept', 'content-type', 'authorization']);
-
-/**
- * The types that the property of a parameter class is converted to from its string; any other type is read as JSON.
- */
-const STRING_TYPES: ReadonlySet<unknown> = new Set<unknown>([String, Number, Boolean, Date, Array]);
 
 /**
  * The order of the fields of an operation in the specification, which the output follows.
@@ -72,15 +70,20 @@ const OPERATION_FIELDS = [
 export class OperationWriter {
   private readonly options: OpenApiOptions;
   private readonly components: ComponentSchemas;
+  private readonly names: ClassNames;
 
   /**
    * The JSON Schemas of the validators of the `schema` option, whose definitions the document adds to its components.
    */
   readonly standardSchemas: StandardJsonSchemas;
 
-  constructor(options: OpenApiOptions, components: ComponentSchemas) {
+  /**
+   * @param names - The names of the properties in the schemas of the requests.
+   */
+  constructor(options: OpenApiOptions, components: ComponentSchemas, names: ClassNames) {
     this.options = options;
     this.components = components;
+    this.names = names;
     this.standardSchemas = new StandardJsonSchemas(
       name => Object.hasOwn(components.schemas, name) || ERROR_SCHEMA_NAMES.has(name),
     );
@@ -227,9 +230,8 @@ export class OperationWriter {
 
   /**
    * The parameters of a decorator that reads an object of values, such as `@QueryParams()`: one per property of the
-   * schema of its class, or of the object schema of its `schema` option. The server converts the string of each to
-   * the type of the property of the class, and parses it as JSON when that type is a class or an object; a schema
-   * receives the strings. Object, from an interface or `any`, describes no parameter.
+   * schema of its class, or of the object schema of its `schema` option. Object, from an interface or `any`, describes
+   * no parameter, and neither does a class whose discriminator chooses among others.
    */
   private propertyParameters(param: ParamMetadata, location: ParameterLocation): ParameterObject[] {
     const target = param.classType;
@@ -241,18 +243,36 @@ export class OperationWriter {
           : this.components.schemas[this.components.nameOf(target, 'input')];
     const properties = isPlainObject(schema?.properties) ? schema.properties : {};
     const required = Array.isArray(schema?.required) ? schema.required : [];
-    return Object.entries(properties).map(([name, property]) => {
-      const type = target === undefined ? undefined : getDesignType(target.prototype as object, name);
-      const propertySchema = cloneData(property) as SchemaObject;
-      return parameterObject(
+    return Object.entries(properties).map(([name, property]) =>
+      parameterObject(
         name,
         location,
         location === 'path' || required.includes(name),
-        type === undefined || STRING_TYPES.has(type)
-          ? { schema: propertySchema }
-          : { content: { 'application/json': { schema: propertySchema } } },
-      );
-    });
+        this.propertyValue(target, name, location, cloneData(property) as SchemaObject),
+      ),
+    );
+  }
+
+  /**
+   * How a parameter gives the value of a property of a class. The server converts the string to the type of the
+   * property, or parses it as JSON when that is a class or an object; a schema receives the strings. A query gives the
+   * properties inside a path, as `@Expose({ path: ['page', 'size'] })` has one, as `page[size]`.
+   */
+  private propertyValue(
+    target: AnyClass | undefined,
+    name: string,
+    location: ParameterLocation,
+    schema: SchemaObject,
+  ): Omit<ParameterObject, 'name' | 'in' | 'required'> {
+    if (target === undefined) return { schema };
+    const names = this.names.of(target);
+    const property = names.propertyAt([name]);
+    const type = property === undefined ? undefined : getDesignType(target.prototype as object, property);
+    if (type === undefined && location === 'query' && names.leadsInside([name])) {
+      return { style: 'deepObject', explode: true, schema };
+    }
+    const form = stringFormOf(type, property === undefined ? [] : names.rulesOf(property));
+    return form === 'json' ? { content: { 'application/json': { schema } } } : { schema };
   }
 
   /**
@@ -384,7 +404,7 @@ function parameterObject(
   name: string,
   location: ParameterLocation,
   required: boolean,
-  value: Pick<ParameterObject, 'schema' | 'content'>,
+  value: Omit<ParameterObject, 'name' | 'in' | 'required'>,
 ): ParameterObject {
   return { name, in: location, required, ...value };
 }

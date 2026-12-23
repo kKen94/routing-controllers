@@ -22,7 +22,8 @@ export class ResponseValidationError extends Error {
 
   /**
    * The errors that class-validator returned for the first class of the `@ResponseSchema()` that the result had to
-   * match. For an array, one error per invalid item, whose property is the index of the item.
+   * match, with the names and the values that would have gone out. For an array, one error per invalid item, whose
+   * property is its position.
    */
   readonly errors: ValidationError[];
 

@@ -127,7 +127,7 @@ describe('operations', () => {
         {
           name: 'range',
           in: 'query',
-          required: false,
+          required: true,
           content: { 'application/json': { schema: { $ref: '#/components/schemas/Range' } } },
         },
         { name: 'order', in: 'query', required: false, schema: { type: ['string', 'null'] } },

@@ -3,6 +3,7 @@ import {
   IsBoolean,
   IsDate,
   IsNumber,
+  IsOptional,
   IsString,
   MaxLength,
   Min,
@@ -130,6 +131,7 @@ describe('action parameters', () => {
     @IsBoolean()
     showAll: boolean = true;
 
+    @IsOptional()
     @ValidateNested()
     @Type(() => NestedQueryClass)
     myObject: NestedQueryClass;

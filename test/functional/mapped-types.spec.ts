@@ -167,7 +167,7 @@ describe.each(drivers)('the classes of the mapped types on %s', (_driver, create
       'Request body is invalid: source (isLength)',
     );
     expect((await send('POST', '/audited', { ...user, email_address: 'ann' })).body.detail).toBe(
-      'Request body is invalid: email (isEmail)',
+      'Request body is invalid: email_address (isEmail)',
     );
   });
 
@@ -189,7 +189,8 @@ describe('the OpenAPI document of the classes of the mapped types', () => {
     const document = await documentOf(options);
     const schemas = document.components?.schemas ?? {};
 
-    // PartialType makes each property optional with @IsOptional(), which lets null through too.
+    // PartialType makes each property optional with @IsOptional(), which lets null through too. The class gives the role
+    // a default, which a body without one gets.
     expect(schemas.UpdateUserDto).toEqual({
       type: 'object',
       properties: {
@@ -197,12 +198,11 @@ describe('the OpenAPI document of the classes of the mapped types', () => {
         email_address: { type: ['string', 'null'], format: 'email' },
         address: { anyOf: [{ $ref: '#/components/schemas/AddressDto' }, { type: 'null' }] },
         password: { type: ['string', 'null'] },
-        role: { type: ['integer', 'null'] },
+        role: { type: ['integer', 'null'], default: 1 },
       },
     });
     expect(schemas.PublicUserDto?.properties).not.toHaveProperty('password');
-    // A nested object is required only with @IsDefined(): its rules skip undefined.
-    expect(schemas.PublicUserDto?.required).toEqual(['name', 'email_address', 'role']);
+    expect(schemas.PublicUserDto?.required).toEqual(['name', 'email_address', 'address']);
     expect(schemas.AddressDto).toEqual({
       type: 'object',
       properties: { city: { type: 'string' } },

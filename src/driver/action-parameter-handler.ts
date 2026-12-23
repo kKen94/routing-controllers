@@ -1,10 +1,9 @@
-import { MaxDepthExceededError, plainToInstance } from '@kken94/class-transformer';
-import { ValidationDepthExceededError, ValidationError, type ValidatorOptions } from '@kken94/class-validator';
+import type { IncomingHttpHeaders } from 'node:http';
+import { DiscriminatorError, MaxDepthExceededError, plainToInstance } from '@kken94/class-transformer';
+import { ValidationDepthExceededError, type ValidationError, type ValidatorOptions } from '@kken94/class-validator';
 import type { Action } from '../interfaces/action.interface.js';
-import type { AnyClass } from '../interfaces/class-constructor.type.js';
 import type { ParamType } from '../interfaces/param-type.type.js';
 import type { BaseDriver } from './base-driver.js';
-import { ParameterParseJsonError } from '../error/parameter-parse-json-error.js';
 import type { ParamMetadata } from '../metadata/param-metadata.js';
 import { ParamRequiredError } from '../error/param-required-error.js';
 import { ParamValidationError } from '../error/param-validation-error.js';
@@ -14,9 +13,15 @@ import { ParamDepthExceededError } from '../error/param-depth-exceeded-error.js'
 import { ParamNormalizationError } from '../error/param-normalization-error.js';
 import { ParamSchemaError } from '../error/param-schema-error.js';
 import type { StandardSchemaV1 } from '../interfaces/standard-schema.type.js';
-import { getDesignType } from '../utils/design-types.util.js';
-import { parseDateTime, parseDecimal } from '../utils/strict-conversions.util.js';
+import { clientErrors } from '../utils/client-errors.util.js';
+import { convertString, parseJson } from '../utils/convert-string.util.js';
+import { discriminatorError } from '../utils/discriminator-error.util.js';
+import { bareMediaType } from '../utils/media-type.util.js';
+import { namesOfParam } from '../utils/plain-names.util.js';
+import { isPlainObject } from '../utils/plain-object.util.js';
 import { validateInstance } from '../utils/validate-instance.util.js';
+import { errorsOfItems } from './list-errors.js';
+import { builtClassOf, convertStrings, listFormValues } from './named-strings.js';
 
 /**
  * The parameter types whose value is an object that the framework gives even when the request has nothing for it,
@@ -56,10 +61,23 @@ const STRING_LIST_TYPES: ReadonlySet<ParamType> = new Set<ParamType>(['query', '
 const QUERY_TYPES: ReadonlySet<ParamType> = new Set<ParamType>(['query', 'queries']);
 
 /**
+ * The media types of the forms, whose bodies cannot tell one value from a list.
+ */
+const FORM_MEDIA_TYPES: ReadonlySet<string> = new Set(['application/x-www-form-urlencoded', 'multipart/form-data']);
+
+/**
  * How the errors about a parameter name it: its name, else its decorator.
  */
 function labelOf(param: ParamMetadata): string {
   return param.name ?? param.decorator;
+}
+
+/**
+ * An instance made of a plain value, with the errors of its validation: those of what the client sent.
+ */
+interface BuiltValue {
+  readonly instance: unknown;
+  readonly errors: ValidationError[];
 }
 
 /**
@@ -111,7 +129,7 @@ export class ActionParameterHandler<T extends BaseDriver> {
     // A schema runs on a missing value too, so that its defaults apply.
     if (param.schema !== undefined) return this.validateSchema(value, param.schema, param);
     if (value === null || value === undefined) return value;
-    return this.normalizeParamValue(value, param);
+    return this.normalizeParamValue(value, param, action);
   }
 
   // -------------------------------------------------------------------------
@@ -140,7 +158,7 @@ export class ActionParameterHandler<T extends BaseDriver> {
   /**
    * Converts the value to the type of the parameter, and builds and validates its class instances.
    */
-  protected async normalizeParamValue(value: unknown, param: ParamMetadata): Promise<unknown> {
+  protected async normalizeParamValue(value: unknown, param: ParamMetadata, action: Action): Promise<unknown> {
     switch (param.conversion) {
       case 'scalar':
         return this.normalizeScalarValue(value, param);
@@ -149,20 +167,20 @@ export class ActionParameterHandler<T extends BaseDriver> {
         return this.normalizeArrayValue(value, param);
 
       case 'json':
-        return this.parseValue(value, labelOf(param));
+        return parseJson(value, labelOf(param));
 
       case 'class':
-        return this.buildInstance(this.prepareObjectValue(value, param), param);
+        return this.buildInstance(this.prepareObjectValue(value, param, action), param, action);
 
       case 'class-array': {
         // A repeated query parameter gives a list of strings, each parsed as a single value is.
         const parsed =
           param.type === 'query' && Array.isArray(value)
-            ? value.map((item: unknown) => this.parseValue(item, labelOf(param)))
-            : this.parseValue(value, labelOf(param));
+            ? value.map((item: unknown) => parseJson(item, labelOf(param)))
+            : parseJson(value, labelOf(param));
         // A single item, such as one query value, is a list of one.
         const items = Array.isArray(parsed) ? (parsed as unknown[]) : [parsed];
-        return this.buildInstances(items, param);
+        return this.buildInstances(items, param, action);
       }
 
       // handle() gives the value of a parameter with a schema to the validator of the schema.
@@ -177,7 +195,7 @@ export class ActionParameterHandler<T extends BaseDriver> {
    * first. A rejected value is a ParamSchemaError; a validator that throws rejects, as a server error.
    */
   protected async validateSchema(value: unknown, schema: StandardSchemaV1, param: ParamMetadata): Promise<unknown> {
-    const input = param.parse ? this.parseValue(value, labelOf(param)) : value;
+    const input = param.parse ? parseJson(value, labelOf(param)) : value;
     // The validator answers at once, or with a promise.
     const result = await schema['~standard'].validate(input);
     if (result.issues !== undefined) throw new ParamSchemaError(param, result.issues);
@@ -225,7 +243,7 @@ export class ActionParameterHandler<T extends BaseDriver> {
     const parameterName = labelOf(param);
     const parameterType = param.targetName;
     if (typeof value === 'string') {
-      return this.normalizeStringValue(value, parameterName, parameterType, QUERY_TYPES.has(param.type));
+      return convertString(value, parameterType, parameterName, QUERY_TYPES.has(param.type));
     }
     // A JSON number for a Date, which class-transformer used to build.
     if (parameterType === 'date' && typeof value === 'number') {
@@ -240,133 +258,85 @@ export class ActionParameterHandler<T extends BaseDriver> {
   }
 
   /**
-   * Converts a string to a number, a boolean or a Date, strictly: a number from a finite decimal number, such as `42`
-   * or `-1.5e3`, a boolean from `true`, `1`, `false` or `0`, and a Date from a date-time of RFC 3339 with an offset,
-   * such as `2026-12-16T10:00:00Z`, whose fields are a real date and time. The empty string is a boolean, true, only
-   * from the query string, where `?debug` is a flag. Anything else, a blank string, `0x10`, `Infinity` or a date
-   * without an offset included, is a `ParamNormalizationError`.
+   * The value of a class parameter before its instance is built: parsed when it is a string. The strings of a query, of
+   * headers, cookies and route parameters are converted by the properties of the class, and the single values of a form
+   * become lists where the class expects one, both in a copy: the request keeps its own objects.
    */
-  protected normalizeStringValue(
-    value: string,
-    parameterName: string,
-    parameterType: string,
-    fromQuery: boolean,
-  ): unknown {
-    switch (parameterType) {
-      case 'number': {
-        const number = parseDecimal(value);
-        if (number === undefined) throw new ParamNormalizationError(parameterName, parameterType);
-        return number;
-      }
-
-      case 'boolean':
-        if (value === 'true' || value === '1' || (value === '' && fromQuery)) {
-          return true;
-        } else if (value === 'false' || value === '0') {
-          return false;
-        } else {
-          throw new ParamNormalizationError(parameterName, parameterType);
-        }
-
-      case 'date': {
-        const date = parseDateTime(value);
-        if (date === undefined) throw new ParamNormalizationError(parameterName, parameterType);
-        return date;
-      }
-
-      case 'string':
-      default:
-        return value;
-    }
-  }
-
-  /**
-   * Parses string value into a JSON object.
-   */
-  protected parseValue(value: unknown, label: string): unknown {
-    if (typeof value !== 'string') return value;
-    try {
-      return JSON.parse(value) as unknown;
-    } catch (error) {
-      throw new ParameterParseJsonError(label, { cause: error });
-    }
-  }
-
-  /**
-   * The value of a class parameter before its instance is built: parsed when it is a string, and for the objects of
-   * strings such as the query, a copy whose strings are converted to the types of the properties of the class. The
-   * request keeps its own objects.
-   */
-  protected prepareObjectValue(value: unknown, param: ParamMetadata): unknown {
-    const parsed = this.parseValue(value, labelOf(param));
-    const cls = param.classType;
-    if (!STRING_MAP_TYPES.has(param.type) || cls === undefined || typeof parsed !== 'object' || parsed === null) {
+  protected prepareObjectValue(value: unknown, param: ParamMetadata, action: Action): unknown {
+    const parsed = parseJson(value, labelOf(param));
+    if (param.classType === undefined || typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
       return parsed;
     }
-    // No prototype: a key such as __proto__ is a plain key of the copy, as in the request.
-    const copy = Object.create(null) as Record<string, unknown>;
-    const fromQuery = QUERY_TYPES.has(param.type);
-    for (const [key, item] of Object.entries(parsed)) {
-      const propertyType = typeof item === 'string' ? getDesignType(cls.prototype as object, key) : undefined;
-      copy[key] =
-        propertyType === undefined ? item : this.normalizeProperty(item as string, key, propertyType, fromQuery);
-    }
-    return copy;
-  }
-
-  /**
-   * Converts the string of one property to the type of the property: `fromQuery` tells whether it comes from the query
-   * string, where the empty string of a boolean is a flag.
-   */
-  protected normalizeProperty(value: string, key: string, type: AnyClass, fromQuery: boolean): unknown {
-    if (type === String || type === Number || type === Boolean || type === Date) {
-      return this.normalizeStringValue(value, key, type.name.toLowerCase(), fromQuery);
-    }
-    if (type === Array) return [value];
-    // An object or a class, given as JSON; class-transformer builds the nested instance from it.
-    return this.parseValue(value, key);
+    const isStringMap = STRING_MAP_TYPES.has(param.type);
+    if (!isStringMap && !(param.type === 'body' && isPlainObject(parsed) && isForm(action))) return parsed;
+    const cls = builtClassOf(param.classType, parsed);
+    const names = namesOfParam(param).of(cls);
+    return isStringMap
+      ? convertStrings(parsed, cls, names, QUERY_TYPES.has(param.type))
+      : listFormValues(parsed, cls, names);
   }
 
   /**
    * Builds the instance of a class parameter and validates it.
    */
-  protected async buildInstance(value: unknown, param: ParamMetadata): Promise<unknown> {
-    const instance = this.toInstance(value, param);
-    if (param.validatorOptions !== undefined) {
-      await this.validateValue(instance, optionsFor(instance, value, param.validatorOptions), param);
-    }
+  protected async buildInstance(value: unknown, param: ParamMetadata, action: Action): Promise<unknown> {
+    const { instance, errors } = await this.buildValue(value, param, action, param.validatorOptions ?? {});
+    if (errors.length > 0) throw new ParamValidationError(param, errors);
     return param.buildsInstance ? instance : value;
   }
 
   /**
-   * Builds and validates the instances of an array parameter. An invalid item gives one error whose property is its
-   * index and whose children are its errors, as class-validator reports the items of an array property.
+   * Builds and validates the instances of an array parameter, one after the other, until enough values failed.
    */
-  protected async buildInstances(items: unknown[], param: ParamMetadata): Promise<unknown[]> {
-    const instances = items.map(item => this.toInstance(item, param));
-    const options = param.validatorOptions;
-    if (options !== undefined) {
-      const errors: ValidationError[] = [];
-      for (const [index, instance] of instances.entries()) {
-        const children = await this.validateItem(instance, optionsFor(instance, items[index], options), param);
-        if (children.length > 0) errors.push(this.itemError(index, items[index], instances, children, options));
-      }
-      if (errors.length > 0) throw new ParamValidationError(param, errors);
-    }
+  protected async buildInstances(items: unknown[], param: ParamMetadata, action: Action): Promise<unknown[]> {
+    const instances: unknown[] = [];
+    const errors = await errorsOfItems(
+      items,
+      param.validatorOptions ?? { validationError: { value: param.showsValue } },
+      async (item, options) => {
+        const built = await this.buildValue(item, param, action, options);
+        instances.push(built.instance);
+        return built.errors;
+      },
+      { target: instances },
+    );
+    if (errors.length > 0) throw new ParamValidationError(param, errors);
     return param.buildsInstance ? instances : items;
+  }
+
+  /**
+   * Builds the instance of a plain value, and validates it when the parameter is validated. A value whose discriminator
+   * names no class has no instance, and that error alone, whether the parameter is validated or not.
+   */
+  protected async buildValue(
+    value: unknown,
+    param: ParamMetadata,
+    action: Action,
+    options: ValidatorOptions,
+  ): Promise<BuiltValue> {
+    let instance: unknown;
+    try {
+      instance = this.toInstance(value, param, action);
+    } catch (error) {
+      if (!(error instanceof DiscriminatorError)) throw error;
+      return { instance, errors: [discriminatorError(error, param.showsValue ? value : undefined)] };
+    }
+    if (param.validatorOptions === undefined) return { instance, errors: [] };
+    const errors = await this.validateItem(instance, optionsFor(instance, value, action, options, param), param);
+    return { instance, errors: clientErrors(errors, value) };
   }
 
   /**
    * The instance of the class of the parameter for a plain value. A value that is not a plain object is kept, for the
    * validation to reject it. A value nested deeper than class-transformer builds is a 400.
    */
-  protected toInstance(value: unknown, param: ParamMetadata): unknown {
+  protected toInstance(value: unknown, param: ParamMetadata, action: Action): unknown {
     const cls = param.classType;
     if (cls === undefined || !param.usesClassTransformer) return value;
     if (typeof value !== 'object' || value === null || Array.isArray(value) || value instanceof cls) return value;
     try {
       // class-transformer creates the instance with no arguments.
-      return plainToInstance(cls as new () => object, value, param.transformOptions);
+      return plainToInstance(cls as new () => object, value, { context: action, ...param.transformOptions });
     } catch (error) {
       if (error instanceof MaxDepthExceededError) {
         throw new ParamDepthExceededError(param, error.maxDepth, { cause: error });
@@ -376,16 +346,9 @@ export class ActionParameterHandler<T extends BaseDriver> {
   }
 
   /**
-   * Validates the instance of a parameter. A value that is not an object, or is an array, cannot be the instance of
-   * the class of the parameter, and is an error too. A validator that throws rejects.
-   */
-  protected async validateValue(value: unknown, options: ValidatorOptions, param: ParamMetadata): Promise<void> {
-    const errors = await this.validateItem(value, options, param);
-    if (errors.length > 0) throw new ParamValidationError(param, errors);
-  }
-
-  /**
-   * The validation errors of one value of a parameter. A value nested deeper than class-validator validates is a 400.
+   * The validation errors of one value of a parameter. A value that is not an object, or is an array, cannot be the
+   * instance of the class of the parameter, and is an error too. A value nested deeper than class-validator validates
+   * is a 400. A validator that throws rejects.
    */
   protected async validateItem(
     value: unknown,
@@ -401,35 +364,32 @@ export class ActionParameterHandler<T extends BaseDriver> {
       throw error;
     }
   }
-
-  /**
-   * The error of an invalid item of an array parameter. As class-validator does for the items of an array property,
-   * its target, when exposed, is the array, and its value, unless hidden, is the item.
-   */
-  protected itemError(
-    index: number,
-    value: unknown,
-    instances: unknown[],
-    children: ValidationError[],
-    options: ValidatorOptions,
-  ): ValidationError {
-    const error = new ValidationError();
-    if (options.validationError?.target === true) error.target = instances;
-    if (options.validationError?.value !== false) error.value = value;
-    error.property = String(index);
-    error.children = children;
-    error.constraints = {};
-    return error;
-  }
 }
 
 /**
- * The options of the validation of a value. A value that class-transformer did not copy, such as an instance that a
- * middleware put in the state or the session, is validated as it is, without the whitelist: class-validator would
- * delete its properties without rules, from the object that the application shares with every other request.
+ * The options of the validation of a value, with the names that the client uses. A value that class-transformer did
+ * not build, such as an instance that a middleware put in the state or the session, has the names of its class, and is
+ * validated as it is, without the whitelist: class-validator would delete its properties without rules, from the object
+ * that the application shares with every other request.
  */
-function optionsFor(instance: unknown, value: unknown, options: ValidatorOptions): ValidatorOptions {
-  return instance === value ? { ...options, whitelist: false, forbidNonWhitelisted: false } : options;
+function optionsFor(
+  instance: unknown,
+  value: unknown,
+  action: Action,
+  options: ValidatorOptions,
+  param: ParamMetadata,
+): ValidatorOptions {
+  return instance === value
+    ? { context: action, ...options, whitelist: false, forbidNonWhitelisted: false }
+    : { context: action, ...namesOfParam(param).validation, ...options };
+}
+
+/**
+ * Whether the body of a request came as a form.
+ */
+function isForm({ request }: Action): boolean {
+  const contentType = (request as { headers?: IncomingHttpHeaders }).headers?.['content-type'] ?? '';
+  return FORM_MEDIA_TYPES.has(bareMediaType(contentType));
 }
 
 /**
@@ -445,8 +405,5 @@ function hasScalarType(value: unknown, parameterType: string): boolean {
  * Whether a value is a list or a plain object, as JSON and the query parsers make them.
  */
 function isPlainStructure(value: unknown): boolean {
-  if (Array.isArray(value)) return true;
-  if (typeof value !== 'object' || value === null) return false;
-  const prototype: unknown = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
+  return Array.isArray(value) || isPlainObject(value);
 }

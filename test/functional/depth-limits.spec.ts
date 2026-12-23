@@ -1,5 +1,11 @@
-import { MaxDepthExceededError, Transform, Type } from '@kken94/class-transformer';
-import { IsInt, IsOptional, ValidateNested, ValidationDepthExceededError } from '@kken94/class-validator';
+import { MaxDepthExceededError, plainToInstance, Transform, Type } from '@kken94/class-transformer';
+import {
+  IsInt,
+  IsOptional,
+  toStandardSchema,
+  ValidateNested,
+  ValidationDepthExceededError,
+} from '@kken94/class-validator';
 import { Body, Get, JsonController, Post, QueryParam } from '../../src';
 import type { ErrorFormatter } from '../../src';
 import { drivers } from '../utilities/drivers';
@@ -57,6 +63,13 @@ class DepthController {
   // class-transformer may build deeper values here, so that class-validator meets the limit first.
   @Post('/validated')
   validated(@Body({ transform: { maxDepth: 1000 } }) node: Node): unknown {
+    return { depth: depthOf(node) };
+  }
+
+  @Post('/schema')
+  schema(
+    @Body({ schema: toStandardSchema(Node, { transform: plain => plainToInstance(Node, plain) }) }) node: Node,
+  ): unknown {
     return { depth: depthOf(node) };
   }
 
@@ -131,6 +144,14 @@ describe.each(drivers)('values nested deeper than the transformation and the val
     expect(await post('nodes', [chain(1), chain(65)])).toEqual(
       tooDeep('Request body is invalid: it is nested more than 64 levels deep.'),
     );
+  });
+
+  it('answers it with a 400 too when a schema that toStandardSchema() makes of the class checks the body', async () => {
+    expect(await post('schema', chain(64))).toEqual({ status: 200, body: { depth: 64 } });
+    expect(await post('schema', chain(65))).toMatchObject({
+      status: 400,
+      body: { name: 'ParamSchemaError', errors: [{ path: [] }] },
+    });
   });
 
   it('names the parameter whose value is too deep', async () => {

@@ -1,4 +1,4 @@
-import { Exclude, Expose, Type } from '@kken94/class-transformer';
+import { Discriminator, Exclude, Expose, Type } from '@kken94/class-transformer';
 import { IsEmail, IsInt, IsString, ValidateNested } from '@kken94/class-validator';
 import { Body, Get, getMetadataArgsStorage, JsonController, Post, QueryParam } from '../../src';
 import { OpenAPI, ResponseSchema, routingControllersToSpec } from '../../src/openapi';
@@ -51,7 +51,7 @@ describe('component schemas', () => {
           title: { type: 'string' },
           tags: { type: 'array', items: { $ref: '#/components/schemas/TagDto' } },
         },
-        required: ['title'],
+        required: ['title', 'tags'],
       },
       TagDto: { type: 'object', properties: { label: { type: 'string' } }, required: ['label'] },
     });
@@ -197,6 +197,65 @@ describe('component schemas', () => {
     });
   });
 
+  it('describes a class with a discriminator as one of the classes that it names, which every response tells', async () => {
+    @Discriminator({
+      property: 'kind',
+      subTypes: () => [
+        { name: 'circle', value: CircleDto },
+        { name: 'square', value: SquareDto },
+      ],
+    })
+    abstract class ShapeDto {}
+    class CircleDto extends ShapeDto {
+      @IsInt()
+      radius: number;
+    }
+    class SquareDto extends ShapeDto {
+      @IsInt()
+      side: number;
+    }
+    @JsonController('/shapes')
+    class ShapesController {
+      @Post('/')
+      @ResponseSchema(ShapeDto)
+      create(@Body() shape: ShapeDto) {
+        return shape;
+      }
+    }
+
+    const document = await documentOf({ controllers: [ShapesController] });
+    const one = (circle: string, square: string): object => ({
+      oneOf: [
+        {
+          $ref: `#/components/schemas/${circle}`,
+          properties: { kind: { const: 'circle' } },
+          required: ['kind'],
+        },
+        {
+          $ref: `#/components/schemas/${square}`,
+          properties: { kind: { const: 'square' } },
+          required: ['kind'],
+        },
+      ],
+      discriminator: {
+        propertyName: 'kind',
+        mapping: { circle: `#/components/schemas/${circle}`, square: `#/components/schemas/${square}` },
+      },
+    });
+    const circle = { type: 'object', properties: { radius: { type: 'integer' }, kind: { const: 'circle' } } };
+    const square = { type: 'object', properties: { side: { type: 'integer' }, kind: { const: 'square' } } };
+
+    // A request for a CircleDto itself needs no kind, and a response always has it.
+    expect(classSchemasOf(document)).toEqual({
+      ShapeDto: one('CircleDto', 'SquareDto'),
+      ShapeDtoOutput: one('CircleDtoOutput', 'SquareDtoOutput'),
+      CircleDto: { ...circle, required: ['radius'] },
+      CircleDtoOutput: { ...circle, required: ['radius', 'kind'] },
+      SquareDto: { ...square, required: ['side'] },
+      SquareDtoOutput: { ...square, required: ['side', 'kind'] },
+    });
+  });
+
   it('rejects a response schema whose Output name another class has', () => {
     class AccountDto {
       @IsString()
@@ -280,7 +339,7 @@ describe('component schemas', () => {
       lines: { type: 'array', items: { $ref: '#/components/schemas/LineDto' } },
     });
     // Without the metadata of @Type(), the class of the items is unknown.
-    const unknownItems = { lines: { type: 'array' } };
+    const unknownItems = { lines: { type: 'array', items: { type: 'object' } } };
     expect(
       await linesOf({ controllers: [OrdersController] }, { schemas: { classTransformerMetadataStorage: null } }),
     ).toEqual(unknownItems);

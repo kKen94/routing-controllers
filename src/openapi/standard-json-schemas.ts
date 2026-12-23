@@ -2,8 +2,9 @@
 
 import { isDeepStrictEqual } from 'node:util';
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from '../interfaces/standard-schema.type.js';
+import { isPlainObject } from '../utils/plain-object.util.js';
 import type { SchemaObject } from './interfaces/open-api-document.interface.js';
-import { cloneData, isPlainObject } from './utils/merge.util.js';
+import { cloneData } from './utils/merge.util.js';
 import { mapRefs, refsOf, schemaRef } from './utils/references.util.js';
 
 /**
