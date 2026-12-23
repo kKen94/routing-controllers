@@ -113,7 +113,7 @@ With esbuild and tsx, give each parameter its [`type`](parameters.md#the-type-op
 properties of the classes of `@QueryParams()` and the like then receive the strings of the request unconverted.
 
 Vitest keeps the code that it compiled, and does not see that `tsconfig.json` changed: run `vitest --clearCache` after
-you change these settings. Tried with TypeScript 6.0, swc 1.16, esbuild 0.28, tsx 4.23, Vite 8.4 and Vitest 5.1.
+you change these settings. Tried with TypeScript 6.0 and 7.1, swc 1.16, esbuild 0.28, tsx 4.23, Vite 8.4 and Vitest 5.1.
 
 The decorators of this package need `experimentalDecorators`, and throw a `TypeError` that says so without it: standard
 decorators, the ones that TypeScript compiles by default, have none for parameters.
