@@ -60,11 +60,13 @@ const app = createExpressServer({
 });
 ```
 
-`whitelist` strips the properties that have no rule, and `forbidNonWhitelisted` rejects them. `validate: false` on a
-parameter, or `validation: false` on the server, turns validation off; `validate: true`, or options, on a parameter turn
-it on for that parameter even then. The whitelist strips the instance that class-transformer builds from the request,
-never an object of your application: a value that already is an instance of the class of the parameter, such as a user
-in the session or the state, is validated without `whitelist` and `forbidNonWhitelisted`, and left as it is.
+`whitelist` strips the properties that have no rule. `forbidNonWhitelisted` rejects them, and the keys that
+class-transformer takes from no request: those of an excluded property and of a getter, and `firstName` where the client
+must write `first_name`. `validate: false` on a parameter, or `validation: false` on the server, turns validation off;
+`validate: true`, or options, on a parameter turn it on for that parameter even then. The whitelist strips the instance
+that class-transformer builds from the request, never an object of your application: a value that already is an instance
+of the class of the parameter, such as a user in the session or the state, is validated without `whitelist` and
+`forbidNonWhitelisted`, and left as it is.
 
 ## One of several classes
 
@@ -235,6 +237,41 @@ option, in `plainToInstanceOptions`, `validation` or the options of the paramete
 `ParamDepthExceededError`, whose `detail` names the limit: such a value is made to exhaust the stack of the server, and
 is no data that an action expects. A result of an action that is nested that deep, such as one that refers to itself, is
 a fault of the server: a 500.
+
+## Refusing a value in a transform
+
+A `@Transform()` that cannot make its value throws a `TransformationError`, and says what the value must be:
+
+```typescript
+import { Transform, TransformationError } from '@kken94/class-transformer';
+import { IsInstance } from '@kken94/class-validator';
+
+export class Preferences {
+  @Transform(
+    ({ value }) => {
+      try {
+        return new Intl.Locale(value as string);
+      } catch (cause) {
+        // The first argument has the keys inside the value that lead to what is wrong: none here.
+        throw new TransformationError([], 'must be a language tag, such as it-IT', { cause });
+      }
+    },
+    { toClassOnly: true },
+  )
+  @IsInstance(Intl.Locale)
+  language!: Intl.Locale;
+}
+```
+
+The client gets a 400 `ParamValidationError`, with the place that the value has in what it sent. The body
+`{ "language": "it_IT" }` gives the `detail`
+`Request body is invalid: language (language must be a language tag, such as it-IT)`, and an error whose constraint is
+`transformation`. It is the only error of a body, or of an item of a list body, since class-transformer stops there: to
+report every wrong value at once, return the value as it came, and let `@IsInstance()` refuse it, as in
+[Values of other libraries](#values-of-other-libraries).
+
+An `HttpError` that a `@Transform()` throws keeps its status. Any other error is a fault of the server, a 500, and so is
+a `TransformationError` that comes from the code of an action.
 
 ## What validation never skips
 
@@ -467,8 +504,9 @@ place for it.
 ## Values of other libraries
 
 A result that holds an `ObjectId`, a decimal or a date of another library goes out as `JSON.stringify()` writes it, with
-the `toJSON()` of its class, and needs no decorator. A body gives such a value as text: a `@Transform()` that makes it
-only from text that is right, with `@IsInstance()`, answers anything else with a 400:
+the `toJSON()` of its class, and needs no decorator. A request gives such a value as text, in a body as in the class of
+a query, of headers, of cookies or of route parameters. A `@Transform()` that makes it only from text that is right,
+with `@IsInstance()`, answers anything else with a 400:
 
 ```typescript
 import { Transform } from '@kken94/class-transformer';
@@ -487,6 +525,6 @@ export class PostUpdate {
 }
 ```
 
-`@Type(() => ObjectId)` is not for a body: of an object such as `{}` it would make a new, random id, which the
+`@Type(() => ObjectId)` is not for a request: of an object such as `{}` it would make a new, random id, which the
 validation accepts. class-transformer says more on the
 [values of other libraries](https://github.com/kKen94/class-transformer/blob/main/docs/values.md#values-of-other-libraries).

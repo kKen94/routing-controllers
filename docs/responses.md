@@ -281,7 +281,7 @@ export class UserController {
 
 const app = createExpressServer({
   controllers: [UserController],
-  // Also refuses the properties that the classes do not declare, such as a password that an entity carries.
+  // Also refuses the properties that the classes exclude or do not declare, such as the password of an entity.
   responseValidation: { whitelist: true, forbidNonWhitelisted: true },
   errorFormatter: (error, action, response) => {
     // The message names the properties and their rules, never their values: the errors would log the password.
@@ -315,9 +315,9 @@ NDJSON and the server-sent events are not validated.
 
 The results are validated, never changed. `whitelist` alone would strip nothing from what goes out, while it seems to,
 so it is a startup error: add `forbidNonWhitelisted: true`, as above, to refuse a result with properties that the
-classes do not declare. So is a class that would refuse every result, or not check a property of it: one without
-validation rules, while `forbidUnknownValues`, the default, rejects such values, or one with a `@ValidateNested()`
-property whose class class-transformer cannot know. The error lists the actions, as for
+classes exclude or do not declare. So is a class that would refuse every result, or not check a property of it: one
+without validation rules, while `forbidUnknownValues`, the default, rejects such values, or one with a
+`@ValidateNested()` property whose class class-transformer cannot know. The error lists the actions, as for
 [parameters](validation.md#what-validation-never-skips). To send only what a class declares, use `@Exclude()` and
 `@Expose()` of [class-transformer](validation.md#transforming-parameters-and-results).
 

@@ -1,5 +1,5 @@
 import type { IncomingHttpHeaders } from 'node:http';
-import { DiscriminatorError, MaxDepthExceededError, plainToInstance } from '@kken94/class-transformer';
+import { MaxDepthExceededError, plainToInstance, TransformationError } from '@kken94/class-transformer';
 import { ValidationDepthExceededError, type ValidationError, type ValidatorOptions } from '@kken94/class-validator';
 import type { Action } from '../interfaces/action.interface.js';
 import type { ParamType } from '../interfaces/param-type.type.js';
@@ -15,11 +15,11 @@ import { ParamSchemaError } from '../error/param-schema-error.js';
 import type { StandardSchemaV1 } from '../interfaces/standard-schema.type.js';
 import { clientErrors } from '../utils/client-errors.util.js';
 import { convertString, parseJson } from '../utils/convert-string.util.js';
-import { discriminatorError } from '../utils/discriminator-error.util.js';
 import { bareMediaType } from '../utils/media-type.util.js';
 import { namesOfParam } from '../utils/plain-names.util.js';
 import { isPlainObject } from '../utils/plain-object.util.js';
 import { isStringMap } from '../utils/string-maps.util.js';
+import { errorOfTransformation } from '../utils/transformation-error.util.js';
 import { validateInstance } from '../utils/validate-instance.util.js';
 import { errorsOfItems } from './list-errors.js';
 import { builtClassOf, convertStrings, listFormValues } from './named-strings.js';
@@ -259,7 +259,7 @@ export class ActionParameterHandler<T extends BaseDriver> {
     if (!isMap && !(param.type === 'body' && isPlainObject(parsed) && isForm(action))) return parsed;
     const cls = builtClassOf(param.classType, parsed);
     const names = namesOfParam(param).of(cls);
-    return isMap ? convertStrings(parsed, cls, names, QUERY_TYPES.has(param.type)) : listFormValues(parsed, cls, names);
+    return isMap ? convertStrings(parsed, cls, names, QUERY_TYPES.has(param.type)) : listFormValues(parsed, names);
   }
 
   /**
@@ -291,8 +291,9 @@ export class ActionParameterHandler<T extends BaseDriver> {
   }
 
   /**
-   * Builds the instance of a plain value, and validates it when the parameter is validated. A value whose discriminator
-   * names no class has no instance, and that error alone, whether the parameter is validated or not.
+   * Builds the instance of a plain value, and validates it when the parameter is validated. A value that
+   * class-transformer refuses, as one whose discriminator names no class, has no instance, and that error alone,
+   * whether the parameter is validated or not.
    */
   protected async buildValue(
     value: unknown,
@@ -304,8 +305,8 @@ export class ActionParameterHandler<T extends BaseDriver> {
     try {
       instance = this.toInstance(value, param, action);
     } catch (error) {
-      if (!(error instanceof DiscriminatorError)) throw error;
-      return { instance, errors: [discriminatorError(error, param.showsValue ? value : undefined)] };
+      if (!(error instanceof TransformationError)) throw error;
+      return { instance, errors: [errorOfTransformation(error, param.showsValue ? value : undefined)] };
     }
     if (param.validatorOptions === undefined) return { instance, errors: [] };
     const errors = await this.validateItem(instance, optionsFor(instance, value, action, options, param), param);

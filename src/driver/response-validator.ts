@@ -1,4 +1,9 @@
-import { type ClassTransformOptions, DiscriminatorError, plainToInstance } from '@kken94/class-transformer';
+import {
+  type ClassTransformOptions,
+  MaxDepthExceededError,
+  plainToInstance,
+  TransformationError,
+} from '@kken94/class-transformer';
 import { ValidationError, type ValidatorOptions } from '@kken94/class-validator';
 import { ResponseValidationError } from '../error/response-validation-error.js';
 import type { Action } from '../interfaces/action.interface.js';
@@ -8,10 +13,10 @@ import type { ResponseSchemaEntry } from '../openapi/interfaces/response-schema-
 import { nameOfAction } from '../utils/class-name.util.js';
 import { clientErrors } from '../utils/client-errors.util.js';
 import { isApplicationClass } from '../utils/design-types.util.js';
-import { discriminatorError } from '../utils/discriminator-error.util.js';
 import { isJsonMediaType, successMediaType } from '../utils/media-type.util.js';
 import { ownValue } from '../utils/own-value.util.js';
 import { type ClassNames, OWN_NAMES, plainNames } from '../utils/plain-names.util.js';
+import { errorOfTransformation } from '../utils/transformation-error.util.js';
 import { validateInstance } from '../utils/validate-instance.util.js';
 import { errorsOfItems } from './list-errors.js';
 
@@ -152,8 +157,8 @@ async function errorsOfValue(
     try {
       instance = instanceOf(value, type, names, { context, ...transform, direction: 'output' });
     } catch (error) {
-      if (!(error instanceof DiscriminatorError)) throw error;
-      return [discriminatorError(error, options.validationError?.value === false ? undefined : value)];
+      if (!(error instanceof TransformationError) || error instanceof MaxDepthExceededError) throw error;
+      return [errorOfTransformation(error, options.validationError?.value === false ? undefined : value)];
     }
   }
   return clientErrors(await validateInstance(instance, { context, ...names.validation, ...options }), value);

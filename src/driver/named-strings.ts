@@ -1,12 +1,11 @@
 import { defaultMetadataStorage } from '@kken94/class-transformer';
-import type { ValidationMetadata } from '@kken94/class-validator';
 import type { AnyClass } from '../interfaces/class-constructor.type.js';
 import { convertString, parseJson } from '../utils/convert-string.util.js';
 import { getDesignType } from '../utils/design-types.util.js';
 import { ownValue } from '../utils/own-value.util.js';
 import type { PlainNames } from '../utils/plain-names.util.js';
 import { isPlainObject, mapValues } from '../utils/plain-object.util.js';
-import { stringFormOf } from '../utils/string-form.util.js';
+import type { StringForm } from '../utils/string-form.util.js';
 
 /**
  * The class of the instance that class-transformer makes of an object: when a discriminator chooses it, the one that the
@@ -38,9 +37,7 @@ export function convertStrings(
     const property = names.propertyAt(path);
     const type = property === undefined ? undefined : getDesignType(cls.prototype as object, property);
     if (typeof value === 'string') {
-      return property === undefined
-        ? value
-        : convertTo(type, names.rulesOf(property), value, path.join('.'), fromQuery);
+      return property === undefined ? value : convertTo(names.stringFormOf(property), value, path.join('.'), fromQuery);
     }
     if (type !== undefined || !names.leadsInside(path) || !isPlainObject(value)) return value;
     return mapValues(value, (key, item) => convertAt([...path, key], item));
@@ -55,26 +52,17 @@ export function convertStrings(
  *
  * @param names - The names of the class in what the client sends.
  */
-export function listFormValues(source: object, cls: AnyClass, names: PlainNames): Record<string, unknown> {
+export function listFormValues(source: object, names: PlainNames): Record<string, unknown> {
   return mapValues(source, (key, value) => {
     const property = typeof value === 'string' ? names.propertyAt([key]) : undefined;
-    if (property === undefined) return value;
-    const form = stringFormOf(getDesignType(cls.prototype as object, property), names.rulesOf(property));
-    return form === 'list' ? [value] : value;
+    return property !== undefined && names.stringFormOf(property) === 'list' ? [value] : value;
   });
 }
 
 /**
- * Converts the string of a property to its declared type.
+ * Converts the string of a property to what it holds.
  */
-function convertTo(
-  type: AnyClass | undefined,
-  rules: readonly ValidationMetadata[],
-  value: string,
-  label: string,
-  fromQuery: boolean,
-): unknown {
-  const form = stringFormOf(type, rules);
+function convertTo(form: StringForm, value: string, label: string, fromQuery: boolean): unknown {
   if (form === 'list') return [value];
   return form === 'json' ? parseJson(value, label) : convertString(value, form, label, fromQuery);
 }

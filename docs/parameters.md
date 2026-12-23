@@ -145,7 +145,9 @@ Two kinds of properties take their string in another way:
   `@Type(() => Number)` converts them.
 - One that holds an object, such as a class or a `Map`, is parsed as JSON, and so is one that TypeScript records as
   `Object`, such as an interface, `any`, a union with `undefined` or `null` under `strict`, or a generic type such as
-  `keyof T`: declare it with a concrete type, such as `string`, to receive the string. With an
+  `keyof T`: declare it with a concrete type, such as `string`, to receive the string. When a `@Transform()` makes the
+  object, without a `@Type()`, its function receives the string as it came, such as that
+  [of an `ObjectId`](validation.md#values-of-other-libraries). With an
   [`@AnyOf()`](https://github.com/kKen94/class-validator/blob/main/docs/nested-objects.md#one-of-several-rules), such as
   that of a `string | string[]`, a property recorded as `Object` receives the string as it came, or the list of a
   repeated key.

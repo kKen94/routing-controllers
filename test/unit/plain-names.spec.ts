@@ -1,7 +1,7 @@
 import { DiscriminatorError, Expose } from '@kken94/class-transformer';
 import { IsInt, IsNullable, IsString } from '@kken94/class-validator';
 import type { AnyClass } from '../../src';
-import { discriminatorError } from '../../src/utils/discriminator-error.util';
+import { errorOfTransformation } from '../../src/utils/transformation-error.util';
 import { plainNames } from '../../src/utils/plain-names.util';
 
 // The names of the properties of a class in its plain objects, where two properties, or what every object inherits,
@@ -45,12 +45,9 @@ describe('the names of a class in its plain objects', () => {
 
 describe('the error of a discriminator', () => {
   it('shows no value for a name that the object only inherits', () => {
-    const error = Object.assign(Object.create(DiscriminatorError.prototype) as DiscriminatorError, {
-      path: ['constructor'],
-      names: ['circle'],
-    });
+    const error = new DiscriminatorError(['constructor'], ['circle']);
 
-    expect(discriminatorError(error, {})).not.toHaveProperty('value');
-    expect(discriminatorError(error, { constructor: 'blob' })).toMatchObject({ value: 'blob' });
+    expect(errorOfTransformation(error, {})).not.toHaveProperty('value');
+    expect(errorOfTransformation(error, { constructor: 'blob' })).toMatchObject({ value: 'blob' });
   });
 });

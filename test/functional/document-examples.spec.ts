@@ -1,3 +1,5 @@
+import { createServer, type RequestListener } from 'node:http';
+import express from 'express';
 import { Body, Get, JsonController, Post, QueryParams, UnauthorizedError, type AnyClass } from '../../src';
 import type { createExpressServer } from '../../src/express';
 import { ResponseSchema } from '../../src/openapi';
@@ -7,8 +9,9 @@ import { listen } from '../utilities/listen';
 import { problem, SERVER_ERROR } from '../utilities/problems';
 import { jsonRequest } from '../utilities/requests';
 
-// The examples of the documents on the validation, the names and the Observables, run as they are written there:
-// scripts/check-examples.mjs only compiles them. Those of docs/recipes.md run in recipes.spec.ts.
+// The first example of the README, and those of the documents on the validation, the names and the Observables, run as
+// they are written there: scripts/check-examples.mjs only compiles them. Those of docs/recipes.md run in
+// recipes.spec.ts.
 
 /**
  * The classes that an example of the documents exports.
@@ -33,6 +36,18 @@ describe.each(drivers)('the examples of the documents on %s', (_driver, create) 
     }
   }
 
+  /** A controller that answers with what its query, of a class, holds. */
+  function queryController(cls: AnyClass): AnyClass {
+    @JsonController('/examples')
+    class QueryController {
+      @Get('/')
+      get(@QueryParams({ type: cls }) query: object): unknown {
+        return { ...query };
+      }
+    }
+    return QueryController;
+  }
+
   /** A controller that answers with what its body, of a class, holds. */
   function bodyController(cls: AnyClass): AnyClass {
     @JsonController('/examples')
@@ -46,20 +61,13 @@ describe.each(drivers)('the examples of the documents on %s', (_driver, create) 
   }
 
   it('read the parts of a key of the query', async () => {
-    const { PageQuery } = classesOf('class PageQuery');
-    @JsonController('/examples')
-    class QueryController {
-      @Get('/')
-      get(@QueryParams({ type: PageQuery! }) query: object): unknown {
-        return { ...query };
-      }
-    }
+    const controller = queryController(classesOf('class PageQuery').PageQuery!);
 
-    expect(await answerOf(QueryController, '/examples?page[size]=20&page[number]=3')).toEqual({
+    expect(await answerOf(controller, '/examples?page[size]=20&page[number]=3')).toEqual({
       status: 200,
       body: { size: 20, number: 3 },
     });
-    expect((await answerOf(QueryController, '/examples?page[size]=200')).body.detail).toBe(
+    expect((await answerOf(controller, '/examples?page[size]=200')).body.detail).toBe(
       'Query string is invalid: page.size (max)',
     );
   });
@@ -204,6 +212,40 @@ describe.each(drivers)('the examples of the documents on %s', (_driver, create) 
     expect(created).toEqual({ status: 200, body: { customerId: id } });
   });
 
+  it('refuse a value in a transform', async () => {
+    const { Preferences } = classesOf('class Preferences');
+    @JsonController('/examples')
+    class LanguageController {
+      @Post('/')
+      post(@Body({ type: Preferences! }) { language }: { language: Intl.Locale }): unknown {
+        return language.region;
+      }
+    }
+
+    expect(await answerOf(LanguageController, '/examples', jsonRequest({ language: 'it-IT' }))).toEqual({
+      status: 200,
+      body: 'IT',
+    });
+    expect(await answerOf(LanguageController, '/examples', jsonRequest({ language: 'it_IT' }))).toEqual({
+      status: 400,
+      body: problem(
+        400,
+        'ParamValidationError',
+        'Request body is invalid: language (language must be a language tag, such as it-IT)',
+        {
+          errors: [
+            {
+              property: 'language',
+              value: 'it_IT',
+              children: [],
+              constraints: { transformation: 'language must be a language tag, such as it-IT' },
+            },
+          ],
+        },
+      ),
+    });
+  });
+
   it('make a value of another library only of the right text', async () => {
     const { PostUpdate } = classesOf('class PostUpdate');
     const post = (author: unknown): Promise<{ status: number; body: any }> =>
@@ -226,7 +268,47 @@ describe.each(drivers)('the examples of the documents on %s', (_driver, create) 
         }),
       });
     }
+
+    const find = (author: string): Promise<{ status: number; body: any }> =>
+      answerOf(queryController(PostUpdate!), `/examples?author=${author}`);
+    expect(await find(id)).toEqual({ status: 200, body: { author: id } });
+    expect((await find('65f0')).body.detail).toBe('Query string is invalid: author (isInstance)');
   });
+});
+
+it('the first example of the README answers what its comments say', async () => {
+  // The example listens on port 3000: the test takes its application, and gives it a free port.
+  const apps: RequestListener[] = [];
+  const spy = jest.spyOn(express.application, 'listen').mockImplementation(function (this: RequestListener) {
+    apps.push(this);
+    return createServer();
+  });
+  try {
+    exportsOf('// GET /users/1 answers');
+  } finally {
+    spy.mockRestore();
+  }
+  const server = await listen({ listen: (port, host) => createServer(apps[0]).listen(port, host) });
+  try {
+    const answerOf = async (path: string, request?: RequestInit): Promise<unknown[]> => {
+      const response = await fetch(`${server.url}${path}`, request);
+      const body = (await response.json()) as { detail?: string };
+      return [response.status, body.detail ?? body];
+    };
+
+    expect(await answerOf('/users/1')).toEqual([200, { id: 1, name: 'Ada' }]);
+    expect((await answerOf('/users/ada'))[0]).toBe(400);
+    expect(await answerOf('/users', jsonRequest({ name: 'Bo', email: 'bo' }))).toEqual([
+      400,
+      'Request body is invalid: email (isEmail)',
+    ]);
+    expect(await answerOf('/users', jsonRequest({ name: 'Bo', email: 'bo@example.com' }))).toEqual([
+      200,
+      { id: 2, name: 'Bo' },
+    ]);
+  } finally {
+    await server.close();
+  }
 });
 
 it('the errorFormatter of the migration guide keeps the shape of 0.11 and the headers of the error', async () => {

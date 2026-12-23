@@ -7,6 +7,8 @@ import {
 import { getMetadataStorage, type ValidationMetadata, type ValidatorOptions } from '@kken94/class-validator';
 import type { AnyClass } from '../interfaces/class-constructor.type.js';
 import type { ParamMetadata } from '../metadata/param-metadata.js';
+import { getDesignType } from './design-types.util.js';
+import { type StringForm, stringFormOf } from './string-form.util.js';
 
 /**
  * The names of the properties of a class in its plain objects.
@@ -36,6 +38,11 @@ export interface PlainNames {
    * The rules of a property, those of every group.
    */
   rulesOf(property: string): readonly ValidationMetadata[];
+
+  /**
+   * What the string of a property holds in a request, by its declared type, its rules and its decorators.
+   */
+  stringFormOf(property: string): StringForm;
 }
 
 /**
@@ -147,10 +154,16 @@ function plainNamesOf(cls: AnyClass, direction: Direction, options: ClassTransfo
       inside.add(JSON.stringify(place.path.slice(0, length)));
     }
   }
+  const rulesOf = (property: string): readonly ValidationMetadata[] => rules.get(property) ?? [];
   return {
     properties: [...places.keys()],
     placeOf,
-    rulesOf: property => rules.get(property) ?? [],
+    rulesOf,
+    stringFormOf: property => {
+      const isTyped = defaultMetadataStorage.findDeclaredType(cls, property) !== undefined;
+      const isMade = !isTyped && placeOf(property)?.transformed === true;
+      return stringFormOf(getDesignType(cls.prototype as object, property), rulesOf(property), isMade);
+    },
     leadsInside: path => inside.has(JSON.stringify(path)),
     propertyAt: path => {
       const at = JSON.stringify(path);

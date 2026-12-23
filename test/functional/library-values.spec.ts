@@ -1,5 +1,5 @@
 import { Transform, Type } from '@kken94/class-transformer';
-import { IsInstance, IsOptional, IsString } from '@kken94/class-validator';
+import { IsInstance, IsInt, IsOptional, IsString, ValidateNested } from '@kken94/class-validator';
 import { JSONSchema } from '@kken94/class-validator/json-schema';
 import { Decimal128, Long, ObjectId, UUID } from 'bson';
 import { Decimal } from 'decimal.js';
@@ -10,7 +10,9 @@ import {
   Get,
   JsonController,
   Param,
+  Params,
   Post,
+  QueryParams,
   Session,
   UseBefore,
   type ServerSentEvent,
@@ -91,8 +93,13 @@ class Order {
   discount = new Decimal('1.5');
 }
 
+class Limits {
+  @IsInt()
+  least!: number;
+}
+
 /**
- * The class of a body and of a response, whose properties make the values of the libraries from the right text alone.
+ * The class of a body, a query and a response, whose properties make the values of the libraries from the right text alone.
  */
 class Payment {
   @IsInstance(ObjectId)
@@ -116,6 +123,25 @@ class Payment {
     { toClassOnly: true },
   )
   paidAt!: DateTime;
+}
+
+/**
+ * The class of a query, whose other properties say with `@Type()`, or with their rules, what their string holds.
+ */
+class Range {
+  @IsOptional()
+  @IsString()
+  @Transform(({ value }) => value, { toPlainOnly: true })
+  from?: string;
+
+  @ValidateNested()
+  @Type(() => Limits)
+  @Transform(({ value }) => value, { toClassOnly: true })
+  limits!: Limits;
+
+  @IsInstance(ObjectId, { each: true })
+  @Transform(({ value }) => (value as string[]).map(id => new ObjectId(id)), { toClassOnly: true })
+  all!: ObjectId[];
 }
 
 const payment = { author: HEX, amount: '12.50', paidAt: '2026-12-23T10:00:00.000+01:00' };
@@ -187,6 +213,21 @@ class LibraryController {
       payment: body,
       classes: [body.author instanceof ObjectId, body.amount instanceof Decimal, body.paidAt instanceof DateTime],
     };
+  }
+
+  @Get('/payments')
+  find(@QueryParams() query: Payment): unknown {
+    return this.pay(query);
+  }
+
+  @Get('/payments/:author/:amount/:paidAt')
+  findOne(@Params() params: Payment): unknown {
+    return this.pay(params);
+  }
+
+  @Get('/ranges')
+  range(@QueryParams() range: Range): unknown {
+    return { from: range.from, limits: range.limits, all: range.all.map(id => id instanceof ObjectId) };
   }
 
   @Get('/payment')
@@ -289,6 +330,40 @@ describe.each(drivers)('the values of other libraries on %s', (_driver, create) 
     }
   });
 
+  it('are made of the text of a query and of a route, which is not read as JSON', async () => {
+    const made = { payment: { ...payment, amount: '12' }, classes: [true, true, true] };
+
+    // Read as JSON, the digits would be a number.
+    expect(await get(`/payments?${String(new URLSearchParams({ ...payment, amount: '12' }))}`)).toEqual(made);
+    expect(await get(`/payments/${HEX}/12/${encodeURIComponent(payment.paidAt)}`)).toEqual(made);
+
+    const response = await fetch(`${server.url}/payments?author=x&amount=12&paidAt=${String(DateTime.utc(2026))}`);
+    expect({ status: response.status, body: await response.json() }).toEqual({
+      status: 400,
+      body: problem(400, 'ParamValidationError', 'Query string is invalid: author (isInstance)', {
+        errors: [
+          {
+            property: 'author',
+            value: 'x',
+            children: [],
+            constraints: { isInstance: 'author must be an instance of ObjectId' },
+          },
+        ],
+      }),
+    });
+  });
+
+  it('leave the class of a @Type() in JSON, and the ids of a list each in its text', async () => {
+    expect(await get(`/ranges?limits={"least":1}&all=${HEX}`)).toEqual({ limits: { least: 1 }, all: [true] });
+    expect(await get(`/ranges?limits={"least":1}&all=${HEX}&all=${HEX}`)).toMatchObject({ all: [true, true] });
+
+    const response = await fetch(`${server.url}/ranges?limits=least&all=${HEX}`);
+    expect({ status: response.status, body: await response.json() }).toMatchObject({
+      status: 400,
+      body: { name: 'ParameterParseJsonError' },
+    });
+  });
+
   it('are kept, the same instances, in a session', async () => {
     expect(await get('/session')).toEqual([true, true, true]);
   });
@@ -302,6 +377,32 @@ describe.each(drivers)('the values of other libraries on %s', (_driver, create) 
 });
 
 describe('the values of other libraries in the document', () => {
+  it('are the text of a parameter where a @Transform() makes them, and JSON where nothing does', async () => {
+    class Filter {
+      @IsInstance(ObjectId)
+      @Transform(({ value }) => new ObjectId(value as string), { toClassOnly: true })
+      @JSONSchema(() => ({ type: 'string', pattern: '^[0-9a-f]{24}$' }))
+      author!: ObjectId;
+
+      @IsInstance(ObjectId)
+      other!: ObjectId;
+    }
+
+    @JsonController('/filters')
+    class FilterController {
+      @Get('/')
+      list(@QueryParams() filter: Filter): unknown {
+        return filter;
+      }
+    }
+
+    const { paths } = await documentOf({ controllers: [FilterController] });
+    expect(paths?.['/filters/']?.get?.parameters).toEqual([
+      { name: 'author', in: 'query', required: true, schema: { type: 'string', pattern: '^[0-9a-f]{24}$' } },
+      { name: 'other', in: 'query', required: true, content: { 'application/json': { schema: {} } } },
+    ]);
+  });
+
   it('have an empty schema, since only the application knows their JSON, or the one of @JSONSchema()', async () => {
     class Transfer {
       @IsInstance(ObjectId)

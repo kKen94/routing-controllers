@@ -12,16 +12,22 @@ const LISTED_FAILURES = 10;
 const LONGEST_NAME = 64;
 
 /**
+ * The constraints that are no rules of a class, whose names would say little: a value that can be no instance, and one
+ * that a function of `@Transform()` refuses.
+ */
+const NO_RULES: ReadonlySet<string> = new Set(['unknownValue', 'transformation']);
+
+/**
  * The failed properties of validation errors, each with the names of its failed constraints, such as
- * 'email (isEmail), address.street (isString)'. The paths are written as in code: `address.street`, `[0].name`. The
- * constraint unknownValue is no rule of a class, so its message, when it has one, says what is wrong in its place.
+ * 'email (isEmail), address.street (isString)'. The paths are written as in code: `address.street`, `[0].name`. In
+ * place of a constraint that is no rule of a class goes its message, when it has one.
  */
 function describeFailures(errors: readonly ValidationError[]): string {
   const failures: string[] = [];
   const visit = (error: ValidationError, parentPath: string): void => {
     const path = parentPath + pathSegment(error.property, parentPath === '');
     const constraints = Object.entries(error.constraints ?? {})
-      .map(([name, message]) => (name === 'unknownValue' && message !== '' ? message : name))
+      .map(([name, message]) => (NO_RULES.has(name) && message !== '' ? message : name))
       .join(', ');
     if (constraints !== '') failures.push(path === '' ? constraints : `${path} (${constraints})`);
     for (const child of error.children ?? []) visit(child, path);

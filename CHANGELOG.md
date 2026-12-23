@@ -45,6 +45,10 @@ wrote one.
 - `@Body({ required: true })` accepts `{}` and `[]`, which are validated: only a request without a body is refused.
 - The rules of a property that [no request can fill][never-skips], such as one with `@Exclude({ toClassOnly: true })`,
   do not run on a request. They answered every request with a 400.
+- `forbidNonWhitelisted` refuses the keys that class-transformer does not take, such as those of an excluded property,
+  and `firstName` where the client must write `first_name`. In `responseValidation`, it refuses a result with them.
+- In a class of `@QueryParams()` and the like, the `@Transform()` of a property that holds an object receives the string
+  as it came. It was parsed as JSON, so that `?author=<id>` was a 400 for [an `ObjectId`][library-values].
 - A 400 reports at most 1,000 wrong values, and the `errors` of a `schema` 100,000 characters: the `maxErrors` of
   `validation` changes the first limit.
 - A body that a middleware read, and did not keep, is a 500 that names the fix, where `@Body()` gave `{}`.
@@ -94,6 +98,7 @@ wrote one.
 - `@RawBody()`: the bytes of the body, for [the signature of a webhook][webhook] or a format that no parser reads.
   [#1554]
 - `@Discriminator()` on the class of a parameter: the parameter takes [one of several classes][unions].
+- A `@Transform()` [refuses a value][refuse-a-value] with a `TransformationError`: a 400, with its reason and its place.
 - `@Expose({ path: ['page', 'size'] })` in a class of `@QueryParams()` reads `?page[size]=20`, with any query parser.
 - `bigint` parameters, `type: BigInt` and the `bigint` properties of a query are read from their digits. In a body, use
   `@Type(() => BigInt)`.
@@ -1104,8 +1109,11 @@ behind them:
 [#289]: https://github.com/pleerock/routing-controllers/pull/289
 [from-011]: https://github.com/kKen94/routing-controllers/blob/main/MIGRATION.md#from-011
 [from-1x]: https://github.com/kKen94/routing-controllers/blob/main/MIGRATION.md#from-1x
+[library-values]: https://github.com/kKen94/routing-controllers/blob/main/docs/validation.md#values-of-other-libraries
 [lists-of-one]: https://github.com/kKen94/routing-controllers/blob/main/docs/parameters.md#request-bodies
 [never-skips]: https://github.com/kKen94/routing-controllers/blob/main/docs/validation.md#what-validation-never-skips
+[refuse-a-value]:
+  https://github.com/kKen94/routing-controllers/blob/main/docs/validation.md#refusing-a-value-in-a-transform
 [streams]:
   https://github.com/kKen94/routing-controllers/blob/main/docs/responses.md#streams-async-iterables-and-binary-data
 [events]: https://github.com/kKen94/routing-controllers/blob/main/docs/responses.md#server-sent-events

@@ -8,7 +8,6 @@ import { getDesignType, isApplicationClass } from '../utils/design-types.util.js
 import { successMediaType } from '../utils/media-type.util.js';
 import type { ClassNames } from '../utils/plain-names.util.js';
 import { isPlainObject } from '../utils/plain-object.util.js';
-import { stringFormOf } from '../utils/string-form.util.js';
 import type {
   OperationObject,
   ParameterLocation,
@@ -258,8 +257,9 @@ export class OperationWriter {
 
   /**
    * How a parameter gives the value of a property of a class. The server converts the string to the type of the
-   * property, or parses it as JSON when that is a class or an object; a schema receives the strings. A query gives the
-   * properties inside a path, as `@Expose({ path: ['page', 'size'] })` has one, as `page[size]`.
+   * property, or parses it as JSON when that is a class or an object that no `@Transform()` makes; a schema receives the
+   * strings. A query gives the properties inside a path, as `@Expose({ path: ['page', 'size'] })` has one, as
+   * `page[size]`.
    */
   private propertyValue(
     target: AnyClass | undefined,
@@ -274,7 +274,7 @@ export class OperationWriter {
     if (type === undefined && location === 'query' && names.leadsInside([name])) {
       return { style: 'deepObject', explode: true, schema };
     }
-    const form = stringFormOf(type, property === undefined ? [] : names.rulesOf(property));
+    const form = property === undefined ? 'string' : names.stringFormOf(property);
     return form === 'json' ? { content: { 'application/json': { schema } } } : { schema };
   }
 

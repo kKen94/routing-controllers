@@ -8,8 +8,9 @@ import { paramClause } from '../utils/param-clause.util.js';
 import { describeValidation } from '../utils/validation-failures.util.js';
 
 /**
- * Thrown when the value of a parameter fails its validation. A validator that throws is not a validation failure: its
- * error propagates, as a server error.
+ * Thrown when the value of a parameter fails its validation, or when a function of `@Transform()` refuses it with a
+ * `TransformationError`. A validator that throws anything is not a validation failure: its error propagates, as a server
+ * error.
  */
 export class ParamValidationError extends BadRequestError {
   static {

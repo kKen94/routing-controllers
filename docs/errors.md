@@ -89,7 +89,7 @@ The library throws errors of its own, all exported from the root, so that `insta
 | `ParamRequiredError`                  | 400    | A required parameter is missing.                                          |
 | `ParamNormalizationError`             | 400    | A value cannot be converted to the type of its parameter.                 |
 | `ParameterParseJsonError`             | 400    | A value read as JSON is not JSON.                                         |
-| `ParamValidationError`                | 400    | A value fails its validation.                                             |
+| `ParamValidationError`                | 400    | A value fails its validation, or a `@Transform()` refuses it.             |
 | `ParamSchemaError`                    | 400    | A value fails the Standard Schema validator of its `schema` option.       |
 | `ParamDepthExceededError`             | 400    | A value is nested more than `maxDepth` levels deep.                       |
 | `AuthorizationRequiredError`          | 401    | The checker denies an action without roles, or a required user is absent. |

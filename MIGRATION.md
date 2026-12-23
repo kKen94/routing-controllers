@@ -79,6 +79,7 @@ look 'Interceptors' '@(Use)?Interceptor\('
 look 'Error classes' 'extends [A-Za-z]*Error\b|setPrototypeOf|httpCode|toJSON\('
 look 'Dates, booleans and numbers' '@(Param|QueryParam|HeaderParam|CookieParam|BodyParam)\(.*: *(Date|boolean|number)\b'
 look 'Required bodies' '@Body\(.*required|paramOptions'
+look 'Strict validation' 'forbidNonWhitelisted'
 look 'Session and state' '@(State|Session|SessionParam)\('
 look 'Uploads' '@UploadedFiles?\('
 look 'Content types' '@ContentType\(|Content-Type'
@@ -234,17 +235,22 @@ Now the `detail` is `Request body is invalid: first_name (isString), tags[1] (is
 
 From 0.11 and from 1.x:
 
-| The client sends                                       | Before                               | In 2.0                                                                 |
-| ------------------------------------------------------ | ------------------------------------ | ---------------------------------------------------------------------- |
-| no object where `@ValidateNested()` expects one        | accepted                             | a 400: `@IsOptional()` accepts it                                      |
-| an unknown discriminator, or none                      | an instance of the base class        | a 400 that lists the names: a `fallback` accepts it                    |
-| one value for a list, in a form or a renamed parameter | a string that `each` did not look at | a list of one                                                          |
-| one value for a list, in a JSON body                   | a string that `each` did not look at | a 400                                                                  |
-| `?page_size=5` for a renamed number                    | a 400                                | the number 5                                                           |
-| `?page[size]=5` for `@Expose({ path })`                | not read                             | the number 5                                                           |
-| digits for a `bigint`                                  | the string, or a number in a class   | the `bigint`, and a 400 for any other text                             |
-| a value for a property that no request can fill        | a 400 when the property had rules    | its rules [do not run](docs/validation.md#what-validation-never-skips) |
-| `{}` or `[]` for a required body                       | 1.x: a `ParamRequiredError`          | validated: check that it holds what you need                           |
+| The client sends                                                 | Before                               | In 2.0                                                                 |
+| ---------------------------------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------- |
+| no object where `@ValidateNested()` expects one                  | accepted                             | a 400: `@IsOptional()` accepts it                                      |
+| an unknown discriminator, or none                                | an instance of the base class        | a 400 that lists the names: a `fallback` accepts it                    |
+| one value for a list, in a form or a renamed parameter           | a string that `each` did not look at | a list of one                                                          |
+| one value for a list, in a JSON body                             | a string that `each` did not look at | a 400                                                                  |
+| `?page_size=5` for a renamed number                              | a 400                                | the number 5                                                           |
+| `?page[size]=5` for `@Expose({ path })`                          | not read                             | the number 5                                                           |
+| digits for a `bigint`                                            | the string, or a number in a class   | the `bigint`, and a 400 for any other text                             |
+| a value for a property that no request can fill                  | a 400 when the property had rules    | its rules [do not run](docs/validation.md#what-validation-never-skips) |
+| the key of an excluded property, or `firstName` for `first_name` | accepted                             | with `forbidNonWhitelisted`, [a 400][untaken]                          |
+| `?author=<id>` for an object that a `@Transform()` makes         | a 400: it was read as JSON           | the function [gets the text][library-values]                           |
+| `{}` or `[]` for a required body                                 | 1.x: a `ParamRequiredError`          | validated: check that it holds what you need                           |
+
+[untaken]: https://github.com/kKen94/class-validator/blob/main/MIGRATION.md#keys-that-the-class-does-not-take
+[library-values]: docs/validation.md#values-of-other-libraries
 
 A body that a middleware read before the action, and did not keep, is a 500 that names the cause, where it was `{}`:
 register that middleware after the routes, or for other paths.
