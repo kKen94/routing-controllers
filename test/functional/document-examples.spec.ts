@@ -203,6 +203,14 @@ describe.each(drivers)('the examples of the documents on %s', (_driver, create) 
     expect((await post({ 'x-tenant': 'other' })).body.detail).toBe('Request body is invalid: tenant (isOwnTenant)');
   });
 
+  it('read and send a bigint as the text of its digits', async () => {
+    const { InvoiceController } = classesOf('class Invoice {');
+    const id = '9007199254740993123';
+    expect(await answerOf(InvoiceController!, `/invoices/${id}`)).toEqual({ status: 200, body: { id } });
+    const created = await answerOf(InvoiceController!, '/invoices', jsonRequest({ customerId: id }));
+    expect(created).toEqual({ status: 200, body: { customerId: id } });
+  });
+
   it('make a value of another library only of the right text', async () => {
     const { PostUpdate } = classesOf('class PostUpdate');
     const post = (author: unknown): Promise<{ status: number; body: any }> =>

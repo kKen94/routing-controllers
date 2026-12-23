@@ -49,9 +49,9 @@ export function getDesignType(prototype: object, property: string): AnyClass | u
 }
 
 /**
- * Whether a type is a class of the JavaScript runtime, such as Object, String, Date, Array or Buffer, rather than a
- * class of the application: the runtime classes are never built with class-transformer nor validated.
+ * Whether a type is a class of the application, rather than one of the JavaScript runtime, such as Object, String,
+ * BigInt, Date, Array or Buffer: the runtime classes are never built with class-transformer nor validated.
  */
-export function isBuiltInType(type: AnyClass): boolean {
-  return type.name !== '' && Reflect.get(globalThis, type.name) === type;
+export function isApplicationClass(type: AnyClass | BigIntConstructor): type is AnyClass {
+  return type.name === '' || Reflect.get(globalThis, type.name) !== type;
 }

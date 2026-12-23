@@ -12,7 +12,7 @@ import type { ParamMetadata } from '../metadata/param-metadata.js';
 import { MetadataBuilder } from '../metadata-builder/metadata-builder.js';
 import { findUnknownTypes } from '../metadata-builder/param-checks.js';
 import { classList } from '../utils/class-list.util.js';
-import { isBuiltInType } from '../utils/design-types.util.js';
+import { isApplicationClass } from '../utils/design-types.util.js';
 import { OWN_NAMES, plainNames } from '../utils/plain-names.util.js';
 import { checkActionRoute, normalizeRoutePrefix } from '../utils/route.util.js';
 import type {
@@ -303,7 +303,7 @@ class DocumentGenerator {
         if (param?.classType !== undefined) input.add(param.classType);
       }
       for (const response of plan.responses) {
-        if (typeof response.type === 'function' && !isBuiltInType(response.type)) output.add(response.type);
+        if (typeof response.type === 'function' && isApplicationClass(response.type)) output.add(response.type);
       }
     }
     for (const target of classList(schemas.classes, 'schemas.classes')) input.add(target);

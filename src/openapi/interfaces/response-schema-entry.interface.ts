@@ -7,6 +7,6 @@ import type { ResponseSchemaOptions } from './response-schema-options.interface.
  * What `@ResponseSchema()` records: the type of the response and its options, already checked.
  */
 export interface ResponseSchemaEntry {
-  readonly type: AnyClass | string;
+  readonly type: AnyClass | BigIntConstructor | string;
   readonly options: ResponseSchemaOptions;
 }

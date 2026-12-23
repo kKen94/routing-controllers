@@ -19,7 +19,10 @@ const STATUS_KEY = /^(?:[1-5](?:\d\d|XX)|default)$/;
  * `document` option gives. Several `@ResponseSchema()` of one status and media type describe the response as one of
  * their schemas.
  */
-export function ResponseSchema(type: AnyClass | string, options: ResponseSchemaOptions = {}): ClassOrMethodDecorator {
+export function ResponseSchema(
+  type: AnyClass | BigIntConstructor | string,
+  options: ResponseSchemaOptions = {},
+): ClassOrMethodDecorator {
   const entry: ResponseSchemaEntry = { type: checkType(type), options: checkOptions(options) };
   return (target: unknown, key?: unknown, descriptor?: unknown): void => {
     getMetadataArgsStorage().openApis.push({
@@ -30,7 +33,7 @@ export function ResponseSchema(type: AnyClass | string, options: ResponseSchemaO
   };
 }
 
-function checkType(type: unknown): AnyClass | string {
+function checkType(type: unknown): AnyClass | BigIntConstructor | string {
   if (typeof type === 'function') return type as AnyClass;
   if (typeof type === 'string' && type !== '') return type;
   throw new TypeError(

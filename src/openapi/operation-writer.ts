@@ -4,7 +4,7 @@ import { STATUS_CODES } from 'node:http';
 import type { AnyClass } from '../interfaces/class-constructor.type.js';
 import type { ParamType } from '../interfaces/param-type.type.js';
 import type { ParamMetadata } from '../metadata/param-metadata.js';
-import { getDesignType, isBuiltInType } from '../utils/design-types.util.js';
+import { getDesignType, isApplicationClass } from '../utils/design-types.util.js';
 import { successMediaType } from '../utils/media-type.util.js';
 import type { ClassNames } from '../utils/plain-names.util.js';
 import { isPlainObject } from '../utils/plain-object.util.js';
@@ -127,12 +127,15 @@ export class OperationWriter {
    * The schema of the values of a type: inline for the types of JavaScript, a reference for a class of the
    * application.
    */
-  private typeSchema(type: AnyClass | undefined, direction: SchemaDirection): SchemaObject {
+  private typeSchema(type: AnyClass | BigIntConstructor | undefined, direction: SchemaDirection): SchemaObject {
     switch (type) {
       case String:
         return { type: 'string' };
       case Number:
         return { type: 'number' };
+      case BigInt:
+        // As class-validator describes @IsBigInt(): JSON has no bigint.
+        return { type: 'string', pattern: '^[+-]?\\d+$' };
       case Boolean:
         return { type: 'boolean' };
       case Date:
@@ -141,9 +144,9 @@ export class OperationWriter {
         return { type: 'array' };
     }
     // Object stands for interfaces, any and unknown too: it describes nothing, as do Buffer, Map and the like.
-    return type === undefined || isBuiltInType(type)
-      ? {}
-      : { $ref: schemaRef(this.components.nameOf(type, direction)) };
+    return type !== undefined && isApplicationClass(type)
+      ? { $ref: schemaRef(this.components.nameOf(type, direction)) }
+      : {};
   }
 
   /**

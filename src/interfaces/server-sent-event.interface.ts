@@ -17,7 +17,7 @@ export interface ServerSentEvent {
   /**
    * The id of the event, on one line, which the client sends back in the `Last-Event-ID` header when it reconnects.
    */
-  id?: string | number;
+  id?: string | number | bigint;
 
   /**
    * How long the client waits before it reconnects, in milliseconds.

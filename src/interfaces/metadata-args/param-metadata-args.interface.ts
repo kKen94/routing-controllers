@@ -78,7 +78,7 @@ export interface ParamMetadataArgs {
   /**
    * The type given with the `type` option of the decorator, which wins over the type that TypeScript records.
    */
-  explicitType?: AnyClass;
+  explicitType?: AnyClass | BigIntConstructor;
 
   /**
    * Whether the value is an array: a single value is wrapped, and each item is converted to the type.

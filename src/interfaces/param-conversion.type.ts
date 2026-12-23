@@ -1,7 +1,7 @@
 /**
  * What the type of a parameter makes of its value, decided once when the metadata is built:
  * - `none`: the value as the request gives it, for parameters without a type and for runtime classes such as Buffer;
- * - `scalar`: String, Number, Boolean or Date, to which string values are converted;
+ * - `scalar`: String, Number, BigInt, Boolean or Date, to which string values are converted;
  * - `array`: an Array without a class for its items, which wraps a single value;
  * - `json`: Object, from an interface, `any`, `unknown` or `type: Object`, which parses string values as JSON;
  * - `class`: a class of the application, whose instance is built with class-transformer and validated;

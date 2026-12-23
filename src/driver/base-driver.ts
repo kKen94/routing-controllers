@@ -219,13 +219,16 @@ export abstract class BaseDriver {
    * Turns the result of an action into what the response sends. With class-transformer enabled and unless the action
    * sets `transformResponse: false`, an object becomes a plain object, with the `@ResponseClassTransformOptions()` of
    * the action or else the `instanceToPlainOptions` option, and the request of the action, `options`, as the `context`
-   * of the transforms; binary data, streams and primitive values stay as they are.
+   * of the transforms, and a `bigint` its decimal text; binary data, streams and the other primitive values stay as
+   * they are.
    */
   protected transformResult(result: unknown, action: ActionMetadata, options: Action): unknown {
     const transform = responseTransformOf(action, this);
     const shouldTransform =
       transform !== undefined &&
-      result instanceof Object && // don't transform primitive types (string/number/boolean)
+      // An object, one without a prototype included, or a bigint, which gives its text: that text would be the target
+      // of a redirect, whose template takes no other primitive value either.
+      (Object(result) === result || (typeof result === 'bigint' && action.redirect === undefined)) &&
       !(result instanceof Uint8Array) && // binary data goes out as it is
       !isStream(result); // and so do streams, which instanceToPlain would turn into empty objects
 

@@ -40,6 +40,7 @@ export class UsersController {
   @OpenAPI(withPagination)
   @ResponseSchema(UserDto, { isArray: true, statusCode: 200, contentType: 'application/json', description: 'Users' })
   @ResponseSchema(String, { statusCode: '4XX' })
+  @ResponseSchema(BigInt, { statusCode: 202 })
   list(): UserDto[] {
     return [];
   }

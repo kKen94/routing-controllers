@@ -62,7 +62,7 @@ function linesOf(name: string, text: string): string {
 /**
  * A field that takes one line, or nothing when the event has no value for it.
  */
-function lineOf(name: keyof typeof ONE_LINE, value: string | number | undefined): string {
+function lineOf(name: keyof typeof ONE_LINE, value: string | number | bigint | undefined): string {
   if (value === undefined) return '';
   const { pattern, expected } = ONE_LINE[name];
   if (!pattern.test(String(value))) throw new TypeError(`The ${name} of a server-sent event must be ${expected}.`);

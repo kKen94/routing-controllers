@@ -5,6 +5,11 @@
 const DECIMAL = /^[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
 
 /**
+ * An integer in decimal digits, with an optional sign.
+ */
+const INTEGER = /^[+-]?\d+$/;
+
+/**
  * A date-time of RFC 3339 (section 5.6): a full date, `T`, a full time and an offset, `Z` or `+hh:mm` or `-hh:mm`. The
  * `T` and the `Z` may be lowercase, as the RFC allows.
  */
@@ -19,6 +24,15 @@ export function parseDecimal(text: string): number | undefined {
   if (!DECIMAL.test(text)) return undefined;
   const number = Number(text);
   return Number.isFinite(number) ? number : undefined;
+}
+
+/**
+ * The bigint that a string holds in decimal digits, with an optional sign, such as `9007199254740993123`: undefined for
+ * anything else, such as `''`, `0x1f`, `1.0` or `1e3`, some of which `BigInt()` reads. These are the strings that
+ * class-transformer converts.
+ */
+export function parseBigInt(text: string): bigint | undefined {
+  return INTEGER.test(text) ? BigInt(text) : undefined;
 }
 
 /**

@@ -1,6 +1,7 @@
 import { HttpError } from '../../http-error/http-error.js';
 import { MethodNotAllowedError } from '../../http-error/method-not-allowed-error.js';
 import { NotFoundError } from '../../http-error/not-found-error.js';
+import { jsonWithBigInts } from '../../utils/json-with-big-ints.util.js';
 
 /**
  * The error of a response that Koa leaves without a body, as the other errors of the server would answer it: a 404
@@ -38,8 +39,7 @@ export function utf8ContentType(contentType: string): string {
  */
 export function jsonText(body: unknown): string | undefined {
   try {
-    const text = JSON.stringify(body) as string | undefined;
-    return text ?? '';
+    return jsonWithBigInts(body) ?? '';
   } catch {
     return undefined;
   }

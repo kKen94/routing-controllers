@@ -133,6 +133,7 @@ export class UserController {
   one(
     @Param('id') id: number,
     @QueryParam('limit', { type: Number, required: true }) limit: number | undefined,
+    @QueryParam('after', { type: BigInt }) after: bigint | undefined,
     @QueryParams({ type: Filter, validate: false }) filter: Filter,
     @Body({ type: Filter, isArray: true, required: true }) body: Filter[],
     @BodyParam('name', { parse: true, options: { limit: '1kb' } }) name: string,

@@ -6,7 +6,7 @@ import type { AnyClass } from '../interfaces/class-constructor.type.js';
 import type { ActionMetadata } from '../metadata/action-metadata.js';
 import type { ResponseSchemaEntry } from '../openapi/interfaces/response-schema-entry.interface.js';
 import { clientErrors } from '../utils/client-errors.util.js';
-import { isBuiltInType } from '../utils/design-types.util.js';
+import { isApplicationClass } from '../utils/design-types.util.js';
 import { discriminatorError } from '../utils/discriminator-error.util.js';
 import { isJsonMediaType, successMediaType } from '../utils/media-type.util.js';
 import { OWN_NAMES, plainNames } from '../utils/plain-names.util.js';
@@ -72,7 +72,7 @@ export function responseClassesOf(action: ActionMetadata): ResponseClasses | und
     const matching = entries.filter(entry => keyOf(entry) === key);
     if (matching.length > 0) {
       const [first, ...others] = matching.flatMap(({ type, options }) =>
-        typeof type === 'function' && !isBuiltInType(type) ? [{ type, isArray: options.isArray === true }] : [],
+        typeof type === 'function' && isApplicationClass(type) ? [{ type, isArray: options.isArray === true }] : [],
       );
       return first === undefined ? undefined : [first, ...others];
     }

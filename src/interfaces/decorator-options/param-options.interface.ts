@@ -31,12 +31,12 @@ export interface ParamOptions {
   validate?: boolean | ValidatorOptions;
 
   /**
-   * The type of the value: String, Number, Boolean, Date, Array, Object or a class. It wins over the type that
-   * TypeScript records with `emitDecoratorMetadata`, and is needed where TypeScript records none: without
+   * The type of the value: String, Number, BigInt, Boolean, Date, Array, Object or a class. It wins over the type
+   * that TypeScript records with `emitDecoratorMetadata`, and is needed where TypeScript records none: without
    * reflect-metadata, with compilers that do not emit decorator metadata, and for types such as `T | undefined` under
    * `strictNullChecks`, which TypeScript records as Object. With `isArray`, the type of the items.
    */
-  type?: AnyClass;
+  type?: AnyClass | BigIntConstructor;
 
   /**
    * Force value to be cast as an array: a single value is wrapped, and each item is converted to `type`. A parameter

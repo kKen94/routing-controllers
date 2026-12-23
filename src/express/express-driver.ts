@@ -36,7 +36,7 @@ import { sendActionResult } from './utils/action-result.util.js';
 import { bodyParserOf } from './utils/body-parser.util.js';
 import { checkExpressDriverOptions } from './utils/driver-options.util.js';
 import { requestValue } from './utils/request-values.util.js';
-import { keepResponseBody } from './utils/response-body.util.js';
+import { keepResponseBody, sendErrorJson } from './utils/response-body.util.js';
 
 /**
  * A route method of an Express application, such as `get` or `post`.
@@ -580,9 +580,7 @@ export class ExpressDriver extends BaseDriver {
     let { body } = errorResponse;
     if (json) {
       try {
-        // res.json applies the JSON settings of the application, such as 'json escape', and writes nothing when the
-        // body cannot be serialized.
-        response.json(body);
+        sendErrorJson(response, body);
       } catch {
         for (const [name] of headers) response.removeHeader(name);
         const serverError = this.serverErrorResponse();

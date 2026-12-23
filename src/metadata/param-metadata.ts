@@ -8,7 +8,7 @@ import type { Action } from '../interfaces/action.interface.js';
 import type { AnyClass } from '../interfaces/class-constructor.type.js';
 import type { RoutingControllersOptions } from '../interfaces/routing-controllers-options.interface.js';
 import type { StandardSchemaV1 } from '../interfaces/standard-schema.type.js';
-import { getDesignParamTypes, isBuiltInType } from '../utils/design-types.util.js';
+import { getDesignParamTypes, isApplicationClass } from '../utils/design-types.util.js';
 import { hidesValues } from '../utils/hidden-values.util.js';
 
 /**
@@ -33,7 +33,7 @@ const CONVERTED_TYPES: ReadonlySet<ParamType> = new Set<ParamType>([
   'files',
 ]);
 
-const SCALAR_TYPES: ReadonlySet<unknown> = new Set<unknown>([String, Number, Boolean, Date]);
+const SCALAR_TYPES: ReadonlySet<unknown> = new Set<unknown>([String, Number, BigInt, Boolean, Date]);
 
 /**
  * Action Parameter metadata.
@@ -88,7 +88,7 @@ export class ParamMetadata {
   /**
    * The type given with the `type` option of the decorator.
    */
-  explicitType: AnyClass | undefined;
+  explicitType: AnyClass | BigIntConstructor | undefined;
 
   /**
    * Whether TypeScript recorded the parameter types of the method, with `emitDecoratorMetadata`.
@@ -108,7 +108,7 @@ export class ParamMetadata {
   /**
    * Parameter target type: the explicit type, else the recorded one.
    */
-  targetType: AnyClass | undefined;
+  targetType: AnyClass | BigIntConstructor | undefined;
 
   /**
    * Parameter target type's name in lowercase.
@@ -245,7 +245,8 @@ export class ParamMetadata {
     this.isTargetObject = this.targetType !== undefined;
 
     this.conversion = this.planConversion();
-    this.classType = this.conversion === 'class' || this.conversion === 'class-array' ? this.targetType : undefined;
+    this.classType =
+      this.conversion === 'class' || this.conversion === 'class-array' ? (this.targetType as AnyClass) : undefined;
     this.usesClassTransformer = options.classTransformer ?? true;
     this.buildsInstance = this.usesClassTransformer && actionMetadata.options.transformRequest !== false;
     this.transformOptions = args.classTransform ?? options.plainToInstanceOptions;
@@ -269,7 +270,7 @@ export class ParamMetadata {
     if (type === Array) return 'array';
     if (type === Object) return 'json';
     // Runtime classes such as Buffer or Map are given as the request has them.
-    if (isBuiltInType(type)) return 'none';
+    if (!isApplicationClass(type)) return 'none';
     // A class given with `type` for a parameter declared as an array is the class of its items.
     return this.isArray || (this.explicitType !== undefined && this.designType === Array) ? 'class-array' : 'class';
   }

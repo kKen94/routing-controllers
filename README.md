@@ -724,6 +724,7 @@ parameter:
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `string`                     | none                                                                                                                                           |
 | `number`                     | a finite decimal number, such as `42`, `-1.5` or `2.5e3`; anything else, such as `''`, `' 1'`, `0x10` or `Infinity`, gets a 400                |
+| `bigint`                     | decimal digits with an optional sign, such as `9007199254740993123`; anything else, such as `''`, `0x1f`, `1.0` or `1e3`, gets a 400           |
 | `boolean`                    | `'true'` and `'1'` are true, and `''` in the query string, as in `?debug`; `'false'` and `'0'` are false; anything else gets a 400             |
 | `Date`                       | a date-time of RFC 3339 with an offset, such as `2026-12-16T10:00:00Z`; anything else, a date alone included, gets a 400                       |
 | an array, such as `string[]` | a single value becomes a list of one, repeated values a list; the items stay strings unless the [`type`](#the-type-option) option gives theirs |
@@ -735,17 +736,48 @@ refused rather than guessed. A date-time of RFC 3339 names one instant on every 
 date and time: `2026-02-30T10:00:00Z` gets a 400. A date alone, such as `2026-12-16`, names no instant: declare such a
 parameter as a `string`.
 
-A `string`, `number`, `boolean` or `Date` parameter takes one value. A list, such as a repeated query parameter, or an
-object, such as `{ "$ne": null }` in a JSON body or `?role[$ne]=admin` under the extended query parser of Express, gets
-a 400 `ParamNormalizationError`, so that `limit > 100` checks a number and a string parameter holds a string. Declare
-the parameter as an array, or give it `isArray: true`, to take a list.
+A `string`, `number`, `bigint`, `boolean` or `Date` parameter takes one value. A list, such as a repeated query
+parameter, or an object, such as `{ "$ne": null }` in a JSON body or `?role[$ne]=admin` under the extended query parser
+of Express, gets a 400 `ParamNormalizationError`, so that `limit > 100` checks a number and a string parameter holds a
+string. Declare the parameter as an array, or give it `isArray: true`, to take a list.
 
 A JSON body gives its values with their JSON types. A `@BodyParam()` of one of these types takes a JSON value of its
-declared type, or a string that converts to it as above; a `Date` also takes a number of milliseconds. Any other value
-gets the same 400: `{ "name": 123 }` for a `string`, `1` for a `boolean`, or `true` for a `number`, so that a string
-parameter never receives a number, which code such as `Buffer.from()` or a password hash would reject with a 500. The
-items of a typed list, such as `@BodyParam('ids', { type: Number, isArray: true })`, are checked the same way, `null`
-included.
+declared type, or a string that converts to it as above; a `Date` also takes a number of milliseconds, and a `bigint` an
+integer up to `Number.MAX_SAFE_INTEGER`, past which a number of JSON loses digits. Any other value gets the same 400:
+`{ "name": 123 }` for a `string`, `1` for a `boolean`, or `true` for a `number`, so that a string parameter never
+receives a number, which code such as `Buffer.from()` or a password hash would reject with a 500. The items of a typed
+list, such as `@BodyParam('ids', { type: Number, isArray: true })`, are checked the same way, `null` included.
+
+A `bigint`, such as the id of a `bigint` column of a database, travels as the text of its digits, since JSON has none.
+In a class, `@Type(() => BigInt)` reads it from a body, and `@IsBigInt()` refuses what is none; a [result](#responses)
+that holds one sends its text:
+
+```typescript
+import { Type } from '@kken94/class-transformer';
+import { IsBigInt } from '@kken94/class-validator';
+import { Body, Get, JsonController, Param, Post } from '@kken94/routing-controllers';
+
+export class Invoice {
+  @Type(() => BigInt)
+  @IsBigInt()
+  customerId!: bigint;
+}
+
+@JsonController('/invoices')
+export class InvoiceController {
+  // GET /invoices/9007199254740993123 answers { "id": "9007199254740993123" }.
+  @Get('/:id')
+  getOne(@Param('id') id: bigint) {
+    return { id };
+  }
+
+  // { "customerId": "9007199254740993123" } comes in and goes out as it is.
+  @Post('/')
+  create(@Body() invoice: Invoice) {
+    return invoice;
+  }
+}
+```
 
 The items of an array from the route, the query string, a header or a cookie are strings: an object or a list among
 them, such as `?ids[0][$ne]=x` under the extended query parser, gets the same 400. The items of an array from a JSON
@@ -815,9 +847,9 @@ byTags(@QueryParam('tag', { type: String, isArray: true }) tags: string[]) {
 ```
 
 A parameter declared as an array whose `type` is a class is an array of that class: each item is built and validated.
-With a type such as `String` or `Number`, `isArray: true` says that the parameter is a list of it: a single value, such
-as `?ids=1` or `{ "ids": 1 }` in a JSON body, becomes a list of one, and each item is converted, so `?ids=1&ids=2` gives
-`[1, 2]` to `@QueryParam('ids', { type: Number, isArray: true }) ids: number[]`.
+With a type such as `String`, `Number` or `BigInt`, `isArray: true` says that the parameter is a list of it: a single
+value, such as `?ids=1` or `{ "ids": 1 }` in a JSON body, becomes a list of one, and each item is converted, so
+`?ids=1&ids=2` gives `[1, 2]` to `@QueryParam('ids', { type: Number, isArray: true }) ids: number[]`.
 
 The startup check tells you when a type is needed. TypeScript records `Object` for an interface, `any`, `unknown`, and a
 union with `undefined` or `null` under `strict`: write `page?: number` rather than `page: number | undefined`. A class
@@ -1135,7 +1167,8 @@ receives ([What validation never skips](#what-validation-never-skips)).
 
 What an action returns becomes the body of the response: objects as JSON, class instances first turned into plain
 objects with [class-transformer](#transforming-parameters-and-results). A `@JsonController()` sends a string as a JSON
-string; a `@Controller()` sends it as text.
+string; a `@Controller()` sends it as text. A `bigint` goes out as the text of its decimal digits, wherever it is in the
+result, and one that an action returns is sent as that string.
 
 ### Status codes
 
@@ -2089,9 +2122,9 @@ answers the body `{ "customer": { "name": 5 }, "lines": [{ "product_id": "a" }] 
 - `detail` lists at most ten failed properties, with their rules.
 - `errors` holds the `ValidationError` objects, one level for each key and for each position of a list; those of a list
   body start with the positions. The `value` is what the client sent there, before the conversion of class-transformer,
-  or the value of the class where the client sent none; in a query and the like, the converted one.
-  `validation: { validationError: { value: false } }` leaves the values out, and `{ target: true }` adds the validated
-  objects as `target`.
+  or the value of the class where the client sent none; in a query and the like, the converted one. A `bigint` is the
+  text of its digits. `validation: { validationError: { value: false } }` leaves the values out, and `{ target: true }`
+  adds the validated objects as `target`.
 - The errors of the headers, the cookies, the session and the state leave out the values, and the targets that hold
   them, whatever the options of the server: they hold credentials, such as an `Authorization` header or a session
   cookie, and the data of the server. Only the `validate` option of the parameter itself gives them back, with
@@ -2330,6 +2363,10 @@ export class AccountController {
 `classTransformer: false` turns class-transformer off: parameters are then plain values, and validated class parameters
 stop the server at startup. Each value of an async iterable is transformed on its own, as a result is, and so is the
 `data` of a server-sent event. Streams of bytes and typed arrays are never transformed.
+
+It is class-transformer that writes the text of a `bigint`: with `classTransformer: false`, or
+`transformResponse: false`, a result that holds one is a 500, since `JSON.stringify()` throws for it. On Koa, which
+writes the JSON once the action is over, that 500 is the one of Koa itself, in text. The parameters are still read.
 
 ### Names in requests and responses
 
@@ -2785,10 +2822,10 @@ list(@QueryParam('page') page?: number) {
 
 ### Response schemas
 
-`@ResponseSchema(type, options)` takes a class, a built-in type such as `String`, or the name of a schema that the
-`document` option gives. Its options are `statusCode` (the status of the action by default: `@HttpCode()`, else 200),
-`contentType`, `description` (the reason phrase of the status by default) and `isArray`. Several `@ResponseSchema()` of
-one status and media type give a `oneOf`.
+`@ResponseSchema(type, options)` takes a class, a built-in type such as `String` or `BigInt`, or the name of a schema
+that the `document` option gives. Its options are `statusCode` (the status of the action by default: `@HttpCode()`, else
+200), `contentType`, `description` (the reason phrase of the status by default) and `isArray`. Several
+`@ResponseSchema()` of one status and media type give a `oneOf`.
 
 An async iterable that goes out as a JSON array is described as any list, with `isArray`. OpenAPI 3.1 has no schema for
 the lines of NDJSON nor for server-sent events: give the class of one line, or of the data of one event, as in

@@ -147,6 +147,10 @@ steps, from 1.x and from routing-controllers 0.11.
   an object with the fields of the new `ServerSentEvent` type
   ([typestack/routing-controllers#848](https://github.com/typestack/routing-controllers/issues/848)). A value that the
   client would drop in silence, and a name or an id that would write another event, are errors.
+- A parameter declared as a `bigint`, or with `type: BigInt`, alone or in a list, and a `bigint` property of a class of
+  `@QueryParams()` and the like, are read from decimal digits with an optional sign, and any other text is a 400. The
+  parameter received the string, and the property a number that had lost digits. The OpenAPI document describes them,
+  and `@ResponseSchema(BigInt)`, as a string of digits. In a body, use `@Type(() => BigInt)` with `@IsBigInt()`.
 
 ### Fixed
 
@@ -163,6 +167,11 @@ steps, from 1.x and from routing-controllers 0.11.
   `plainToInstanceOptions` and `instanceToPlainOptions`, and the groups of `validation`. It had the properties and the
   rules of every group, and the names without the policy. The `groups`, `always`, `strictGroups` and
   `skipMissingProperties` of the `schemas` option take the place of those of the server.
+- A result that is a `bigint`, or holds one, goes out as its decimal text, where it was a 500, and so does a `bigint` in
+  the body of an error, such as the value that failed a validation. With `classTransformer: false` such a result is
+  still a 500.
+- A result that is an object without a prototype, such as a row of `node:sqlite`, goes through class-transformer, as one
+  inside a list did.
 - Express: an action of a `@JsonController()` with a `@ContentType()` that is not JSON, such as `text/csv`, reads the
   JSON bodies of its requests. A text parser refused them, and `@Body()` gave `{}`.
 - Koa: an action whose body a platform such as Cloud Functions read before it takes the parsed body that the platform

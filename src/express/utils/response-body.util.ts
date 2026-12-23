@@ -1,4 +1,5 @@
 import type { Response } from 'express';
+import { jsonWithBigInts } from '../../utils/json-with-big-ints.util.js';
 
 /**
  * The property of a response that holds its body: under a registered symbol, so that the ES module and the CommonJS
@@ -12,6 +13,21 @@ const RESPONSE_BODY = Symbol.for('@kken94/routing-controllers.response-body.v2')
  */
 export function keepResponseBody(response: Response, body: unknown): void {
   Object.defineProperty(response, RESPONSE_BODY, { value: body, configurable: true });
+}
+
+/**
+ * Sends the body of an error as JSON, with the JSON settings of the application, such as `json escape`. When they do
+ * not say how to write a `bigint`, it goes out as its decimal text. Nothing is written when the body cannot be
+ * serialized.
+ *
+ * @throws The error of a body that JSON cannot write, such as one with a cycle.
+ */
+export function sendErrorJson(response: Response, body: unknown): void {
+  try {
+    response.json(body);
+  } catch {
+    response.json(JSON.parse(String(jsonWithBigInts(body))));
+  }
 }
 
 /**

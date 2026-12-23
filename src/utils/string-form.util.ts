@@ -5,12 +5,13 @@ import type { AnyClass } from '../interfaces/class-constructor.type.js';
  * What the server makes of the string that a request gives to a property of a class: a list of one, what the string
  * holds as JSON, a value of the declared type, or the string as it is.
  */
-export type StringForm = 'list' | 'json' | 'number' | 'boolean' | 'date' | 'string';
+export type StringForm = 'list' | 'json' | 'number' | 'bigint' | 'boolean' | 'date' | 'string';
 
 const FORMS: ReadonlyMap<unknown, StringForm> = new Map<unknown, StringForm>([
   [Array, 'list'],
   [Set, 'list'],
   [Number, 'number'],
+  [BigInt, 'bigint'],
   [Boolean, 'boolean'],
   [Date, 'date'],
   [String, 'string'],

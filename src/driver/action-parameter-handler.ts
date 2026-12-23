@@ -36,9 +36,9 @@ const COLLECTION_TYPES: ReadonlySet<ParamType> = new Set<ParamType>(['queries', 
 const STRING_MAP_TYPES: ReadonlySet<ParamType> = new Set<ParamType>(['queries', 'headers', 'params', 'cookies']);
 
 /**
- * The parameter types whose value the client chose, which a String, Number, Boolean or Date parameter must not receive
- * as a list or an object. The body itself is left out: a missing one is `{}`, which an optional text body receives
- * too.
+ * The parameter types whose value the client chose, which a String, Number, BigInt, Boolean or Date parameter must not
+ * receive as a list or an object. The body itself is left out: a missing one is `{}`, which an optional text body
+ * receives too.
  */
 const CLIENT_VALUE_TYPES: ReadonlySet<ParamType> = new Set<ParamType>([
   'body-param',
@@ -216,8 +216,8 @@ export class ActionParameterHandler<T extends BaseDriver> {
   }
 
   /**
-   * Converts a value of a String, Number, Boolean or Date parameter: a string, or each string of an array. Only a
-   * parameter declared as a list, with `isArray` or an array type, takes a list from the client: for any other, a
+   * Converts a value of a String, Number, BigInt, Boolean or Date parameter: a string, or each string of an array. Only
+   * a parameter declared as a list, with `isArray` or an array type, takes a list from the client: for any other, a
    * repeated query parameter would slip a list past checks such as `limit > 100`. Such a parameter receives a single
    * value, such as a string of the query or a number of a JSON body, as a list of one.
    */
@@ -234,10 +234,11 @@ export class ActionParameterHandler<T extends BaseDriver> {
   }
 
   /**
-   * Converts one value to a String, Number, Boolean or Date. A string is converted, and a number gives a Date. Any
-   * other value that the client sent must already have the declared type: a JSON body keeps the types of its values,
-   * and `123` is no string, `1` no boolean, and a list or an object, such as `{"$ne": null}`, none of these types. The
-   * values of the server, such as those of the session, are kept as they are.
+   * Converts one value to a String, Number, BigInt, Boolean or Date. A string is converted, a number gives a Date, and
+   * a safe integer a bigint: the digits of a larger one were lost before it came. Any other value that the client sent
+   * must already have the declared type: a JSON body keeps the types of its values, and `123` is no string, `1` no
+   * boolean, and a list or an object, such as `{"$ne": null}`, none of these types. The values of the server, such as
+   * those of the session, are kept as they are.
    */
   protected normalizeOneScalar(value: unknown, param: ParamMetadata): unknown {
     const parameterName = labelOf(param);
@@ -251,6 +252,7 @@ export class ActionParameterHandler<T extends BaseDriver> {
       if (Number.isNaN(date.getTime())) throw new ParamNormalizationError(parameterName, parameterType);
       return date;
     }
+    if (parameterType === 'bigint' && Number.isSafeInteger(value)) return BigInt(value as number);
     if (CLIENT_VALUE_TYPES.has(param.type) && !hasScalarType(value, parameterType)) {
       throw new ParamNormalizationError(parameterName, parameterType);
     }
@@ -393,8 +395,9 @@ function isForm({ request }: Action): boolean {
 }
 
 /**
- * Whether a value that is not a string already has the type of a String, Number, Boolean or Date parameter, named
- * as the parameter's `targetName`: a number, a boolean, or a valid Date, which a parser of the application may make.
+ * Whether a value that is not a string already has the type of a String, Number, BigInt, Boolean or Date parameter,
+ * named as the parameter's `targetName`: a number, a boolean, or a bigint or a valid Date, which a parser of the
+ * application may make.
  */
 function hasScalarType(value: unknown, parameterType: string): boolean {
   if (parameterType === 'date') return value instanceof Date && !Number.isNaN(value.getTime());

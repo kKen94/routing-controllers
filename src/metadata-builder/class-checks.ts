@@ -2,7 +2,7 @@ import { type ClassTransformOptions, defaultMetadataStorage } from '@kken94/clas
 import { getMetadataStorage, nestedClassesOf, type ValidatorOptions } from '@kken94/class-validator';
 import type { AnyClass } from '../interfaces/class-constructor.type.js';
 import { nameOf } from '../utils/class-name.util.js';
-import { getDesignType, isBuiltInType } from '../utils/design-types.util.js';
+import { getDesignType, isApplicationClass } from '../utils/design-types.util.js';
 import { plainNames } from '../utils/plain-names.util.js';
 
 /**
@@ -59,7 +59,7 @@ class ClassChecker {
    * needs no rules, unless it is one of them.
    */
   check(cls: AnyClass, role?: string): void {
-    if (this.seen.has(cls) || isBuiltInType(cls)) return;
+    if (this.seen.has(cls) || !isApplicationClass(cls)) return;
     this.seen.add(cls);
     const place = role === undefined ? nameOf(cls) : `${nameOf(cls)}, ${role}`;
     const subtypes = this.subtypesOf(place, cls);
@@ -101,7 +101,9 @@ class ClassChecker {
     const subtypes = this.subtypesOf(place, cls, property);
     if (subtypes !== undefined) return subtypes;
     const declared = defaultMetadataStorage.findDeclaredType(cls, property);
-    if (declared !== undefined) return declared.type === undefined ? [] : [declared.type as AnyClass];
+    if (declared !== undefined) {
+      return declared.type !== undefined && isApplicationClass(declared.type) ? [declared.type] : [];
+    }
     const undecorated = this.undecoratedClassOf(cls, property);
     if (undecorated !== undefined) return [undecorated];
     if (this.options.validation !== undefined) {
