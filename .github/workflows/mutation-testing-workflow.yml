@@ -1,6 +1,6 @@
 name: Mutation testing
 
-# Runs Stryker on the sources every month, and on demand, and keeps its HTML report as an artifact of the run. It only
+# Runs Stryker on the sources every month, and on demand, and keeps its HTML reports as artifacts of the run. It only
 # reports: a low mutation score never fails it.
 on:
   schedule:
@@ -14,14 +14,18 @@ concurrency:
 
 jobs:
   mutation:
-    name: Mutation testing
+    name: Mutation testing (part ${{ matrix.part }} of 8)
     runs-on: ubuntu-26.04
-    # class-transformer, class-validator and routing-controllers share this file, with the timeout of the longest run:
-    # in routing-controllers, Stryker tests about 5,300 mutants, and the functional tests that cover them start servers.
-    # On four processes of a fast machine, that run takes most of an hour, and the runners of GitHub are slower.
+    # class-transformer, class-validator and routing-controllers share this file, cut for the longest run: Stryker tests
+    # 7,700 mutants of class-validator, which takes hours on four processes of a fast machine, and the runners of GitHub
+    # are slower. Each job takes its part of the files.
     timeout-minutes: 180
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,10 +34,16 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: npm ci --ignore-scripts
-      - run: npm run test:mutation
+      # The list goes through a variable, so that a failure of the script fails the step.
+      - name: Test the mutants of this part
+        run: |
+          files="$(node scripts/mutation-part.mjs "$PART" 8)"
+          npm run test:mutation -- --mutate "$files"
+        env:
+          PART: ${{ matrix.part }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mutation-report
+          name: mutation-report-${{ matrix.part }}
           path: reports/mutation
           if-no-files-found: error
           retention-days: 30

@@ -102,7 +102,7 @@ Besides `npm run verify`, CI runs:
 
 `npm run test:mutation` runs Stryker, which changes the code of `src/` one small step at a time and lists the changes
 that no test catches. It is much slower than the other checks, so it is not part of `npm run verify`: GitHub Actions
-runs it every month, and on demand, and keeps its report.
+runs it every month, and on demand, in eight parts, and keeps their reports.
 
 ## Releasing
 
