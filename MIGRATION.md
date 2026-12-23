@@ -128,6 +128,7 @@ Now the `detail` is `Request body is invalid: first_name (isString), tags[1] (is
 | a `bigint` in a result was a 500, or what the `json replacer` of Express made of it                                      | its decimal text goes out                                                                                       |
 | `@Header('Content-Type', ...)` changed the header alone                                                                  | it means `@ContentType(...)`: a string goes out as it is under `text/csv`, and as JSON under `application/json` |
 | `responseValidation` answered a right result with a 500 when the class has names, exclusions or groups for one direction | the result is read with the names that went out, and what stays out is not validated                            |
+| `responseValidation` gave a missing property the default of its class                                                    | the property is missing for the rules too: an error when it is required, no error when it is optional           |
 | the OpenAPI document had the properties and the rules of every group, and no naming policy                               | it follows the options of the server; `schemas` changes the groups of the rules                                 |
 
 ### The order of a request

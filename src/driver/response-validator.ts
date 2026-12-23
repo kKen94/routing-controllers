@@ -9,7 +9,8 @@ import { clientErrors } from '../utils/client-errors.util.js';
 import { isApplicationClass } from '../utils/design-types.util.js';
 import { discriminatorError } from '../utils/discriminator-error.util.js';
 import { isJsonMediaType, successMediaType } from '../utils/media-type.util.js';
-import { OWN_NAMES, plainNames } from '../utils/plain-names.util.js';
+import { ownValue } from '../utils/own-value.util.js';
+import { type ClassNames, OWN_NAMES, plainNames } from '../utils/plain-names.util.js';
 import { validateInstance } from '../utils/validate-instance.util.js';
 import { errorsOfItems } from './list-errors.js';
 
@@ -144,17 +145,55 @@ async function errorsOfValue(
   { transform = OWN_NAMES, context }: ResponseCheck,
   options: ValidatorOptions,
 ): Promise<ValidationError[]> {
+  const names = plainNames('output', transform);
   let instance = value;
   if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
     try {
-      // The classes of @ResponseSchema() are those of the responses, which the application instantiates, and which
-      // class-transformer creates with no arguments.
-      instance = plainToInstance(type as new () => object, value, { context, ...transform, direction: 'output' });
+      instance = instanceOf(value, type, names, { context, ...transform, direction: 'output' });
     } catch (error) {
       if (!(error instanceof DiscriminatorError)) throw error;
       return [discriminatorError(error, options.validationError?.value === false ? undefined : value)];
     }
   }
-  const names = plainNames('output', transform);
   return clientErrors(await validateInstance(instance, { context, ...names.validation, ...options }), value);
+}
+
+/**
+ * Makes an instance of a class of what goes out, at every level without the defaults of the classes: a property that
+ * did not go out is undefined for the rules, even when a `@Transform()` or a getter would give it a value.
+ */
+function instanceOf(value: object, type: AnyClass, names: ClassNames, options: ClassTransformOptions): unknown {
+  const { createInstance = newInstance } = options;
+  const unsent: [instance: object, field: string][] = [];
+  // The classes of @ResponseSchema() are those of the responses, which the application instantiates, and which
+  // class-transformer creates with no arguments.
+  const result = plainToInstance(type as new () => object, value, {
+    ...options,
+    createInstance: (cls, source) => {
+      const instance = createInstance(cls, source);
+      const plain = names.of(cls);
+      const isUnsent = (property: string): boolean =>
+        plain.placeOf(property)?.path.reduce<unknown>(ownValue, source) === undefined;
+      // An own accessor without a getter reads as undefined, and leaves alone what the setter of the class stores.
+      for (const property of plain.properties.filter(isUnsent)) {
+        Reflect.defineProperty(instance, property, { get: undefined, set: () => undefined });
+      }
+      for (const field of Object.keys(instance).filter(isUnsent)) unsent.push([instance, field]);
+      return instance;
+    },
+  });
+  // The whitelist reads the enumerable fields: one without rules keeps its default, which a getter may read. The names
+  // of the class come from its fields, so they stay enumerable until the end of the transformation.
+  for (const [instance, field] of unsent) Reflect.defineProperty(instance, field, { enumerable: false });
+  return result;
+}
+
+/**
+ * Makes an instance as class-transformer does without the `createInstance` option, which wants a collection empty.
+ */
+function newInstance(cls: new () => object): object {
+  const instance = new cls();
+  if (Array.isArray(instance)) instance.length = 0;
+  else if (instance instanceof Set || instance instanceof Map) instance.clear();
+  return instance;
 }

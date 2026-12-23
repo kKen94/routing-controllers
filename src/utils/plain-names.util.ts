@@ -13,6 +13,11 @@ import type { ParamMetadata } from '../metadata/param-metadata.js';
  */
 export interface PlainNames {
   /**
+   * The properties that have rules or an `@Expose()`.
+   */
+  readonly properties: readonly string[];
+
+  /**
    * Where a property is in the plain objects; undefined when the transformation leaves it out.
    */
   placeOf(property: string): PlainPlace | undefined;
@@ -143,6 +148,7 @@ function plainNamesOf(cls: AnyClass, direction: Direction, options: ClassTransfo
     }
   }
   return {
+    properties: [...places.keys()],
     placeOf,
     rulesOf: property => rules.get(property) ?? [],
     leadsInside: path => inside.has(JSON.stringify(path)),

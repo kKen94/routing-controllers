@@ -157,6 +157,9 @@ steps, from 1.x and from routing-controllers 0.11.
 - `responseValidation` no longer answers a right result with a 500 when a property of its class has a name, an
   `@Exclude()` or a group for the responses alone: the class reads the names that went out, and what did not go out is
   not validated.
+- `responseValidation` no longer reads the defaults of the classes: a result without a required property that has a
+  default gives the error that the OpenAPI document implies, and one without an optional property goes out whatever its
+  default. The first went out, and the second was a 500.
 - The strings of a query, a header, a cookie or a route parameter are converted for the properties that have another
   name there too: `?page_size=20` gives the number 20 to `@Expose({ name: 'page_size' }) pageSize: number`, and to
   `pageSize` under the `snakeCaseNaming` policy. They stayed strings, which the rules of a number refused.

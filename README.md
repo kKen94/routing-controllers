@@ -2303,9 +2303,11 @@ errors, binary data, streams of bytes, redirects and templates are not validated
 
 A property that did not go out is not validated: one that `@Exclude()` or a group keeps out of the responses, one that a
 condition of `@Exclude()` left out of this one, and, with `exposeNullFields: false`, one that `@IsNullable()` lets be
-null. Any other missing property is an error, one that only the server can set included. The errors have the names that
-go out, such as `product_id`. A result that class-transformer leaves as it is, with `transformResponse: false` or
-`classTransformer: false`, is read by the names of its class.
+null. Any other property that is missing is `undefined` for the rules, as the OpenAPI document describes it: an error
+unless it is optional, one that only the server can set included. The defaults of the classes never take its place, and
+neither does what a `@Transform()` or a getter makes of it. The errors have the names that go out, such as `product_id`.
+A result that class-transformer leaves as it is, with `transformResponse: false` or `classTransformer: false`, is read
+by the names of its class.
 
 Each value of an [async iterable](#streams-async-iterables-and-binary-data) that goes out as a JSON array is validated
 before it goes out, as an item of a list, which a class describes with `isArray`. When the first one does not match, the
