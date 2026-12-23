@@ -6,9 +6,12 @@ describe('the error of class-validator for a value that class-transformer refuse
   const body = { type: 'body' } as ParamMetadata;
 
   it('says which item of a list it is, with the name of the list, as the messages of the rules do', () => {
-    const failure = errorOfTransformation(new TransformationError(['orders', 0, 'tags', 1], 'must be short'), {
-      orders: [{ tags: ['a', 'too long'] }],
-    });
+    const failure = errorOfTransformation(
+      new TransformationError('must be short', { path: ['orders', 0, 'tags', 1] }),
+      {
+        orders: [{ tags: ['a', 'too long'] }],
+      },
+    );
 
     expect(failure).toEqual({
       property: 'orders',
@@ -38,7 +41,7 @@ describe('the error of class-validator for a value that class-transformer refuse
 
   it('is about the whole value when no key leads to what is wrong', () => {
     // As the constructor of a class throws it.
-    const failure = errorOfTransformation(new TransformationError([], 'must be a trip'), { title: 'Italy' });
+    const failure = errorOfTransformation(new TransformationError('must be a trip'), { title: 'Italy' });
 
     expect(failure).toEqual({
       property: '',

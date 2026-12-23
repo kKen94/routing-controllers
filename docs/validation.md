@@ -252,8 +252,7 @@ export class Preferences {
       try {
         return new Intl.Locale(value as string);
       } catch (cause) {
-        // The first argument has the keys inside the value that lead to what is wrong: none here.
-        throw new TransformationError([], 'must be a language tag, such as it-IT', { cause });
+        throw new TransformationError('must be a language tag, such as it-IT', { cause });
       }
     },
     { toClassOnly: true },
@@ -266,8 +265,11 @@ export class Preferences {
 The client gets a 400 `ParamValidationError`, with the place that the value has in what it sent. The body
 `{ "language": "it_IT" }` gives the `detail`
 `Request body is invalid: language (language must be a language tag, such as it-IT)`, and an error whose constraint is
-`transformation`. It is the only error of a body, or of an item of a list body, since class-transformer stops there: to
-report every wrong value at once, return the value as it came, and let `@IsInstance()` refuse it, as in
+`transformation`. For a wrong value inside the one of the property, such as an item of a list, add the keys that lead to
+it: `{ path: [1] }`.
+
+It is the only error of a body, or of an item of a list body, since class-transformer stops there: to report every wrong
+value at once, return the value as it came, and let `@IsInstance()` refuse it, as in
 [Values of other libraries](#values-of-other-libraries).
 
 An `HttpError` that a `@Transform()` throws keeps its status. Any other error is a fault of the server, a 500, and so is

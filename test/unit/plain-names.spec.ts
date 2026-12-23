@@ -45,7 +45,7 @@ describe('the names of a class in its plain objects', () => {
 
 describe('the error of a discriminator', () => {
   it('shows no value for a name that the object only inherits', () => {
-    const error = new DiscriminatorError(['constructor'], ['circle']);
+    const error = new DiscriminatorError(['circle'], { path: ['constructor'] });
 
     expect(errorOfTransformation(error, {})).not.toHaveProperty('value');
     expect(errorOfTransformation(error, { constructor: 'blob' })).toMatchObject({ value: 'blob' });

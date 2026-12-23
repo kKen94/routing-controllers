@@ -15,7 +15,7 @@ export function errorOfTransformation(error: TransformationError, source?: unkno
   const value = path.map(String).reduce<unknown>(ownValue, source);
   // The place in the message starts at the last key that is a name, as in the messages of the rules: `tags[1]`.
   const named = path.slice(path.map(key => typeof key).lastIndexOf('string'));
-  const { message } = new TransformationError(named, reason);
+  const { message } = new TransformationError(reason, { path: named });
   const failure: ValidationError = Object.assign(new ValidationError(), {
     property,
     ...(value !== undefined && { value }),

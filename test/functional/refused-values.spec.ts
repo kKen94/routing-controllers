@@ -39,7 +39,7 @@ class TimeZone {
 
   static parse(value: unknown): TimeZone {
     if (value === 'UTC' || value === 'Europe/Rome') return new TimeZone(value);
-    throw new TransformationError([], 'must be a time zone');
+    throw new TransformationError('must be a time zone');
   }
 }
 
@@ -61,7 +61,7 @@ class Card extends Payment {
 
 class TooFar extends TransformationError {
   constructor() {
-    super([], 'must be nearer');
+    super('must be nearer');
   }
 }
 
