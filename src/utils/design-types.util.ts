@@ -45,7 +45,7 @@ export function getDesignParamTypes(prototype: object, method: string): unknown[
 export function getDesignType(prototype: object, property: string): AnyClass | undefined {
   if (!canReadDesignTypes()) return undefined;
   const type = reflect.getMetadata?.('design:type', prototype, property);
-  return typeof type === 'function' ? (type as AnyClass) : undefined;
+  return typeof type === 'function' ? type : undefined;
 }
 
 /**

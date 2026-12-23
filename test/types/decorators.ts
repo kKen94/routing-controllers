@@ -50,11 +50,24 @@ import {
   UseBefore,
   UseInterceptor,
 } from '../../src/index.js';
-import type { Action, InterceptorInterface } from '../../src/index.js';
+import type { Action, InterceptorInterface, RoutingControllersOptions } from '../../src/index.js';
 import type { ExpressMiddlewareInterface } from '../../src/express/index.js';
 
 class Filter {
   keyword = '';
+}
+
+// Its instances come from Money.of().
+class Money {
+  readonly cents: number;
+
+  private constructor(cents: number) {
+    this.cents = cents;
+  }
+
+  static of(cents: number): Money {
+    return new Money(cents);
+  }
 }
 
 @Middleware({ type: 'before', priority: 1 })
@@ -97,6 +110,22 @@ export class InterceptedController {}
 // The prefix of the controllers that extend a class goes on an abstract class too.
 @RoutePrefix('/admin')
 export abstract class AdminController {}
+
+// A class whose constructor is private or protected is a class like any other: that of a parameter, and a controller,
+// whose container makes the instance.
+@Authorized()
+@UseBefore(LogMiddleware)
+@JsonController('/payments')
+export class PaymentsController {
+  protected constructor() {}
+
+  @Post('/')
+  pay(@Body({ type: Money }) amount: Money, @QueryParam('tip', { type: Money }) tip: Money): Money {
+    return Money.of(amount.cents + tip.cents);
+  }
+}
+
+export const withPayments: RoutingControllersOptions = { controllers: [PaymentsController] };
 
 // Every decorator where it belongs.
 @RoutePrefix('/tenants/:tenant')

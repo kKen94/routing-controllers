@@ -216,7 +216,7 @@ export class ParamMetadata {
     this.actionMetadata = actionMetadata;
 
     this.object = args.object;
-    this.target = args.object.constructor as AnyClass;
+    this.target = args.object.constructor;
     this.method = args.method;
     this.extraOptions = args.extraOptions;
     this.index = args.index;
@@ -239,8 +239,7 @@ export class ParamMetadata {
     this.hasDesignTypes = designTypes !== undefined;
     this.designType = designTypes?.[args.index];
     this.explicitType = args.explicitType;
-    this.targetType =
-      args.explicitType ?? (typeof this.designType === 'function' ? (this.designType as AnyClass) : undefined);
+    this.targetType = args.explicitType ?? (typeof this.designType === 'function' ? this.designType : undefined);
     this.targetName = this.targetType?.name.toLowerCase() ?? '';
     this.isTargetObject = this.targetType !== undefined;
 

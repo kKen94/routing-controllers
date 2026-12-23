@@ -34,7 +34,7 @@ export function ResponseSchema(
 }
 
 function checkType(type: unknown): AnyClass | BigIntConstructor | string {
-  if (typeof type === 'function') return type as AnyClass;
+  if (typeof type === 'function') return type;
   if (typeof type === 'string' && type !== '') return type;
   throw new TypeError(
     '@ResponseSchema() takes a class, such as UserDto or String, or the name of a schema that the document option ' +

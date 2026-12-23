@@ -151,6 +151,9 @@ steps, from 1.x and from routing-controllers 0.11.
   `@QueryParams()` and the like, are read from decimal digits with an optional sign, and any other text is a 400. The
   parameter received the string, and the property a number that had lost digits. The OpenAPI document describes them,
   and `@ResponseSchema(BigInt)`, as a string of digits. In a body, use `@Type(() => BigInt)` with `@IsBigInt()`.
+- A class with a private or protected constructor, such as one that makes its instances in a static method, is accepted
+  wherever a class is named: in the `type` of a parameter, in `@ResponseSchema()`, in the options of the server, and by
+  the decorators of classes. `AnyClass` includes them. `AbstractClass` and `ClosedClass` are its two halves.
 
 ### Fixed
 

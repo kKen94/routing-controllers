@@ -20,6 +20,17 @@ class UserDto {
   declare name: string;
 }
 
+// Its instances come from Money.of().
+class Money {
+  declare readonly cents: number;
+
+  private constructor() {}
+
+  static of(cents: number): Money {
+    return Object.assign(new Money(), { cents });
+  }
+}
+
 // A patch written apart, as projects share them between controllers.
 const withPagination: OperationPatch = (operation: OperationObject, route: OpenApiRoute): OperationObject => ({
   ...operation,
@@ -43,6 +54,13 @@ export class UsersController {
   @ResponseSchema(BigInt, { statusCode: 202 })
   list(): UserDto[] {
     return [];
+  }
+
+  // A class whose constructor is private is a class like any other.
+  @Get('/balance')
+  @ResponseSchema(Money)
+  balance(): Money {
+    return Money.of(500);
   }
 }
 

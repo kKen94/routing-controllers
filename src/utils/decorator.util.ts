@@ -43,7 +43,7 @@ export function getDecoratedClass(decorator: string, target: unknown, key: unkno
   if (key !== undefined || third !== undefined || typeof target !== 'function') {
     throw new TypeError(`${decorator} decorates classes, not ${describeTarget(target, key, third)}.`);
   }
-  return target as AnyClass;
+  return target;
 }
 
 /**
@@ -67,7 +67,7 @@ export function getDecoratedMethod(
   if (typeof key !== 'string') {
     throw new TypeError(`${decorator} cannot decorate ${description}: actions need a string name.`);
   }
-  return { target: (target as object).constructor as AnyClass, method: key };
+  return { target: (target as object).constructor, method: key };
 }
 
 /**
@@ -81,7 +81,7 @@ export function getDecoratedClassOrMethod(
 ): { target: AnyClass; method: string | undefined } {
   if (isDecoratorContext(key)) rejectStandardDecorator(decorator);
   if (key === undefined && descriptor === undefined && typeof target === 'function') {
-    return { target: target as AnyClass, method: undefined };
+    return { target, method: undefined };
   }
   if (key === undefined || typeof (descriptor as PropertyDescriptor | undefined)?.value !== 'function') {
     throw new TypeError(

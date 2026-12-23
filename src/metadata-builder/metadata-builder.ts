@@ -256,7 +256,7 @@ export class MetadataBuilder {
       cls = Object.getPrototypeOf(cls)
     ) {
       // Each prototype of a class up to Function.prototype is a class: the one it extends.
-      ancestry.push(cls as AnyClass);
+      ancestry.push(cls);
     }
     return ancestry;
   }

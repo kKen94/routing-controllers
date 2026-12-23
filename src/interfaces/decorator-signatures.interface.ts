@@ -1,10 +1,12 @@
+import type { AnyClass } from './class-constructor.type.js';
+
 /**
  * The decorators that apply to a controller class or to one of its actions: `@Authorized`, `@UseBefore`, `@UseAfter`
  * and `@UseInterceptor`. TypeScript rejects them on properties and parameters, and on methods when
  * `experimentalDecorators` is off.
  */
 export interface ClassOrMethodDecorator {
-  (target: abstract new (...args: never) => unknown): void;
+  (target: AnyClass): void;
   (target: object, propertyKey: string | symbol, descriptor: PropertyDescriptor): void;
 }
 

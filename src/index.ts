@@ -1,6 +1,6 @@
 export { useContainer } from './container/container.js';
 export type { IocContainer, UseContainerOptions } from './container/container.js';
-export type { AnyClass, ClassConstructor } from './interfaces/class-constructor.type.js';
+export type { AbstractClass, AnyClass, ClassConstructor, ClosedClass } from './interfaces/class-constructor.type.js';
 export type { ClassOrMethodDecorator, ParamDecorator } from './interfaces/decorator-signatures.interface.js';
 
 export * from './decorators/all.decorator.js';
