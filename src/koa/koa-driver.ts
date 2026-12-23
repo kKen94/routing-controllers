@@ -13,7 +13,6 @@ import type { KoaMiddlewareInterface } from './interfaces/koa-middleware.interfa
 import type { KoaBodyParserOptions, KoaMulter, KoaServerOptions } from './interfaces/koa-server-options.interface.js';
 import { getFromContainer } from '../container/container.js';
 import type { ClassConstructor } from '../interfaces/class-constructor.type.js';
-import type { ActionType } from '../interfaces/action-type.type.js';
 import { redirectTarget } from '../utils/redirect.util.js';
 import { resultStatus } from '../utils/result-status.util.js';
 import { bodyParserOf } from './utils/body-parser.util.js';
@@ -22,9 +21,11 @@ import { setActionHeaders, setResultBody } from './utils/result.util.js';
 import { jsonText, unmatchedRequestError, utf8ContentType } from './utils/error-response.util.js';
 import type { ErrorResponse } from '../interfaces/error-response.interface.js';
 import { uploadFields, uploadOptions } from '../utils/upload-options.util.js';
-import { parseCookieHeader } from '../utils/cookie.util.js';
 import { ownValue } from '../utils/own-value.util.js';
-import { hasUnreadBody, parsedBody, rawBody } from '../utils/request-body.util.js';
+import { isClass, missingMethodError } from '../utils/method-class.util.js';
+import { hasUnreadBody } from '../utils/request-body.util.js';
+import { requestValue } from '../utils/request-values.util.js';
+import { routeMethodOf } from '../utils/route-method.util.js';
 import {
   areDecodable,
   prefixMatcher,
@@ -141,26 +142,23 @@ export class KoaDriver extends BaseDriver {
    */
   registerMiddleware(middleware: MiddlewareMetadata): void {
     const target = middleware.target as ClassConstructor<KoaMiddlewareInterface>;
-    if (typeof (target.prototype as Partial<KoaMiddlewareInterface>).use !== 'function') return;
+    if (typeof (target.prototype as Partial<KoaMiddlewareInterface>).use !== 'function') {
+      throw missingMethodError('middleware', target, 'use() method');
+    }
     const isUnderPrefix = this.prefixTest();
     const handler: Middleware = async (context: Context, next: Next) => {
       if (!isUnderPrefix(context)) return next() as Promise<unknown>;
-      let downstream: { error: unknown } | undefined;
-      const guardedNext: Next = () =>
-        next().catch((error: unknown) => {
-          downstream = { error };
-          throw error;
-        });
-      const action: Action = { request: context.request, response: context.response, context, next: guardedNext };
-      try {
-        return await getFromContainer(target, action).use(context, guardedNext);
-      } catch (error) {
-        // A failure that comes back through next belongs to a later step, which answered it or passed it on.
-        if (downstream !== undefined && downstream.error === error) throw error;
+      return runMiddleware(
+        guardedNext => getFromContainer(target, actionOf(context, guardedNext)).use(context, guardedNext),
+        next,
         // A middleware that runs before the actions checks the request: a 4xx status on its errors describes it.
-        await this.handleError(middleware.type === 'before' ? this.markRequestError(error) : error, undefined, action);
-        return undefined;
-      }
+        (error, guardedNext) =>
+          this.handleError(
+            middleware.type === 'before' ? this.markRequestError(error) : error,
+            undefined,
+            actionOf(context, guardedNext),
+          ),
+      );
     };
     // Named after the class, for the stacks and the debugging tools.
     Object.defineProperty(handler, 'name', { value: target.name, writable: true });
@@ -203,7 +201,8 @@ export class KoaDriver extends BaseDriver {
       ),
     );
 
-    this.routeMethod(actionMetadata.type).call(this.router, route, guardedRoute(middlewares, this.prefixTest()));
+    const method = routeMethodOf(this.router, actionMetadata.type, '@koa/router') as RouteMethod;
+    method.call(this.router, route, guardedRoute(middlewares, this.prefixTest()));
   }
 
   /**
@@ -238,67 +237,9 @@ export class KoaDriver extends BaseDriver {
    */
   getParamFromRequest(actionOptions: Action, param: ParamMetadata): unknown {
     const context = actionOptions.context as RouterContext;
-    const request = context.request;
-    switch (param.type) {
-      case 'body':
-        return parsedBody(context.req, request.body, param.decorator);
-
-      case 'custom-converter':
-        return param.readsBody ? parsedBody(context.req, request.body, param.decorator) : undefined;
-
-      case 'raw-body':
-        return rawBody(context.req, param.decorator);
-
-      case 'body-param':
-        return ownValue(parsedBody(context.req, request.body, param.decorator), param.name);
-
-      case 'param':
-        return ownValue(context.params, param.name);
-
-      case 'params':
-        return context.params;
-
-      case 'session':
-        return (context as { session?: unknown }).session;
-
-      case 'session-param':
-        return ownValue(sessionOf(context), param.name);
-
-      case 'state':
-        // The name of @State() is optional: without it, the whole state.
-        if (param.name === undefined) return context.state;
-        return ownValue(context.state, param.name);
-
-      case 'query':
-        return ownValue(context.query, param.name);
-
-      case 'queries':
-        return context.query;
-
-      case 'file':
-        return (ownValue(uploadedFiles(request), param.name) as unknown[] | undefined)?.[0];
-
-      case 'files':
-        return ownValue(uploadedFiles(request), param.name) ?? [];
-
-      case 'header':
-        return ownValue(context.headers, param.name?.toLowerCase());
-
-      case 'headers':
-        return request.headers;
-
-      case 'cookie':
-        if (context.headers.cookie === undefined) return undefined;
-        return ownValue(parseCookieHeader(context.headers.cookie), param.name);
-
-      case 'cookies':
-        if (request.headers.cookie === undefined) return {};
-        return parseCookieHeader(request.headers.cookie);
-
-      default:
-        // The request, the response, the context and the user are read elsewhere.
-        return undefined;
-    }
+    // The name of @State() is optional: without it, the whole state.
+    if (param.type === 'state') return param.name === undefined ? context.state : ownValue(context.state, param.name);
+    return requestValue(context.req, context.request, context, param);
   }
 
   /**
@@ -446,28 +387,23 @@ export class KoaDriver extends BaseDriver {
     return uses.map(use => {
       const prototype = use.middleware.prototype as Partial<KoaMiddlewareInterface> | undefined;
       const target = use.middleware as ClassConstructor<KoaMiddlewareInterface>;
-      const run: RouterMiddleware =
-        typeof prototype?.use === 'function'
-          ? (context, next) => getFromContainer(target, actionOf(context, next)).use(context, next)
-          : (use.middleware as RouterMiddleware);
-      const middleware = async (context: RouterContext, next: Next): Promise<unknown> => {
-        let downstream: { error: unknown } | undefined;
-        const guardedNext: Next = () =>
-          next().catch((error: unknown) => {
-            downstream = { error };
-            throw error;
-          });
-        try {
-          return await run(context, guardedNext);
-        } catch (error) {
-          // A failure that comes back through next belongs to a later step, which answered it or passed it on.
-          if (downstream !== undefined && downstream.error === error) throw error;
+      const hasUse = typeof prototype?.use === 'function';
+      if (!hasUse && isClass(use.middleware)) throw missingMethodError('middleware', target, 'use() method');
+      const run: RouterMiddleware = hasUse
+        ? (context, next) => getFromContainer(target, actionOf(context, next)).use(context, next)
+        : (use.middleware as RouterMiddleware);
+      const middleware = (context: RouterContext, next: Next): Promise<unknown> =>
+        runMiddleware(
+          guardedNext => run(context, guardedNext),
+          next,
           // A middleware that runs before the action checks the request: a 4xx status on its errors describes it.
-          const failure = use.afterAction ? error : this.markRequestError(error);
-          await this.handleError(failure, actionMetadata, actionOf(context, guardedNext));
-          return undefined;
-        }
-      };
+          (error, guardedNext) =>
+            this.handleError(
+              use.afterAction ? error : this.markRequestError(error),
+              actionMetadata,
+              actionOf(context, guardedNext),
+            ),
+        );
       // Named after the class or function, for the stacks and the debugging tools.
       Object.defineProperty(middleware, 'name', { value: use.middleware.name, writable: true });
       return middleware;
@@ -565,23 +501,6 @@ export class KoaDriver extends BaseDriver {
       await next();
     };
   }
-
-  /**
-   * The route method of the router for an action type.
-   */
-  private routeMethod(type: ActionType): RouteMethod {
-    const method: unknown = Reflect.get(this.router, type.toLowerCase());
-    if (!isRouteMethod(method)) throw new TypeError(`@koa/router has no route method for ${type} actions.`);
-    return method;
-  }
-}
-
-/**
- * Whether a property of the router, read by the name of an action type, is a function, which the driver calls as the
- * route method of that type.
- */
-function isRouteMethod(value: unknown): value is RouteMethod {
-  return typeof value === 'function';
 }
 
 /**
@@ -621,27 +540,29 @@ function guardedRoute(
   };
 }
 
+/**
+ * Runs a middleware, and gives its own failure, thrown or as a rejected promise, to `onFailure`. One that comes back
+ * through `next` belongs to a later step, which answered it or passed it on: it goes on unchanged.
+ */
+async function runMiddleware(
+  run: (next: Next) => unknown,
+  next: Next,
+  onFailure: (error: unknown, next: Next) => Promise<void>,
+): Promise<unknown> {
+  let downstream: { error: unknown } | undefined;
+  const guardedNext: Next = () =>
+    next().catch((error: unknown) => {
+      downstream = { error };
+      throw error;
+    });
+  try {
+    return await run(guardedNext);
+  } catch (error) {
+    if (downstream !== undefined && downstream.error === error) throw error;
+    return onFailure(error, guardedNext);
+  }
+}
+
 function actionOf(context: Context, next: Next): Action {
   return { request: context.request, response: context.response, context, next };
-}
-
-/**
- * The session of a request, which a session middleware such as koa-session sets.
- */
-function sessionOf(context: object): Record<string, unknown> {
-  const session = (context as { session?: Record<string, unknown> | null }).session;
-  if (session === undefined || session === null) {
-    throw new TypeError(
-      '@SessionParam() reads the session of the request, which no session middleware set: register one, such as ' +
-        'koa-session, before the routes.',
-    );
-  }
-  return session;
-}
-
-/**
- * The files @koa/multer received, by field.
- */
-function uploadedFiles(request: object): Record<string, unknown[] | undefined> | undefined {
-  return (request as { files?: Record<string, unknown[] | undefined> }).files;
 }

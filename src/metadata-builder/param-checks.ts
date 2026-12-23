@@ -1,3 +1,4 @@
+import { defaultMetadataStorage } from '@kken94/class-transformer';
 import { getMetadataStorage } from '@kken94/class-validator';
 import type { AnyClass } from '../interfaces/class-constructor.type.js';
 import type { ParamProblem } from '../interfaces/param-problem.interface.js';
@@ -6,6 +7,7 @@ import type { ControllerMetadata } from '../metadata/controller-metadata.js';
 import type { ParamMetadata } from '../metadata/param-metadata.js';
 import { nameOf } from '../utils/class-name.util.js';
 import { canReadDesignTypes, getDesignType } from '../utils/design-types.util.js';
+import { isStringMap } from '../utils/string-maps.util.js';
 import { findClassProblems } from './class-checks.js';
 
 /**
@@ -38,12 +40,6 @@ const STRING_SOURCES: ReadonlySet<ParamType> = new Set<ParamType>([
   'body-param',
   'session-param',
 ]);
-
-/**
- * The parameter types that read a map of strings, such as the query string, whose class gets each string converted
- * to the design type of its property.
- */
-const STRING_MAP_TYPES: ReadonlySet<ParamType> = new Set<ParamType>(['queries', 'headers', 'params', 'cookies']);
 
 /**
  * The recorded types of a parameter that can take the Buffer of `@RawBody()`: those of the bytes, and those that say
@@ -208,7 +204,7 @@ function checkRawBody(param: ParamMetadata, report: Report): void {
  * the type problem of the parameter, or the README, says what to do.
  */
 function checkPropertyTypes(param: ParamMetadata, reportOnce: Report): void {
-  if (param.classType === undefined || !param.hasDesignTypes || !STRING_MAP_TYPES.has(param.type)) return;
+  if (param.classType === undefined || !param.hasDesignTypes || !isStringMap(param.type)) return;
   for (const message of findPropertyTypeProblems(param.classType)) reportOnce(message);
 }
 
@@ -371,7 +367,8 @@ function findUnknownType(param: ParamMetadata): string | undefined {
  * recorded for any property with rules that a class of its hierarchy declares, as when the module of that class was
  * evaluated before reflect-metadata. Each class is checked on its own, since its module may
  * have been evaluated at another time. Only a class none of whose properties has a type is reported: TypeScript
- * records one for nearly every decorated property, Object for `T | undefined` included.
+ * records one for nearly every decorated property, Object for `T | undefined` included. A class whose properties all have
+ * a `@Type()` needs no recorded types.
  */
 function findPropertyTypeProblems(root: AnyClass): string[] {
   const propertiesByClass = new Map<AnyClass, Set<string>>();
@@ -384,11 +381,15 @@ function findPropertyTypeProblems(root: AnyClass): string[] {
   for (const [cls, properties] of propertiesByClass) {
     const prototype = cls.prototype as object;
     if ([...properties].some(property => getDesignType(prototype, property) !== undefined)) continue;
+    // class-transformer converts the strings by the @Type() of each property, whatever the compiler recorded.
+    if ([...properties].every(property => defaultMetadataStorage.findDeclaredType(cls, property) !== undefined))
+      continue;
     problems.push(
       `no types were recorded for the properties of ${nameOf(cls)}, so the strings of the request would reach ` +
         `them unconverted: the module of ${nameOf(cls)} was evaluated before reflect-metadata, or compiled without ` +
         "emitDecoratorMetadata. Make `import 'reflect-metadata'` the first import of the entry file, or run " +
-        '`node --import reflect-metadata`.',
+        '`node --import reflect-metadata`; or give each property a `@Type()`, as those of a class with standard ' +
+        'decorators need, which record no types.',
     );
   }
   return problems;

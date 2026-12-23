@@ -1,4 +1,5 @@
 import { validate, type ValidationError, type ValidatorOptions } from '@kken94/class-validator';
+import { kindOf } from './kind-of.util.js';
 
 /**
  * Validates the instance of a class. A value that is not an object, or is an array, can be no instance: it fails
@@ -13,12 +14,4 @@ export async function validateInstance(value: unknown, options: ValidatorOptions
     if (constraints?.unknownValue) constraints.unknownValue = `the value must be an object, not ${kindOf(value)}`;
   }
   return errors;
-}
-
-/**
- * What a value that is no object is: 'an array', 'null', 'a string'.
- */
-function kindOf(value: unknown): string {
-  if (Array.isArray(value)) return 'an array';
-  return value === null || value === undefined ? String(value) : `a ${typeof value}`;
 }

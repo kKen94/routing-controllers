@@ -1,4 +1,4 @@
-/* Derived from routing-controllers-openapi 5.0.1, Copyright (c) 2017 Aleksi Pekkala, MIT License: see LICENSE. */
+/*! Derived from routing-controllers-openapi 5.0.1, Copyright (c) 2017 Aleksi Pekkala, MIT License: see LICENSE. */
 
 import { isPlainObject } from '../../utils/plain-object.util.js';
 import type { DeepPartial } from '../interfaces/deep-partial.type.js';

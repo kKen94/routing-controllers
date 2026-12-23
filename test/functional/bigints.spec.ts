@@ -254,6 +254,13 @@ class SendingController {
   untransformed(): object {
     return { id };
   }
+
+  @Get('/circular', { transformResponse: false })
+  circular(): object {
+    const node: Record<string, unknown> = {};
+    node.self = node;
+    return node;
+  }
 }
 
 @Controller('/text')
@@ -462,8 +469,11 @@ describe.each(drivers)('a bigint on %s', (driver, create) => {
       }
     });
 
-    it('is a 500 with transformResponse: false too', async () => {
+    it('is a 500 with transformResponse: false too, as is a result that refers to itself', async () => {
       expect((await fetch(`${plain.url}/send/untransformed`)).status).toBe(500);
+      const response = await fetch(`${plain.url}/send/circular`);
+      expect(response.status).toBe(500);
+      expect(response.headers.get('content-type')).toContain(driver === 'express' ? 'problem+json' : 'text/plain');
     });
   });
 });

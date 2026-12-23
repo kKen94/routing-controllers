@@ -1,7 +1,8 @@
 import type { ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import { isStream } from '../utils/is-stream.util.js';
-import { bareMediaType, isJsonMediaType } from '../utils/media-type.util.js';
+import { kindOf } from '../utils/kind-of.util.js';
+import { bareMediaType, EVENT_STREAM, isJsonMediaType } from '../utils/media-type.util.js';
 import { serverSentEvent } from './server-sent-event.js';
 
 /**
@@ -34,9 +35,10 @@ interface ValueFormat {
   readonly end: string;
 
   /**
-   * Writes a value. `json` gives the JSON of a value, or of the data of an event, as it goes out.
+   * Writes a value. `json` gives the JSON of a value, or of the data of an event, as it goes out, and `action` the name
+   * of the action, for the errors.
    */
-  readonly write: (value: unknown, json: (value: unknown) => Promise<string>) => Chunk | Promise<Chunk>;
+  readonly write: (value: unknown, json: (value: unknown) => Promise<string>, action: string) => Chunk | Promise<Chunk>;
 }
 
 /**
@@ -47,6 +49,11 @@ interface ValueStreamOptions {
    * The media type of the response, which gives the format of the values.
    */
   readonly mediaType: string;
+
+  /**
+   * The name of the action, for the errors about its values.
+   */
+  readonly action: string;
 
   /**
    * The response of Node.js, whose close ends the values.
@@ -119,10 +126,11 @@ const EVENTS: ValueFormat = {
 
 const CHUNKS: ValueFormat = {
   ...PLAIN,
-  write: value => {
+  write: (value, _json, action) => {
     if (isChunk(value)) return value;
     throw new TypeError(
-      'The values of an async iterable must be strings or bytes, unless the action answers JSON, NDJSON or events.',
+      `${action}: the values of an async iterable must be strings or bytes, not ${kindOf(value)}, unless the action ` +
+        'answers JSON, NDJSON or events.',
     );
   },
 };
@@ -164,9 +172,38 @@ export async function openValues(values: AsyncIterable<unknown>, options: ValueS
   } catch (error) {
     reader.close();
     throw error;
-  } finally {
-    response.off('close', leave);
   }
+}
+
+/**
+ * Ends a result that no response takes, since the action failed after it: a stream, or an async iterable such as the
+ * cursor of a database, would stay open. Any other result has nothing to end. `report` takes the failure of its
+ * clean-up.
+ */
+export function endResult(result: unknown, report: (error: unknown) => void): void {
+  if (result instanceof ReadableStream) settle(() => result.cancel(), report);
+  else if (isStream(result)) settle(() => endStream(result as Readable, report), report);
+  else if (givesValues(result)) settle(() => result[Symbol.asyncIterator]().return?.(), report);
+}
+
+/**
+ * Runs the clean-up of some values without waiting for it, which may take long or never end.
+ */
+function settle(end: () => unknown, report: (error: unknown) => void): void {
+  new Promise(resolve => {
+    resolve(end());
+  }).catch(report);
+}
+
+/**
+ * Destroys a stream of Node.js. One of the legacy Stream API may have no destroy().
+ */
+function endStream(
+  stream: Pick<Readable, 'once'> & Partial<Pick<Readable, 'destroy'>>,
+  report: (error: unknown) => void,
+): unknown {
+  stream.once('error', report);
+  return stream.destroy?.();
 }
 
 /**
@@ -220,9 +257,7 @@ class ValueReader {
   close(): void {
     if (this.ended) return;
     this.ended = true;
-    new Promise(resolve => {
-      resolve(this.source.end());
-    }).catch(this.options.report);
+    settle(() => this.source.end(), this.options.report);
   }
 
   /**
@@ -253,6 +288,7 @@ class ValueReader {
       value,
       // As JSON.stringify writes the items of a list: a value that JSON leaves out, such as undefined, is null.
       async item => options.stringify(await options.prepare(item, position)) ?? 'null',
+      options.action,
     );
     // Only JSON has a start and a separator, and its chunks are strings.
     return typeof chunk === 'string' ? (position === 0 ? this.format.start : this.format.separator) + chunk : chunk;
@@ -271,7 +307,7 @@ class ValueReader {
  */
 function formatOf(contentType: string): ValueFormat {
   const mediaType = bareMediaType(contentType);
-  if (mediaType === 'text/event-stream') return EVENTS;
+  if (mediaType === EVENT_STREAM) return EVENTS;
   if (['application/x-ndjson', 'application/ndjson', 'application/jsonl'].includes(mediaType)) return JSON_LINES;
   return isJsonMediaType(mediaType) ? JSON_ARRAY : CHUNKS;
 }
@@ -290,10 +326,7 @@ function sourceOf(values: AsyncIterable<unknown>, report: (error: unknown) => vo
     return { next: () => reader.read(), end: () => reader.cancel() };
   }
   const iterator = values[Symbol.asyncIterator]();
-  if (isStream(values)) {
-    const stream = values as Readable;
-    return { next: () => iterator.next(), end: () => stream.once('error', report).destroy() };
-  }
+  if (isStream(values)) return { next: () => iterator.next(), end: () => endStream(values as Readable, report) };
   return { next: () => iterator.next(), end: () => iterator.return?.() };
 }
 

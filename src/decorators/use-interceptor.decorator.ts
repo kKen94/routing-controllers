@@ -4,7 +4,7 @@ import type { UseInterceptorOptions } from '../interfaces/decorator-options/use-
 import type { ClassOrMethodDecorator } from '../interfaces/decorator-signatures.interface.js';
 import type { UseInterceptorMetadataArgs } from '../interfaces/metadata-args/use-interceptor-metadata-args.interface.js';
 import { getMetadataArgsStorage } from '../metadata-builder/metadata-args-storage.js';
-import { checkPriority, getDecoratedClassOrMethod } from '../utils/decorator.util.js';
+import { checkAttached, checkPriority, getDecoratedClassOrMethod } from '../utils/decorator.util.js';
 
 /**
  * Attaches interceptors to a controller, for each of its actions, or to an action: classes with an `intercept` method,
@@ -37,6 +37,7 @@ export function UseInterceptor(
   return (target: unknown, key?: unknown, descriptor?: unknown): void => {
     const decorated = getDecoratedClassOrMethod('@UseInterceptor()', target, key, descriptor);
     checkPriority('@UseInterceptor()', options.priority);
+    checkAttached('@UseInterceptor()', 'interceptor', interceptors);
     for (const interceptor of interceptors) {
       getMetadataArgsStorage().useInterceptors.push({ ...decorated, interceptor, priority: options.priority });
     }

@@ -212,6 +212,22 @@ describe('the startup check of the classes', () => {
     ]);
   });
 
+  it('asks for the classes of the values when the class with the discriminator names none', () => {
+    @Discriminator({ property: 'kind', subTypes: () => [] })
+    abstract class Empty {}
+    class Extending extends Empty {
+      @IsNumber()
+      side!: number;
+    }
+
+    expect(problemsOf(Empty)).toEqual([
+      'Empty: the discriminator "kind" has no subtypes: add the classes of its values to its subTypes.',
+    ]);
+    expect(problemsOf(Extending)).toEqual([
+      'Extending: the discriminator "kind" has no subtype for this class: add Extending to its subTypes.',
+    ]);
+  });
+
   describe('gives the text of class-transformer for the declarations that it refuses for each value', () => {
     @Discriminator({ property: 'kind', subTypes: () => [{ name: 'a', value: undefined as unknown as typeof Circle }] })
     class Shelf {}

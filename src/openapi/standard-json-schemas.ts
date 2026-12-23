@@ -1,4 +1,4 @@
-/* Derived from routing-controllers-openapi 5.0.1, Copyright (c) 2017 Aleksi Pekkala, MIT License: see LICENSE. */
+/*! Derived from routing-controllers-openapi 5.0.1, Copyright (c) 2017 Aleksi Pekkala, MIT License: see LICENSE. */
 
 import { isDeepStrictEqual } from 'node:util';
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from '../interfaces/standard-schema.type.js';

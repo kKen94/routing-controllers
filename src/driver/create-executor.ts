@@ -31,19 +31,9 @@ export function createExecutor(driver: BaseDriver, options: RoutingControllersOp
 
   setErrorOptions(driver, options);
 
-  if (options.classTransformer !== undefined) {
-    driver.useClassTransformer = options.classTransformer;
-  } else {
-    driver.useClassTransformer = true;
-  }
-
-  if (options.validation !== undefined) {
-    driver.enableValidation = !!options.validation;
-    if (typeof options.validation === 'object') driver.validationOptions = options.validation;
-  } else {
-    driver.enableValidation = true;
-  }
-
+  driver.useClassTransformer = options.classTransformer ?? true;
+  driver.enableValidation = options.validation !== false;
+  if (typeof options.validation === 'object') driver.validationOptions = options.validation;
   driver.responseValidation = responseValidationOf(options.responseValidation);
 
   driver.instanceToPlainOptions = options.instanceToPlainOptions;
@@ -73,8 +63,7 @@ function setErrorOptions(driver: BaseDriver, options: RoutingControllersOptions)
   // Only an explicit true: NODE_ENV is often unset in containers, and the details of errors must not reach clients
   // because of a missing variable.
   driver.developmentMode = options.development === true;
-  driver.isDefaultErrorHandlingEnabled = true;
-  if (options.defaultErrorHandler !== undefined) driver.isDefaultErrorHandlingEnabled = options.defaultErrorHandler;
+  driver.isDefaultErrorHandlingEnabled = options.defaultErrorHandler ?? true;
   const errorFormatter = checkedErrorFormatter(options.errorFormatter);
   if (errorFormatter !== undefined) driver.errorFormatter = errorFormatter;
   if (options.onLateError !== undefined) {

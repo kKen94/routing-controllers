@@ -2,6 +2,10 @@ import { Controller } from '../../src/decorators/controller.decorator';
 import { Get } from '../../src/decorators/get.decorator';
 import { Interceptor } from '../../src/decorators/interceptor.decorator';
 import { Middleware } from '../../src/decorators/middleware.decorator';
+import { UseAfter } from '../../src/decorators/use-after.decorator';
+import { UseBefore } from '../../src/decorators/use-before.decorator';
+import { UseInterceptor } from '../../src/decorators/use-interceptor.decorator';
+import { UnauthorizedError } from '../../src/http-error/unauthorized-error';
 import { getMetadataArgsStorage } from '../../src/index';
 import type { Action, AnyClass, InterceptorInterface, InterceptorMetadataArgs } from '../../src/index';
 import { createExpressServer } from '../../src/express';
@@ -158,17 +162,51 @@ describe.each(drivers)('class lists on %s', (_driver, create) => {
     expect(calls).toEqual(['two', 'one']);
   });
 
-  it('skips a global middleware class without a method to run', async () => {
-    const calls: string[] = [];
-    const [one] = defineRecordingMiddlewares(calls, _driver);
+  it('stops the server on a class whose method is a field, or that has none, which would never run', () => {
     const [controller] = defineSameRouteControllers();
+    const methods = _driver === 'express' ? 'use() or error() method' : 'use() method';
+    const message = (role: string, name: string, method: string): string =>
+      `The ${role} ${name} has no ${method}, so it would never run: write it as a method of the class, and not as a ` +
+      'field that holds a function.';
 
-    @Middleware({ type: 'before' })
-    class InertMiddleware {}
+    for (const type of ['before', 'after'] as const) {
+      @Middleware({ type })
+      class Guard {
+        use = (): never => {
+          throw new UnauthorizedError();
+        };
+      }
+      expect(() => create({ controllers: [controller], middlewares: [Guard] })).toThrow(
+        new TypeError(message('middleware', 'Guard', methods)),
+      );
+    }
 
-    server = await listen(create({ controllers: [controller], middlewares: [InertMiddleware, one] }));
-    expect(await (await fetch(`${server.url}/same`)).text()).toBe('first');
-    expect(calls).toEqual(['one']);
+    @Interceptor()
+    class Envelope {
+      intercept = (_action: Action, data: unknown): unknown => ({ data });
+    }
+    expect(() => create({ controllers: [controller], interceptors: [Envelope] })).toThrow(
+      new TypeError(message('interceptor', 'Envelope', 'intercept() method')),
+    );
+
+    class Inert {}
+    for (const [decorator, role, method] of [
+      [UseBefore(Inert), 'middleware', methods],
+      [UseAfter(Inert), 'middleware', methods],
+      [UseInterceptor(Inert), 'interceptor', 'intercept() method'],
+    ] as const) {
+      @Controller('/attached')
+      class AttachedController {
+        @Get('/')
+        @decorator
+        get(): string {
+          return 'secret';
+        }
+      }
+      expect(() => create({ controllers: [AttachedController] })).toThrow(
+        new TypeError(message(role, 'Inert', method)),
+      );
+    }
   });
 
   it('registers a class listed twice once', async () => {

@@ -5,7 +5,7 @@ import { serverSentEvent } from '../../src/driver/server-sent-event';
 
 /** Writes an event, whose data are plain JSON. */
 function write(value: unknown): Promise<string> {
-  return serverSentEvent(value, data => Promise.resolve(JSON.stringify(data)));
+  return serverSentEvent(value, data => Promise.resolve(JSON.stringify(data)), 'PriceController.events');
 }
 
 /** An event as the client dispatches it. */
@@ -66,8 +66,8 @@ describe('the text of a server-sent event', () => {
   it.each([
     ['an object that is the data', { temperature: 5 }, 'one with temperature'],
     ['a field that the format does not have', { data: 5, name: 'price' }, 'one with name'],
-    ['an empty object', {}, '[object Object]'],
-    ['an object without a value', { data: undefined }, '[object Object]'],
+    ['an empty object', {}, 'one without any of them'],
+    ['an object without a value', { data: undefined }, 'one without any of them'],
     [
       'an instance whose fields are private',
       new (class Temperature {
@@ -77,32 +77,44 @@ describe('the text of a server-sent event', () => {
           return this.#celsius;
         }
       })(),
-      '[object Object]',
+      'one without any of them',
     ],
-    ['a number', 5, '[object Number]'],
-    ['a list', ['a'], '[object Array]'],
-    ['a date', new Date(0), '[object Date]'],
-    ['a map', new Map([['data', 5]]), '[object Map]'],
-    ['null', null, '[object Null]'],
-    ['undefined', undefined, '[object Undefined]'],
+    ['a number', 5, 'a number'],
+    ['a list', ['a'], 'an array'],
+    ['a date', new Date(0), 'one without any of them'],
+    ['a map', new Map([['data', 5]]), 'one without any of them'],
+    ['null', null, 'null'],
+    ['undefined', undefined, 'undefined'],
   ])('is refused for %s, which the client would drop in silence', async (_kind, value, given) => {
     await expect(write(value)).rejects.toThrow(
       new TypeError(
-        'A value of a text/event-stream response must be a string, or an object with some of the fields ' +
+        'PriceController.events: a value of a text/event-stream response must be a string, or an object with some of the fields ' +
           `comment, event, id, retry, data, not ${given}: put the value in data.`,
       ),
     );
   });
 
   it.each([
-    [{ event: 'price\ndata: 0' }, 'The event of a server-sent event must be text on one line.'],
-    [{ event: 'price\rdata: 0' }, 'The event of a server-sent event must be text on one line.'],
-    [{ event: 'price\n' }, 'The event of a server-sent event must be text on one line.'],
-    [{ id: '7\n\ndata: 0' }, 'The id of a server-sent event must be text on one line, without NUL characters.'],
-    [{ id: '7\0' }, 'The id of a server-sent event must be text on one line, without NUL characters.'],
-    [{ retry: 1.5 }, 'The retry of a server-sent event must be a whole number of milliseconds.'],
-    [{ retry: -1 }, 'The retry of a server-sent event must be a whole number of milliseconds.'],
-    [{ retry: '5\ndata: 0' }, 'The retry of a server-sent event must be a whole number of milliseconds.'],
+    [{ event: 'price\ndata: 0' }, 'PriceController.events: the event of a server-sent event must be text on one line.'],
+    [{ event: 'price\rdata: 0' }, 'PriceController.events: the event of a server-sent event must be text on one line.'],
+    [{ event: 'price\n' }, 'PriceController.events: the event of a server-sent event must be text on one line.'],
+    [
+      { id: '7\n\ndata: 0' },
+      'PriceController.events: the id of a server-sent event must be text on one line, without NUL characters.',
+    ],
+    [
+      { id: '7\0' },
+      'PriceController.events: the id of a server-sent event must be text on one line, without NUL characters.',
+    ],
+    [
+      { retry: 1.5 },
+      'PriceController.events: the retry of a server-sent event must be a whole number of milliseconds.',
+    ],
+    [{ retry: -1 }, 'PriceController.events: the retry of a server-sent event must be a whole number of milliseconds.'],
+    [
+      { retry: '5\ndata: 0' },
+      'PriceController.events: the retry of a server-sent event must be a whole number of milliseconds.',
+    ],
   ])('is refused for %j, whose field could write others, or that the client ignores', async (value, message) => {
     await expect(write({ data: 5, ...value })).rejects.toThrow(new TypeError(message));
   });

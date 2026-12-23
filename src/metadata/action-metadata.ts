@@ -12,6 +12,7 @@ import type { RoutingControllersOptions } from '../interfaces/routing-controller
 import type { UseMetadata } from './use-metadata.js';
 import type { OpenApiMetadataArgs } from '../interfaces/metadata-args/open-api-metadata-args.interface.js';
 import type { AnyClass, ClassConstructor } from '../interfaces/class-constructor.type.js';
+import { isJsonMediaType } from '../utils/media-type.util.js';
 import { headerValue } from '../utils/error-headers.util.js';
 import { rolesOf } from '../utils/roles.util.js';
 
@@ -246,7 +247,7 @@ export class ActionMetadata {
     this.headers = this.buildHeaders(responseHandlers);
     this.contentType = headerValue(this.headers, 'content-type');
     const isOfJsonController = this.controllerMetadata.type === 'json';
-    this.isJsonTyped = this.contentType?.toLowerCase().includes('json') ?? isOfJsonController;
+    this.isJsonTyped = this.contentType === undefined ? isOfJsonController : isJsonMediaType(this.contentType);
     this.isJsonAction = this.isJsonTyped || isOfJsonController;
 
     this.isAuthorizedUsed = this.controllerMetadata.isAuthorizedUsed || authorizedHandler !== undefined;

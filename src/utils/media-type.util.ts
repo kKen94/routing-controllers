@@ -1,6 +1,11 @@
 import type { ActionMetadata } from '../metadata/action-metadata.js';
 
 /**
+ * The media type of server-sent events.
+ */
+export const EVENT_STREAM = 'text/event-stream';
+
+/**
  * The media type of a Content-Type without its parameters, in lowercase: `text/csv` for `Text/CSV; charset=utf-8`.
  */
 export function bareMediaType(contentType: string): string {

@@ -426,9 +426,9 @@ app.listen(3000);
 
 Only the classes you list are registered: an omitted or empty list registers none, and decorating a class does not
 register it. Each class of a list needs the decorator of that list. One without it, such as a service or the base class
-of some controllers, stops the server at startup, with a `TypeError` that names every such class: its routes would
-otherwise be missing without a sign. So does a string, such as a glob pattern of earlier versions: list the classes
-themselves, imported from their modules.
+of some controllers, stops the server at startup, with a `TypeError` that names every such class of the list: its routes
+would otherwise be missing without a sign. So does a string, such as a glob pattern of earlier versions: list the
+classes themselves, imported from their modules.
 
 ### CORS
 
@@ -824,8 +824,9 @@ Two kinds of properties take their string in another way:
 - One that holds an object, such as a class or a `Map`, is parsed as JSON, and so is one that TypeScript records as
   `Object`, such as an interface, `any`, a union with `undefined` or `null` under `strict`, or a generic type such as
   `keyof T`: declare it with a concrete type, such as `string`, to receive the string. With an
-  [`@AnyOf()`](https://github.com/kKen94/class-validator#one-of-several-rules), such as that of a `string | string[]`, a
-  property recorded as `Object` receives the string as it came, or the list of a repeated key.
+  [`@AnyOf()`](https://github.com/kKen94/class-validator/blob/main/docs/nested-objects.md#one-of-several-rules), such as
+  that of a `string | string[]`, a property recorded as `Object` receives the string as it came, or the list of a
+  repeated key.
 
 ### The type option
 
@@ -1044,8 +1045,13 @@ middlewares of the action, which run before the body is validated: `action.reque
 What reads the body before the action must leave its bytes there, or its text: Cloud Functions does, and so does a
 parser of yours with
 `express.json({ verify: (request, _response, bytes) => Object.assign(request, { rawBody: bytes }) })`. When it kept
-nothing, the action answers a 500, whose error says to register that middleware after the routes, or for other paths,
-since an empty `Buffer` would hide the body.
+nothing, the action answers a 500, whose error says to register that middleware after the routes, or for other paths, or
+to make it leave the bytes, since an empty `Buffer` would hide the body.
+
+Some senders sign forms. `@RawBody()` alone takes them too, and `new URLSearchParams(raw.toString())` reads the fields.
+To receive them through `@Body()` as well, enable forms on Koa with
+`@Body({ options: { enableTypes: ['json', 'form'] } })`, and on Express attach a parser that leaves the bytes,
+`@UseBefore(express.urlencoded({ extended: false, verify }))`, with the function `verify` above.
 
 An action takes `@RawBody()` or uploads, not both: each of them reads the whole body.
 
@@ -1266,12 +1272,12 @@ renders nothing is sent as an empty page.
 A Node.js stream, a web `ReadableStream`, or a readable stream of another library with the methods and fields of a
 Node.js `Readable`, such as those of readable-stream, is piped to the response, and a `Buffer` or another typed array is
 sent as bytes, without class-transformer. Another object with a `pipe()` method, such as an RxJS Observable, is no
-stream: it goes out as JSON. Set their type with `@ContentType()`: without it, both drivers send them as
-`application/octet-stream`, so that a browser never takes the bytes, such as those of a file a user uploaded, for a page
-of your site. On Express, a stream that fails, or closes before its end, is answered as an error of the action before
-its first byte; after it, the response is cut, and the error goes to
-[`onLateError`](#errors-after-the-response-started). The stream is destroyed when the client leaves. On Koa, Koa pipes
-the stream itself, closes the connection when the stream fails, and emits `error` on the application.
+stream: it goes out as JSON, and [Server-sent events](#server-sent-events) shows how to send its values. Set their type
+with `@ContentType()`: without it, both drivers send them as `application/octet-stream`, so that a browser never takes
+the bytes, such as those of a file a user uploaded, for a page of your site. On Express, a stream that fails, or closes
+before its end, is answered as an error of the action before its first byte; after it, the response is cut, and the
+error goes to [`onLateError`](#errors-after-the-response-started). The stream is destroyed when the client leaves. On
+Koa, Koa pipes the stream itself, closes the connection when the stream fails, and emits `error` on the application.
 
 An action can also return an async iterable, such as an `async *` method or the cursor of a database: its values go out
 one at a time, as the client reads them, so that a long list is never whole in memory.
@@ -1308,6 +1314,9 @@ is a string or bytes, the stream is already written, as the body of a `fetch` or
 it is. One that ends without a value is an empty list for a JSON action: give an action that sends bytes its
 `@ContentType()`.
 
+A result that is no iterable goes out as any other: a string under `application/x-ndjson` is a text of lines that is
+already written, and an object is its JSON.
+
 Only the result itself is read this way. An async iterable inside an object is `{}` in its JSON, and so is the result of
 a `*` method without `async`, a sync generator: return its list, `[...values]`. An object that has data of its own and
 is an async iterable too, such as a page of an API client, is iterated, and its iterator may fetch every page: return
@@ -1320,8 +1329,8 @@ response, which a client never takes for a whole one: Express gives the error to
 
 Each value is read once the response takes it, so a slow client holds the others back. When the client leaves, the
 iterable is closed: a generator runs its `finally`, to release a cursor for example, once what it waits for settles, and
-a stream is destroyed. A `HEAD` request, and an action whose status has no body, such as a 204, read the first value,
-then close the iterable.
+a stream is destroyed. The same happens when an interceptor fails after the action returned them. A `HEAD` request, and
+an action whose status has no body, such as a 204, read the first value, then close the iterable.
 
 ### Server-sent events
 
@@ -1362,6 +1371,30 @@ A string is the data of an event. An object has the fields of a `ServerSentEvent
 `comment`, and a value in at least one of them. The `data` is sent as it is when it is a string, and as JSON otherwise,
 through [class-transformer](#transforming-parameters-and-results) as any result. Any other value is an error, such as
 `{ temperature: 5 }`, which the client would drop in silence: put it in `data`.
+
+A result that is no async iterable holds no events: a list, a sync generator, a single event or an RxJS Observable is an
+error, which says what the action returned. Only a string, bytes and a stream of them go out, as events that you wrote
+yourself. A web `ReadableStream` sends the values of an Observable, and ends its subscription when the client leaves:
+
+<!-- not compiled: rxjs is not a dependency of this package -->
+
+```typescript
+import type { Observable, Subscription } from 'rxjs';
+
+export function valuesOf<T>(observable: Observable<T>): ReadableStream<T> {
+  let subscription: Subscription | undefined;
+  return new ReadableStream<T>({
+    start(controller) {
+      subscription = observable.subscribe({
+        next: value => controller.enqueue(value),
+        error: error => controller.error(error),
+        complete: () => controller.close(),
+      });
+    },
+    cancel: () => subscription?.unsubscribe(),
+  });
+}
+```
 
 `data` and `comment` can have several lines. `event` and `id` take one, `id` without NUL characters, and `retry` a whole
 number of milliseconds: anything else is an error, so that text which comes from a client never writes an event of its
@@ -1478,7 +1511,13 @@ export class ReportController {
 }
 ```
 
-The middlewares of the controller run before those of the action.
+The middlewares of the controller run before those of the action. All of them run after the global `before` middlewares,
+and take no priority: that of `@Middleware()` orders the global middlewares alone
+([The order of a request](#the-order-of-a-request)).
+
+Write `use()` as a method of the class. In a field that holds a function, as `use = () => { ... }`, the server would not
+find it: such a class, global or not, stops the server at startup, and so does an interceptor whose `intercept` is a
+field.
 
 ### The order of a request
 
@@ -1929,15 +1968,17 @@ wrong and the fix:
   `routePrefix` with route syntax, the route of an action without its leading slash, such as `@Get('list')`, a string or
   regular expression route that does not start with `/` once the base route of its controller is in front of it, or a
   regular expression route behind a base route with route syntax ([Base routes and slashes](#base-routes-and-slashes)),
-  a `cors` or `multer` option that is not a function, a `bodyParser` option that does not hold the options of the
-  parsers of the driver, any of the three that `createExecutor` gets and the driver does not, a router with a prefix of
-  its own in [`KoaDriver`](#koa), an `errorFormatter` or `onLateError` that is not a function, an
+  a middleware class without a `use()` or `error()` method, or without `use()` on Koa, an interceptor class without
+  `intercept()`, a `cors` or `multer` option that is not a function, a `bodyParser` option that does not hold the
+  options of the parsers of the driver, any of the three that `createExecutor` gets and the driver does not, a router
+  with a prefix of its own in [`KoaDriver`](#koa), an `errorFormatter` or `onLateError` that is not a function, an
   `authorizationChallenge` that is not the value of a header, a `responseValidation` with `whitelist` and without
   `forbidNonWhitelisted`, and the options of earlier versions `classToPlainTransformOptions`,
   `plainToClassTransformOptions` and `errorOverridingMap`;
 - a `TypeError` that lists the actions whose responses `responseValidation` would all refuse, or not check: a class of
   their `@ResponseSchema()` without validation rules, while `forbidUnknownValues` is on, its default, with a
-  `@ValidateNested()` property without a class, or that class-transformer refuses for every value.
+  `@ValidateNested()` property without a class, or that class-transformer refuses for every value. Without the option,
+  the classes of the responses are not checked, and an instance that class-transformer cannot write is a 500.
 
 The decorators check their own arguments when they are applied: a status code out of range, or a decorator in the wrong
 place, throws a `TypeError` while the class is defined.
@@ -1973,8 +2014,9 @@ export class NewCustomer {
 ```
 
 The classes that `PartialType`, `PickType`, `OmitType` and `IntersectionType` of
-[`@kken94/class-validator/mapped-types`](https://github.com/kKen94/class-validator#mapped-types) make work as parameter
-types too, with the rules, the class-transformer decorators and the declared types of the properties they take:
+[`@kken94/class-validator/mapped-types`](https://github.com/kKen94/class-validator/blob/main/docs/mapped-types.md) make
+work as parameter types too, with the rules, the class-transformer decorators and the declared types of the properties
+they take:
 
 ```typescript
 import { OmitType, PartialType } from '@kken94/class-validator/mapped-types';
@@ -1998,16 +2040,20 @@ const app = createExpressServer({
 });
 ```
 
-`whitelist` strips the properties that have no rule, and `forbidNonWhitelisted` rejects them. `validate: false` on a
-parameter, or `validation: false` on the server, turns validation off; `validate: true`, or options, on a parameter turn
-it on for that parameter even then. The whitelist strips the instance that class-transformer builds from the request,
-never an object of your application: a value that already is an instance of the class of the parameter, such as a user
-in the session or the state, is validated without `whitelist` and `forbidNonWhitelisted`, and left as it is.
+`whitelist` strips the properties that have no rule, and `forbidNonWhitelisted` rejects them. One name goes through:
+that of a property which the request writes under [another name](#names-in-requests-and-responses), such as `maxItems`
+for `max_items`. class-transformer drops it before the validation, so that the property keeps its default: a client that
+sends it gets no error. `validate: false` on a parameter, or `validation: false` on the server, turns validation off;
+`validate: true`, or options, on a parameter turn it on for that parameter even then. The whitelist strips the instance
+that class-transformer builds from the request, never an object of your application: a value that already is an instance
+of the class of the parameter, such as a user in the session or the state, is validated without `whitelist` and
+`forbidNonWhitelisted`, and left as it is.
 
 ### One of several classes
 
 A parameter that takes one of several classes is declared with the class that they extend, abstract or not, whose
-`@Discriminator()` of [class-transformer](https://github.com/kKen94/class-transformer#a-discriminator-on-the-class)
+`@Discriminator()` of
+[class-transformer](https://github.com/kKen94/class-transformer/blob/main/docs/nested-objects.md#a-discriminator-on-the-class)
 tells them apart:
 
 ```typescript
@@ -2046,9 +2092,37 @@ export class ShapeController {
 The body `{ "kind": "circle", "radius": 2 }` gives a `Circle`, with the rules of `Circle`. One whose `kind` is missing,
 or names neither class, gets a 400 that lists the names, `kind must be one of the following values: circle, square`. It
 is the only error of a body, since class-transformer stops there, however deep the object is; in a list body, every
-other item still reports its own. Name a `fallback` class in the discriminator to accept such an object. `Shape` itself
-needs no rules. The [document](#openapi) describes the body with `oneOf` and `discriminator`. A body that no property
-tells apart goes through a [`schema`](#standard-schema).
+other item still reports its own. `Shape` itself needs no rules. The [document](#openapi) describes the body with
+`oneOf` and `discriminator`. A body that no property tells apart goes through a [`schema`](#standard-schema).
+
+To accept the other names, give the discriminator a `fallback`: a function that returns the class of such objects, which
+needs a rule. No class receives the name, unless `keepDiscriminatorProperty` is `true`:
+
+```typescript
+import { Discriminator } from '@kken94/class-transformer';
+import { IsPositive, IsString } from '@kken94/class-validator';
+
+@Discriminator({
+  property: 'kind',
+  subTypes: () => [{ name: 'disc', value: Disc }],
+  fallback: () => OtherFigure,
+  keepDiscriminatorProperty: true,
+})
+export abstract class Figure {
+  @IsString()
+  kind!: string;
+}
+
+export class Disc extends Figure {
+  @IsPositive()
+  radius!: number;
+}
+
+export class OtherFigure extends Figure {}
+```
+
+The body `{ "kind": "hexagon" }` gives an `OtherFigure` whose `kind` is `hexagon`. Without the option, a class that
+declares `kind` with a rule would refuse every object, since the instance has none.
 
 ### Validation errors
 
@@ -2123,8 +2197,9 @@ answers the body `{ "customer": { "name": 5 }, "lines": [{ "product_id": "a" }] 
 - `errors` holds the `ValidationError` objects, one level for each key and for each position of a list; those of a list
   body start with the positions. The `value` is what the client sent there, before the conversion of class-transformer,
   or the value of the class where the client sent none; in a query and the like, the converted one. A `bigint` is the
-  text of its digits. `validation: { validationError: { value: false } }` leaves the values out, and `{ target: true }`
-  adds the validated objects as `target`.
+  text of its digits, while the error that an `errorFormatter` receives keeps the `bigint`. When one is nested too deep
+  to be written as JSON, the errors go out without their values. `validation: { validationError: { value: false } }`
+  leaves the values out, and `{ target: true }` adds the validated objects as `target`.
 - The errors of the headers, the cookies, the session and the state leave out the values, and the targets that hold
   them, whatever the options of the server: they hold credentials, such as an `Authorization` header or a session
   cookie, and the data of the server. Only the `validate` option of the parameter itself gives them back, with
@@ -2184,9 +2259,9 @@ export class Article {
 ```
 
 `validation: { properties: () => true }` runs the rules of every property, those included. A rule about the whole
-object, of [`@ValidateObject()`](https://github.com/kKen94/class-validator#object-rules), does not run when one of the
-`properties` that it lists is not validated; one that lists none always runs, and reads `undefined` for what the request
-could not fill: list them.
+object, of [`@ValidateObject()`](https://github.com/kKen94/class-validator/blob/main/docs/conditions.md#object-rules),
+does not run when one of the `properties` that it lists is not validated; one that lists none always runs, and reads
+`undefined` for what the request could not fill: list them.
 
 Arrays of classes are validated item by item, and actions with `transformRequest: false` still validate their
 parameters: they receive the plain value. That value is the request's own, which `whitelist` cannot strip, so
@@ -2367,8 +2442,9 @@ stop the server at startup. Each value of an async iterable is transformed on it
 `data` of a server-sent event. Streams of bytes and typed arrays are never transformed.
 
 It is class-transformer that writes the text of a `bigint`: with `classTransformer: false`, or
-`transformResponse: false`, a result that holds one is a 500, since `JSON.stringify()` throws for it. On Koa, which
-writes the JSON once the action is over, that 500 is the one of Koa itself, in text. The parameters are still read.
+`transformResponse: false`, a result that holds one is a 500, since `JSON.stringify()` throws for it. So is a result
+that refers to itself. On Koa, which writes the JSON once the action is over, these 500s are those of Koa itself, in
+text, which no `errorFormatter` sees. The parameters are still read.
 
 ### Names in requests and responses
 
@@ -2469,7 +2545,7 @@ export class PostUpdate {
 
 `@Type(() => ObjectId)` is not for a body: of an object such as `{}` it would make a new, random id, which the
 validation accepts. class-transformer says more on the
-[values of other libraries](https://github.com/kKen94/class-transformer#values-of-other-libraries).
+[values of other libraries](https://github.com/kKen94/class-transformer/blob/main/docs/values.md#values-of-other-libraries).
 
 ## Authorization
 
@@ -2703,8 +2779,8 @@ and an action that reads the body in no other way leaves it unparsed.
 `@kken94/routing-controllers/openapi` writes the OpenAPI 3.1 document of the routes that a server registers. It derives
 from [routing-controllers-openapi](https://github.com/epiphone/routing-controllers-openapi) 5.0.1 by Aleksi Pekkala,
 under the MIT License: see [LICENSE](LICENSE). Its schemas come from
-[`@kken94/class-validator/json-schema`](https://github.com/kKen94/class-validator#json-schema-and-openapi), and its only
-dependency is path-to-regexp 8, the route parser of Express 5 and @koa/router.
+[`@kken94/class-validator/json-schema`](https://github.com/kKen94/class-validator/blob/main/docs/json-schema.md), and
+its only dependency is path-to-regexp 8, the route parser of Express 5 and @koa/router.
 
 `routingControllersToSpec` takes the options of the server, and documents what the server registers from them: the
 listed controllers, their inherited actions, the route prefix and `defaults.paramOptions`:

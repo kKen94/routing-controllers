@@ -144,10 +144,13 @@ class ClassChecker {
       const classes: AnyClass[] = subTypes.map(({ value }) => value);
       if (fallback !== undefined) classes.push(fallback);
       if (classes.length === 0) {
-        const missing =
-          property === undefined
-            ? `subtype for this class: add ${nameOf(cls)}`
-            : 'subtypes: add the classes of its values';
+        // A class that extends the one with @Discriminator() is a subtype that the list lacks; the one with it is none.
+        const isSubtype =
+          property === undefined &&
+          defaultMetadataStorage.findDiscriminator(Object.getPrototypeOf(cls) as AnyClass) !== undefined;
+        const missing = isSubtype
+          ? `subtype for this class: add ${nameOf(cls)}`
+          : 'subtypes: add the classes of its values';
         this.problems.push(
           `${place}: the discriminator "${discriminator.property}" has no ${missing} to its subTypes.`,
         );

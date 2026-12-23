@@ -1,4 +1,9 @@
+import { once } from 'node:events';
+import { connect, createServer } from 'node:http2';
+import type { ClientHttp2Session, Http2Server } from 'node:http2';
+import type { AddressInfo } from 'node:net';
 import { IsInt, IsOptional, IsString } from '@kken94/class-validator';
+import Koa from 'koa';
 import type { Context, Next } from 'koa';
 import type { NextFunction, Request, Response as ExpressResponse } from 'express';
 import { All } from '../../src/decorators/all.decorator';
@@ -8,9 +13,11 @@ import { Controller } from '../../src/decorators/controller.decorator';
 import { createParamDecorator } from '../../src/decorators/create-param-decorator.decorator';
 import { JsonController } from '../../src/decorators/json-controller.decorator';
 import { Post } from '../../src/decorators/post.decorator';
+import { RawBody } from '../../src/decorators/raw-body.decorator';
 import { UploadedFile } from '../../src/decorators/uploaded-file.decorator';
 import { UseBefore } from '../../src/decorators/use-before.decorator';
 import type { ErrorFormatter } from '../../src/index';
+import { useKoaServer } from '../../src/koa';
 import { drivers, driversBehindMiddleware, uploadDrivers } from '../utilities/drivers';
 import { serve } from '../utilities/listen';
 import { problem } from '../utilities/problems';
@@ -334,18 +341,19 @@ describe.each(driversBehindMiddleware)('a body that something read before the ac
   });
 
   it.each([
-    ['/required/untyped', '@Body()'],
-    ['/optional/untyped', '@Body()'],
-    ['/optional/param', "@BodyParam('name')"],
-    ['/optional/custom', 'A decorator made by createParamDecorator()'],
+    ['/required/untyped', 'RequiredBodyController.untyped: @Body()'],
+    ['/optional/untyped', 'OptionalBodyController.untyped: @Body()'],
+    ['/optional/param', "OptionalBodyController.param: @BodyParam('name')"],
+    ['/optional/custom', 'OptionalBodyController.custom: A decorator made by createParamDecorator()'],
   ])('is a 500 that says why when it was kept nowhere, on %s', async (path, decorator) => {
     kept = () => ({});
     expect(await answer(path, jsonRequest({ name: 'Ada' }))).toEqual({
       status: 500,
       body: {
         message:
-          `${decorator} cannot read the body: a middleware read it before the action, and did not keep what the ` +
-          'decorator reads. Register that middleware after the routes, or for other paths.',
+          `${decorator} cannot read the body: a middleware read it before the action, and left no parsed body ` +
+          'on the request. Register that middleware after the routes, or for other paths, or make it leave the ' +
+          'parsed body as `body`.',
       },
     });
   });
@@ -357,5 +365,68 @@ describe.each(driversBehindMiddleware)('a body that something read before the ac
       body: { message: 'Request body is required.' },
     });
     expect(await answer('/optional/untyped', { method: 'POST' })).toEqual({ status: 200, body: { body: {} } });
+  });
+});
+
+describe('the body of a request to Koa over HTTP/2, which has no Transfer-Encoding', () => {
+  let server: Http2Server;
+  let session: ClientHttp2Session;
+  /** Whether a middleware reads the body before the routes, and keeps nothing. */
+  let readsBody = false;
+
+  @JsonController('/raw')
+  class RawController {
+    @Post('/')
+    raw(@RawBody() raw: Buffer): unknown {
+      return { bytes: raw.length };
+    }
+  }
+
+  beforeAll(async () => {
+    const app = new Koa();
+    app.use(async (context, next) => {
+      if (readsBody) await readBytes(context.req);
+      await next();
+    });
+    useKoaServer(app, { controllers: [RequiredBodyController, OptionalBodyController, RawController] });
+    const handle = app.callback();
+    server = createServer((request, response) => void handle(request, response)).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    session = connect(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  });
+
+  afterAll(async () => {
+    session.destroy();
+    server.close();
+    await once(server, 'close');
+  });
+
+  beforeEach(() => {
+    readsBody = false;
+  });
+
+  /** Sends a body without its length, as the client of Node.js does. */
+  async function send(path: string, body: string | undefined, type = 'application/json'): Promise<Answer> {
+    const headers = { ':path': path, ':method': 'POST', 'content-type': type };
+    const request = session.request(headers, { endStream: body === undefined });
+    if (body !== undefined) request.end(body);
+    const [{ ':status': status }] = (await once(request, 'response')) as [{ ':status': number }];
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk as Buffer);
+    return { status, body: JSON.parse(Buffer.concat(chunks).toString()) as unknown };
+  }
+
+  it('is a body, though nothing in the headers tells it', async () => {
+    expect((await send('/required/user', '{}')).body).toMatchObject({ name: 'ParamValidationError' });
+    expect((await send('/optional/untyped', 'name=Ada', 'application/x-www-form-urlencoded')).status).toBe(415);
+    expect(await send('/raw', 'abc', 'text/plain')).toEqual({ status: 200, body: { bytes: 3 } });
+    readsBody = true;
+    expect((await send('/raw', 'abc', 'text/plain')).status).toBe(500);
+  });
+
+  it('is missing when the stream ends with the headers', async () => {
+    expect(await send('/required/untyped', undefined)).toEqual(REQUIRED);
+    readsBody = true;
+    expect(await send('/raw', undefined)).toEqual({ status: 200, body: { bytes: 0 } });
   });
 });

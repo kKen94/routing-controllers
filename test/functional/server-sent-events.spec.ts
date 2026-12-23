@@ -11,6 +11,7 @@ import { Get } from '../../src/decorators/get.decorator';
 import { Header } from '../../src/decorators/header.decorator';
 import { HeaderParam } from '../../src/decorators/header-param.decorator';
 import { JsonController } from '../../src/decorators/json-controller.decorator';
+import { Param } from '../../src/decorators/param.decorator';
 import { UseBefore } from '../../src/decorators/use-before.decorator';
 import type { Action, ErrorFormatter, ServerSentEvent } from '../../src/index';
 import { drivers } from '../utilities/drivers';
@@ -149,11 +150,34 @@ describe.each(drivers)('the server-sent events of an action on %s', (driver, cre
     }
   }
 
+  /** An Observable, as those of RxJS look. */
+  const observable = { pipe: () => observable, subscribe: () => undefined };
+
+  const results: Record<string, () => unknown> = {
+    observable: () => observable,
+    list: () => [{ data: 1 }],
+    generator: () => [{ data: 1 }].values(),
+    event: () => ({ data: 1 }),
+    number: () => 5,
+    text: () => 'data: 1\n\n',
+    bytes: () => Buffer.from('data: 1\n\n'),
+    null: () => null,
+  };
+
+  @JsonController('/results')
+  class ResultController {
+    @Get('/:kind')
+    @ContentType('text/event-stream')
+    result(@Param('kind') kind: string): unknown {
+      return results[kind]?.();
+    }
+  }
+
   /** The codes of the errors that Koa emits on its application. */
   const koaErrors: unknown[] = [];
 
   function createApp(): Listenable {
-    const app: Listenable = create({ controllers: [PriceController], errorFormatter });
+    const app: Listenable = create({ controllers: [PriceController, ResultController], errorFormatter });
     if (app instanceof Koa) app.on('error', (error: NodeJS.ErrnoException) => koaErrors.push(error.code));
     return app;
   }
@@ -241,13 +265,42 @@ describe.each(drivers)('the server-sent events of an action on %s', (driver, cre
     expect([headers.get('cache-control'), headers.get('x-accel-buffering')]).toEqual([null, null]);
   });
 
+  it('never go out as a 200 without an event, for a result that is no async iterable', async () => {
+    for (const [kind, name] of [
+      ['observable', 'an object'],
+      ['list', 'an array'],
+      ['generator', 'an object'],
+      ['event', 'an object'],
+      ['number', 'a number'],
+    ]) {
+      errors.length = 0;
+      const response = await fetch(`${server.url}/results/${kind}`);
+      expect([response.status, await response.json()]).toEqual([500, SERVER_ERROR]);
+      expect(errors).toEqual([
+        new TypeError(
+          `ResultController.result: a text/event-stream response takes an async iterable of events, such as the ` +
+            'result of an async * method, or events that are already written, in a text or a stream, not ' +
+            `${name}.`,
+        ),
+      ]);
+    }
+  });
+
+  it('are what the application wrote itself, or nothing', async () => {
+    for (const kind of ['text', 'bytes']) {
+      const response = await fetch(`${server.url}/results/${kind}`);
+      expect([response.status, await response.text()]).toEqual([200, 'data: 1\n\n']);
+    }
+    expect((await fetch(`${server.url}/results/null`)).status).toBe(204);
+  });
+
   it('answer a first value that is no event as an error of a JSON action', async () => {
     const response = await fetch(`${server.url}/prices/no-event`);
     expect([response.status, await response.json()]).toEqual([500, SERVER_ERROR]);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(errors).toEqual([
       new TypeError(
-        'A value of a text/event-stream response must be a string, or an object with some of the fields ' +
+        'PriceController.noEvent: a value of a text/event-stream response must be a string, or an object with some of the fields ' +
           'comment, event, id, retry, data, not one with amount: put the value in data.',
       ),
     ]);

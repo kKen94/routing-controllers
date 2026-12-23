@@ -1,3 +1,4 @@
+import { kindOf } from './kind-of.util.js';
 import type { AnyClass } from '../interfaces/class-constructor.type.js';
 
 /**
@@ -98,6 +99,18 @@ export function getDecoratedClassOrMethod(
 export function checkPriority(decorator: string, priority: number | undefined): void {
   if (priority === undefined || Number.isFinite(priority)) return;
   throw new TypeError(`${decorator} needs a finite number as its priority, not ${String(priority)}.`);
+}
+
+/**
+ * Checks the middlewares or the interceptors that a decorator attaches: any other value, such as options, or the
+ * undefined that an import cycle gives in place of a class, would fail every request.
+ *
+ * @param role - What the decorator takes, such as 'middleware'.
+ */
+export function checkAttached(decorator: string, role: string, values: readonly unknown[]): void {
+  const other = values.find(value => typeof value !== 'function');
+  if (values.every(value => typeof value === 'function')) return;
+  throw new TypeError(`${decorator} takes ${role} classes and functions, not ${kindOf(other)}.`);
 }
 
 /**

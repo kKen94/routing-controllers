@@ -19,21 +19,10 @@ import { discriminatorError } from '../utils/discriminator-error.util.js';
 import { bareMediaType } from '../utils/media-type.util.js';
 import { namesOfParam } from '../utils/plain-names.util.js';
 import { isPlainObject } from '../utils/plain-object.util.js';
+import { isStringMap } from '../utils/string-maps.util.js';
 import { validateInstance } from '../utils/validate-instance.util.js';
 import { errorsOfItems } from './list-errors.js';
 import { builtClassOf, convertStrings, listFormValues } from './named-strings.js';
-
-/**
- * The parameter types whose value is an object that the framework gives even when the request has nothing for it,
- * such as `{}` for a request without a query string: for them, an object without keys is missing too.
- */
-const COLLECTION_TYPES: ReadonlySet<ParamType> = new Set<ParamType>(['queries', 'headers', 'params', 'cookies']);
-
-/**
- * The parameter types whose value is an object of strings, one per name, that a class with typed properties describes:
- * each string is converted to the type of its property before the instance is built.
- */
-const STRING_MAP_TYPES: ReadonlySet<ParamType> = new Set<ParamType>(['queries', 'headers', 'params', 'cookies']);
 
 /**
  * The parameter types whose value the client chose, which a String, Number, BigInt, Boolean or Date parameter must not
@@ -146,10 +135,7 @@ export class ActionParameterHandler<T extends BaseDriver> {
     }
     const isValueEmpty = value === null || value === undefined || value === '';
     const isEmptyCollection =
-      COLLECTION_TYPES.has(param.type) &&
-      typeof value === 'object' &&
-      value !== null &&
-      Object.keys(value).length === 0;
+      isStringMap(param.type) && typeof value === 'object' && value !== null && Object.keys(value).length === 0;
     // a multipart request that carries other fields but no file arrives as an empty array, not as undefined
     const isEmptyFileList = param.type === 'files' && Array.isArray(value) && value.length === 0;
     if (isValueEmpty || isEmptyCollection || isEmptyFileList) throw new ParamRequiredError(param);
@@ -269,13 +255,11 @@ export class ActionParameterHandler<T extends BaseDriver> {
     if (param.classType === undefined || typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
       return parsed;
     }
-    const isStringMap = STRING_MAP_TYPES.has(param.type);
-    if (!isStringMap && !(param.type === 'body' && isPlainObject(parsed) && isForm(action))) return parsed;
+    const isMap = isStringMap(param.type);
+    if (!isMap && !(param.type === 'body' && isPlainObject(parsed) && isForm(action))) return parsed;
     const cls = builtClassOf(param.classType, parsed);
     const names = namesOfParam(param).of(cls);
-    return isStringMap
-      ? convertStrings(parsed, cls, names, QUERY_TYPES.has(param.type))
-      : listFormValues(parsed, cls, names);
+    return isMap ? convertStrings(parsed, cls, names, QUERY_TYPES.has(param.type)) : listFormValues(parsed, cls, names);
   }
 
   /**

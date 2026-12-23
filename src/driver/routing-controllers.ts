@@ -15,7 +15,9 @@ import type { ControllerMetadata } from '../metadata/controller-metadata.js';
 import type { InterceptorMetadata } from '../metadata/interceptor-metadata.js';
 import type { ParamMetadata } from '../metadata/param-metadata.js';
 import type { RoutingControllersOptions } from '../interfaces/routing-controllers-options.interface.js';
+import { nameOfAction } from '../utils/class-name.util.js';
 import { checkActionRoute } from '../utils/route.util.js';
+import { isClass, missingMethodError } from '../utils/method-class.util.js';
 import { responseTransformOf } from './response-transform.js';
 
 /**
@@ -161,6 +163,8 @@ export class RoutingControllers<T extends BaseDriver> {
       result = await actionMetadata.callMethod(params, action);
       for (const interceptorFn of interceptorFns) result = await interceptorFn(action, result);
     } catch (error) {
+      // An interceptor failed: nothing else will read the stream or the cursor that the action opened.
+      this.driver.endResult(result, action);
       return this.driver.handleError(error, actionMetadata, action);
     }
     try {
@@ -197,7 +201,8 @@ export class RoutingControllers<T extends BaseDriver> {
         return (action: Action, result: unknown) =>
           getFromContainer(use.interceptor as ClassConstructor<InterceptorInterface>, action).intercept(action, result);
       }
-      return use.interceptor as InterceptorFunction;
+      if (isClass(use.interceptor)) throw missingMethodError('interceptor', use.interceptor, 'intercept() method');
+      return use.interceptor;
     });
   }
 
@@ -265,7 +270,7 @@ function unansweredErrorFormat(controllers: readonly ControllerMetadata[]): Base
 function checkRoutes(controllers: readonly ControllerMetadata[], routePrefix: string): void {
   for (const controller of controllers) {
     for (const action of controller.actions) {
-      checkActionRoute(routePrefix, controller.route, action.route, `${controller.target.name}.${action.method}`);
+      checkActionRoute(routePrefix, controller.route, action.route, nameOfAction(action));
     }
   }
 }

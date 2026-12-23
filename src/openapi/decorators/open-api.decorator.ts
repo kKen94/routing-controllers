@@ -1,4 +1,4 @@
-/* Derived from routing-controllers-openapi 5.0.1, Copyright (c) 2017 Aleksi Pekkala, MIT License: see LICENSE. */
+/*! Derived from routing-controllers-openapi 5.0.1, Copyright (c) 2017 Aleksi Pekkala, MIT License: see LICENSE. */
 
 import type { ClassOrMethodDecorator } from '../../interfaces/decorator-signatures.interface.js';
 import { getMetadataArgsStorage } from '../../metadata-builder/metadata-args-storage.js';

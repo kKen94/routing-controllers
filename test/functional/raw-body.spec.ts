@@ -475,16 +475,17 @@ describe.each(driversBehindMiddleware)('@RawBody() behind something that read th
 
   it('answers a 500 that says why, when it kept no bytes', async () => {
     keep = body => ({ body: JSON.parse(body.toString()) as unknown });
-    const lost = {
+    const lost = (action: string): object => ({
       status: 500,
       body: {
         message:
-          '@RawBody() cannot read the body: a middleware read it before the action, and did not keep what the ' +
-          'decorator reads. Register that middleware after the routes, or for other paths.',
+          `RawController.${action}: @RawBody() cannot read the body: a middleware read it before the action, and left ` +
+          'no bytes on the request. Register that middleware after the routes, or for other paths, or make it leave ' +
+          'the bytes as `rawBody`.',
       },
-    };
-    expect(await post('/raw')).toEqual(lost);
-    expect(await post('/raw/with-body')).toEqual(lost);
+    });
+    expect(await post('/raw')).toEqual(lost('raw'));
+    expect(await post('/raw/with-body')).toEqual(lost('withBody'));
   });
 });
 
@@ -570,10 +571,82 @@ describe('@RawBody() behind the parsers of an application', () => {
   });
 });
 
+describe('the signature of a form', () => {
+  const form = 'payload=%7B%22id%22%3A5%7D&event=push';
+
+  // As the README does it, for the senders that sign forms.
+  const verify = (request: IncomingMessage, _response: unknown, bytes: Buffer): void => {
+    Object.assign(request, { rawBody: bytes });
+  };
+
+  @JsonController('/forms')
+  class FormController {
+    @Post('/alone')
+    alone(@RawBody() raw: Buffer): unknown {
+      return { ...told(raw), event: new URLSearchParams(raw.toString()).get('event') };
+    }
+
+    @Post('/parsed')
+    @UseBefore(express.urlencoded({ extended: false, verify }))
+    parsed(@RawBody() raw: Buffer, @Body() body: { event: string }): unknown {
+      return { ...told(raw), event: body.event };
+    }
+  }
+
+  const server = serve(() => createExpressServer({ controllers: [FormController] }));
+
+  it.each(['/alone', '/parsed'])('covers its bytes on Express, for %s', async path => {
+    const headers = { 'content-type': 'application/x-www-form-urlencoded' };
+    const response = await fetch(`${server.url}/forms${path}`, { method: 'POST', headers, body: form });
+    expect(await response.json()).toEqual({ ...bytesOf(form), event: 'push' });
+  });
+});
+
+describe('the signature of a form on Koa', () => {
+  @JsonController()
+  class FormController {
+    @Post('/')
+    receive(
+      @RawBody() raw: Buffer,
+      @Body({ options: { enableTypes: ['json', 'form'] } }) body: { event: string },
+    ): unknown {
+      return { ...told(raw), event: body.event };
+    }
+  }
+
+  const server = serve(() => createKoaServer({ controllers: [FormController] }));
+
+  it('covers its bytes, next to the fields that the options of @Body() enable', async () => {
+    const headers = { 'content-type': 'application/x-www-form-urlencoded' };
+    const response = await fetch(server.url, { method: 'POST', headers, body: 'a=%31&event=push' });
+    expect(await response.json()).toEqual({ ...bytesOf('a=%31&event=push'), event: 'push' });
+  });
+});
+
+describe('the onError option of @koa/bodyparser', () => {
+  const refused: unknown[] = [];
+  const onError = (error: Error, context: Context): void => {
+    refused.push(error.name);
+    context.throw(422);
+  };
+  const server = serve(() =>
+    createKoaServer({ controllers: [RawController], bodyParser: { jsonLimit: '1b', onError } }),
+  );
+
+  it('receives the errors of a raw body, as those of a parsed one', async () => {
+    for (const path of ['/raw', '/raw/with-body']) {
+      expect((await fetch(`${server.url}${path}`, jsonRequest({ name: 'Ada' }))).status).toBe(422);
+    }
+    expect(refused).toEqual(['PayloadTooLargeError', 'PayloadTooLargeError']);
+  });
+});
+
 describe('the headers of a request whose raw body Koa refuses', () => {
   const types: unknown[] = [];
   const errorFormatter: ErrorFormatter = (_error, action, response) => {
-    types.push((action.request as Context['request']).headers['content-type']);
+    const { headers } = action.request as Context['request'];
+    // A header without a value would make a proxy that copies them fail.
+    types.push('content-type' in headers ? headers['content-type'] : 'none');
     return response;
   };
 
@@ -585,7 +658,7 @@ describe('the headers of a request whose raw body Koa refuses', () => {
       const init = { method: 'POST', headers, body: Buffer.from(body) };
       expect((await fetch(`${server.url}/raw`, init)).status).toBe(413);
     }
-    expect(types).toEqual(['text/csv', undefined]);
+    expect(types).toEqual(['text/csv', 'none']);
   });
 });
 

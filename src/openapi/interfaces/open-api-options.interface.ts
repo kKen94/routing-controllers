@@ -1,4 +1,4 @@
-/* Derived from routing-controllers-openapi 5.0.1, Copyright (c) 2017 Aleksi Pekkala, MIT License: see LICENSE. */
+/*! Derived from routing-controllers-openapi 5.0.1, Copyright (c) 2017 Aleksi Pekkala, MIT License: see LICENSE. */
 
 import type { ClassTransformerMetadataStorage, JsonSchemaOptions } from '@kken94/class-validator/json-schema';
 import type { AnyClass } from '../../interfaces/class-constructor.type.js';

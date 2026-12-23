@@ -55,11 +55,21 @@ steps, from 1.x and from routing-controllers 0.11.
   where an array already took one, so do a `Set`, a property with another name in the request, and one that only its
   rules make a list. In a JSON body, which has lists, a string in the place of a list fails its rules.
 - `controllers`, `middlewares` and `interceptors` take only classes with the decorator of their list. Any other, such as
-  a service or a base class, stops the server with a `TypeError` that names every such class. It was ignored, and its
-  routes were missing without a sign.
-- A class that class-transformer refuses for every value stops the server at startup, with an error that names the class
-  and the property: a discriminator without classes, or two properties to which the naming policy gives one name. The
-  first chose no class, and the second answered each request with a 500.
+  a service or a base class, stops the server with a `TypeError` that names every such class of the list. It was
+  ignored, and its routes were missing without a sign.
+- A middleware class without a `use()` or `error()` method, or without `use()` on Koa, and an interceptor class without
+  `intercept()`, stop the server at startup. A global middleware whose `use` is a field that holds a function, such as
+  an authentication guard, never ran, without a sign; the others answered every request with a 500. Write a method.
+- `@UseBefore()`, `@UseAfter()` and `@UseInterceptor()` throw a `TypeError` for a value that is neither a class nor a
+  function, which answered every request with a 500.
+- A class of a parameter that class-transformer refuses for every value stops the server at startup, with an error that
+  names the class and the property, and so does one of `@ResponseSchema()` with `responseValidation`: a discriminator
+  without classes, or two properties to which the naming policy gives one name. The first chose no class, and the second
+  answered each request with a 500.
+- The schemas of the OpenAPI document follow the defaults of the classes: a property with an initializer that passes its
+  rules, such as `quantity = 1`, has a `default` in a request, and is no longer `required` there. A class that serves a
+  request and a response then has two schemas, `Item` and `ItemOutput`: a client generated from the document finds the
+  type of its responses under the second name.
 - `BaseDriver.checkResponse()` takes the `Action` of the request as a third argument, which the rules receive as their
   context: a driver of your own that calls it, or overrides it, passes it on.
 - The metadata of the decorators is on `globalThis` under
@@ -91,7 +101,9 @@ steps, from 1.x and from routing-controllers 0.11.
 - `@Header('Content-Type', ...)`, with its name in any letter case, means the same as `@ContentType()`: the result goes
   out as JSON when the type is a JSON one, and as it is otherwise, and the OpenAPI document has that type. With
   `text/csv`, a JSON action sent a string in quotes, and with `application/json`, an action of a `@Controller()` sent
-  one that was no JSON. The new `ActionMetadata.contentType` holds the type, whichever decorator gives it.
+  one that was no JSON. NDJSON, JSON Lines and `application/json-seq` are no JSON types: a string goes out as it is,
+  where it was one JSON string, and an action of a `@Controller()` with such a type answers its errors in text. The new
+  `ActionMetadata.contentType` holds the type, whichever decorator gives it.
 
 ### Added
 
@@ -146,7 +158,8 @@ steps, from 1.x and from routing-controllers 0.11.
 - Server-sent events: with `@ContentType('text/event-stream')`, each value of an async iterable is an event, a string or
   an object with the fields of the new `ServerSentEvent` type
   ([typestack/routing-controllers#848](https://github.com/typestack/routing-controllers/issues/848)). A value that the
-  client would drop in silence, and a name or an id that would write another event, are errors.
+  client would drop in silence, and a name or an id that would write another event, are errors, and so is a result that
+  holds no events, such as a list or an RxJS Observable.
 - A parameter declared as a `bigint`, or with `type: BigInt`, alone or in a list, and a `bigint` property of a class of
   `@QueryParams()` and the like, are read from decimal digits with an optional sign, and any other text is a 400. The
   parameter received the string, and the property a number that had lost digits. The OpenAPI document describes them,
@@ -167,8 +180,8 @@ steps, from 1.x and from routing-controllers 0.11.
   name there too: `?page_size=20` gives the number 20 to `@Expose({ name: 'page_size' }) pageSize: number`, and to
   `pageSize` under the `snakeCaseNaming` policy. They stayed strings, which the rules of a number refused.
 - An `ObjectId`, a decimal, or a date of a library such as luxon in a result goes out as its `toJSON()` writes it
-  ([values of other libraries](https://github.com/kKen94/class-transformer#values-of-other-libraries)). It went out with
-  its internal fields, or as a 500.
+  ([values of other libraries](https://github.com/kKen94/class-transformer/blob/main/docs/values.md#values-of-other-libraries)).
+  It went out with its internal fields, or as a 500.
 - The OpenAPI document follows the options of the server: the naming policies, the groups and the versions of
   `plainToInstanceOptions` and `instanceToPlainOptions`, and the groups of `validation`. It had the properties and the
   rules of every group, and the names without the policy. The `groups`, `always`, `strictGroups` and
@@ -176,6 +189,15 @@ steps, from 1.x and from routing-controllers 0.11.
 - A result that is a `bigint`, or holds one, goes out as its decimal text, where it was a 500, and so does a `bigint` in
   the body of an error, such as the value that failed a validation. With `classTransformer: false` such a result is
   still a 500.
+- The body that an `errorFormatter` receives for a validation error is JSON whatever the client sent: a `bigint` in it
+  is its text, and when a value is nested too deep to be written, the errors have no values. A list nested 8,000 levels
+  deep, in the place of an object, turned the 400 into a 500.
+- A stream or an async iterable that an action returned is closed when an interceptor fails after it. Each such request
+  left a file, or a cursor, open.
+- Koa over HTTP/2: a body without a `Content-Length`, which HTTP/2 allows, counts as a body for `required` and for the
+  415 of a body that is not JSON. It counted as missing.
+- A class of `@QueryParams()` and the like whose properties all have a `@Type()` needs no types recorded by the
+  compiler: one compiled with standard decorators stopped the server.
 - A result that is an object without a prototype, such as a row of `node:sqlite`, goes through class-transformer, as one
   inside a list did.
 - Express: an action of a `@JsonController()` with a `@ContentType()` that is not JSON, such as `text/csv`, reads the

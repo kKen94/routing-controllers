@@ -3,7 +3,7 @@ import type { ValidatorOptions } from '@kken94/class-validator';
 import { responseClassesOf } from '../driver/response-validator.js';
 import type { ActionMetadata } from '../metadata/action-metadata.js';
 import type { ControllerMetadata } from '../metadata/controller-metadata.js';
-import { nameOf } from '../utils/class-name.util.js';
+import { nameOf, nameOfAction } from '../utils/class-name.util.js';
 import { OWN_NAMES } from '../utils/plain-names.util.js';
 import { findClassProblems } from './class-checks.js';
 
@@ -37,7 +37,7 @@ export function findResponseClassProblems(
         for (const message of findClassProblems(type, { direction: 'output', transform, validation, noRules })) {
           if (reported.has(message)) continue;
           reported.add(message);
-          problems.push(`- ${nameOf(action.target)}.${action.method}, @ResponseSchema(${nameOf(type)}): ${message}`);
+          problems.push(`- ${nameOfAction(action)}, @ResponseSchema(${nameOf(type)}): ${message}`);
         }
       }
     }

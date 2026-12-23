@@ -471,11 +471,15 @@ describe.each(drivers)('the format of the values on %s', (driver, create) => {
     expect(await sent(path)).toEqual([200, expect.any(String), '']);
   });
 
-  it.each(['/json/objects-as-csv', '/plain/objects'])('refuses an object for %s, which is no JSON', async path => {
+  it.each([
+    ['/json/objects-as-csv', 'JsonValueController.objectsAsCsv'],
+    ['/plain/objects', 'PlainController.objects'],
+  ])('refuses an object for %s, which is no JSON', async (path, action) => {
     expect((await sent(path))[0]).toBe(500);
     expect(failures).toEqual([
       new TypeError(
-        'The values of an async iterable must be strings or bytes, unless the action answers JSON, NDJSON or events.',
+        `${action}: the values of an async iterable must be strings or bytes, not an object, unless the action ` +
+          'answers JSON, NDJSON or events.',
       ),
     ]);
   });

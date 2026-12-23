@@ -1,4 +1,4 @@
-/* Derived from routing-controllers-openapi 5.0.1, Copyright (c) 2017 Aleksi Pekkala, MIT License: see LICENSE. */
+/*! Derived from routing-controllers-openapi 5.0.1, Copyright (c) 2017 Aleksi Pekkala, MIT License: see LICENSE. */
 
 // The objects of OpenAPI 3.1 that a document holds, typed here so that the entry needs no runtime dependency for
 // them. The Schema Object is the JSON Schema 2020-12 of @kken94/class-validator/json-schema.

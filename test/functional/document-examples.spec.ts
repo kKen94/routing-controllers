@@ -13,8 +13,8 @@ import { listen } from '../utilities/listen';
 import { problem, SERVER_ERROR } from '../utilities/problems';
 import { jsonRequest } from '../utilities/requests';
 
-// The examples of the README on the validation and on the names, and that of the migration guide, run as they are
-// written there: scripts/check-readme.mjs only compiles those of the README.
+// The examples of the README on the validation, the names and the Observables, and that of the migration guide, run as
+// they are written there: scripts/check-readme.mjs only compiles those of the README.
 
 const DOCUMENTS = ['README.md', 'MIGRATION.md']
   .map(name => readFileSync(join(__dirname, '..', '..', name), 'utf8'))
@@ -130,6 +130,48 @@ describe.each(drivers)('the examples of the documents on %s', (_driver, create) 
         constraints: { isIn: 'kind must be one of the following values: circle, square' },
       },
     ]);
+  });
+
+  it('take an object whose discriminator names no class', async () => {
+    const { Figure } = classesOf('abstract class Figure');
+    @JsonController()
+    class FigureController {
+      @Post('/figures')
+      add(@Body({ type: Figure }) figure: { kind: string }): unknown {
+        return { class: figure.constructor.name, kind: figure.kind };
+      }
+    }
+    const post = (figure: object): Promise<{ status: number; body: any }> =>
+      answerOf(FigureController, '/figures', jsonRequest(figure));
+
+    expect((await post({ kind: 'hexagon' })).body).toEqual({ class: 'OtherFigure', kind: 'hexagon' });
+    expect((await post({ kind: 'disc', radius: 1 })).body).toEqual({ class: 'Disc', kind: 'disc' });
+    expect((await post({})).body.detail).toBe('Request body is invalid: kind (isString)');
+  });
+
+  it('send the values of an Observable, whose subscription ends with the response', async () => {
+    const { valuesOf } = classesOf('function valuesOf') as unknown as { valuesOf: (observable: unknown) => unknown };
+    let subscribers = 0;
+    const observableOf = (end: 'complete' | 'error'): object => ({
+      subscribe: (observer: Record<string, (value?: unknown) => void>) => {
+        subscribers += 1;
+        observer.next!({ id: 1 });
+        observer.next!({ id: 2 });
+        setImmediate(() => observer[end]!(new Error('lost')));
+        return { unsubscribe: () => (subscribers -= 1) };
+      },
+    });
+    const read = async (values: AsyncIterable<unknown>): Promise<unknown[]> => {
+      const all: unknown[] = [];
+      for await (const value of values) all.push(value);
+      return all;
+    };
+
+    expect(await read(valuesOf(observableOf('complete')) as AsyncIterable<unknown>)).toEqual([{ id: 1 }, { id: 2 }]);
+    await expect(read(valuesOf(observableOf('error')) as AsyncIterable<unknown>)).rejects.toThrow('lost');
+    subscribers = 0;
+    await (valuesOf({ subscribe: () => ({ unsubscribe: () => (subscribers -= 1) }) }) as ReadableStream).cancel();
+    expect(subscribers).toBe(-1);
   });
 
   it('answer a wrong body as the README shows', async () => {

@@ -5,6 +5,7 @@ import type { Action } from '../interfaces/action.interface.js';
 import type { AnyClass } from '../interfaces/class-constructor.type.js';
 import type { ActionMetadata } from '../metadata/action-metadata.js';
 import type { ResponseSchemaEntry } from '../openapi/interfaces/response-schema-entry.interface.js';
+import { nameOfAction } from '../utils/class-name.util.js';
 import { clientErrors } from '../utils/client-errors.util.js';
 import { isApplicationClass } from '../utils/design-types.util.js';
 import { discriminatorError } from '../utils/discriminator-error.util.js';
@@ -102,7 +103,7 @@ export async function validateResponse(
   for (const other of others) {
     if ((await errorsAgainst(value, other, check, first)).length === 0) return;
   }
-  throw new ResponseValidationError(`${action.controllerMetadata.target.name}.${action.method}`, errors);
+  throw new ResponseValidationError(nameOfAction(action), errors);
 }
 
 /**

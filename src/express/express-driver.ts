@@ -23,10 +23,12 @@ import type {
 } from './interfaces/express-server-options.interface.js';
 import { isPromiseLike } from '../utils/is-promise-like.util.js';
 import { uploadFields, uploadOptions } from '../utils/upload-options.util.js';
+import { isClass, missingMethodError } from '../utils/method-class.util.js';
 import { hasUnreadBody } from '../utils/request-body.util.js';
+import { requestValue } from '../utils/request-values.util.js';
+import { routeMethodOf } from '../utils/route-method.util.js';
 import { getFromContainer } from '../container/container.js';
 import type { ClassConstructor } from '../interfaces/class-constructor.type.js';
-import type { ActionType } from '../interfaces/action-type.type.js';
 import { HttpError } from '../http-error/http-error.js';
 import { InternalServerError } from '../http-error/internal-server-error.js';
 import { NotFoundError } from '../http-error/not-found-error.js';
@@ -35,7 +37,6 @@ import { prefixMatcher } from '../utils/route.util.js';
 import { sendActionResult } from './utils/action-result.util.js';
 import { bodyParserOf } from './utils/body-parser.util.js';
 import { checkExpressDriverOptions } from './utils/driver-options.util.js';
-import { requestValue } from './utils/request-values.util.js';
 import { keepResponseBody, sendErrorJson } from './utils/response-body.util.js';
 
 /**
@@ -207,7 +208,7 @@ export class ExpressDriver extends BaseDriver {
         );
       };
     } else {
-      return;
+      throw missingMethodError('middleware', target, 'use() or error() method');
     }
 
     // Named after the class, for the stacks and the debugging tools.
@@ -246,11 +247,8 @@ export class ExpressDriver extends BaseDriver {
       ),
     );
 
-    this.routeMethod(actionMetadata.type).call(
-      this.router,
-      actionMetadata.fullRouteWithPrefix(this.routePrefix),
-      ...handlers,
-    );
+    const method = routeMethodOf(this.router, actionMetadata.type, 'Express') as RouteMethod;
+    method.call(this.router, actionMetadata.fullRouteWithPrefix(this.routePrefix), ...handlers);
   }
 
   /**
@@ -302,7 +300,8 @@ export class ExpressDriver extends BaseDriver {
    * Gets param from the request.
    */
   getParamFromRequest(action: Action, param: ParamMetadata): unknown {
-    return requestValue(action.request as Request, param);
+    const request = action.request as Request;
+    return requestValue(request, request, request, param);
   }
 
   /**
@@ -418,6 +417,7 @@ export class ExpressDriver extends BaseDriver {
           );
         };
       }
+      if (isClass(use.middleware)) throw missingMethodError('middleware', use.middleware, 'use() or error() method');
       const middleware = use.middleware as RequestHandler | ErrorRequestHandler;
       // Express tells an error middleware by its four parameters, so those are kept as they are, as are the
       // middlewares after the action.
@@ -592,23 +592,6 @@ export class ExpressDriver extends BaseDriver {
     }
     keepResponseBody(response, body);
   }
-
-  /**
-   * The route method of the Express application or router for an action type.
-   */
-  private routeMethod(type: ActionType): RouteMethod {
-    const method: unknown = Reflect.get(this.router, type.toLowerCase());
-    if (!isRouteMethod(method)) throw new TypeError(`Express has no route method for ${type} actions.`);
-    return method;
-  }
-}
-
-/**
- * Whether a property of the router, read by the name of an action type, is a function, which the driver calls as the
- * route method of that type.
- */
-function isRouteMethod(value: unknown): value is RouteMethod {
-  return typeof value === 'function';
 }
 
 /**

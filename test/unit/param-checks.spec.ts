@@ -136,9 +136,40 @@ describe('the startup check of the parameters', () => {
             'no types were recorded for the properties of EarlyPaging, so the strings of the request would reach ' +
             'them unconverted: the module of EarlyPaging was evaluated before reflect-metadata, or compiled ' +
             "without emitDecoratorMetadata. Make `import 'reflect-metadata'` the first import of the entry file, or " +
-            'run `node --import reflect-metadata`.',
+            'run `node --import reflect-metadata`; or give each property a `@Type()`, as those of a class with standard ' +
+            'decorators need, which record no types.',
         },
       ]);
+    });
+
+    it('takes a class without recorded types whose properties all have a @Type(), and no other', () => {
+      const restore = hideReflectMetadata();
+      class Typed {
+        @Type(() => Number)
+        @IsInt()
+        page: number;
+      }
+      class HalfTyped {
+        @Type(() => Number)
+        @IsInt()
+        page: number;
+
+        @IsInt()
+        size: number;
+      }
+      restore();
+
+      @JsonController()
+      class TypedController {
+        @Get('/')
+        list(@QueryParams() typed: Typed, @QueryParams() half: HalfTyped): unknown {
+          return { typed, half };
+        }
+      }
+
+      const messages = messagesOf([TypedController]);
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toContain('no types were recorded for the properties of HalfTyped');
     });
 
     it('checks each class of the hierarchy of a class read from strings, as their modules may load apart', () => {

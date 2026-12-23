@@ -10,6 +10,7 @@ import {
   Param,
   QueryParam,
   RoutePrefix,
+  UseAfter,
   UseBefore,
   UseInterceptor,
 } from '../../src';
@@ -170,6 +171,28 @@ describe('decorator guards', () => {
         new TypeError(`@UseInterceptor() needs a finite number as its priority, not ${String(priority)}.`),
       );
       expect(getMetadataArgsStorage().interceptors).toHaveLength(0);
+      expect(getMetadataArgsStorage().useInterceptors).toHaveLength(0);
+    });
+  });
+
+  describe('values that are neither a class nor a function', () => {
+    it.each([
+      ['options', { priority: 1 }, 'an object'],
+      ['what an import cycle leaves of a class', undefined, 'undefined'],
+    ])('are rejected among the middlewares and the interceptors, for %s', (_kind, value, given) => {
+      class AttachedController {}
+      const attached = value as unknown as () => void;
+
+      for (const [name, role, decorator] of [
+        ['@UseBefore()', 'middleware', UseBefore(attached)],
+        ['@UseAfter()', 'middleware', UseAfter(attached)],
+        ['@UseInterceptor()', 'interceptor', UseInterceptor(attached, () => undefined)],
+      ] as const) {
+        expect(() => decorator(AttachedController)).toThrow(
+          new TypeError(`${name} takes ${role} classes and functions, not ${given}.`),
+        );
+      }
+      expect(getMetadataArgsStorage().uses).toHaveLength(0);
       expect(getMetadataArgsStorage().useInterceptors).toHaveLength(0);
     });
   });

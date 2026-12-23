@@ -27,14 +27,16 @@ import {
   isHeaderValue,
   responseHeaders,
 } from '../utils/error-headers.util.js';
+import { nameOfAction } from '../utils/class-name.util.js';
 import { isPromiseLike } from '../utils/is-promise-like.util.js';
 import { isStream } from '../utils/is-stream.util.js';
-import { isJsonMediaType } from '../utils/media-type.util.js';
+import { bareMediaType, EVENT_STREAM, isJsonMediaType } from '../utils/media-type.util.js';
 import { isJsonObject, PROBLEM_JSON, problemDetails, statusTitle } from '../utils/problem-details.util.js';
 import { isErrorStatus, isStatusCode } from '../utils/status-code.util.js';
 import { responseTransformOf } from './response-transform.js';
 import { type ResponseCheck, responseClassesOf, validateResponse } from './response-validator.js';
-import { givesValues, openValues } from './value-stream.js';
+import { checkWrittenEvents } from './server-sent-event.js';
+import { endResult, givesValues, openValues } from './value-stream.js';
 
 /**
  * The messages of busboy, the multipart parser of multer, for a body that the client sent malformed: cut short,
@@ -204,6 +206,16 @@ export abstract class BaseDriver {
   }
 
   /**
+   * Ends a result that no response takes, since an interceptor failed after the action returned it: a stream is
+   * destroyed, and an async iterable closed. The failure of their clean-up goes to `onLateError`.
+   */
+  endResult(result: unknown, options: Action): void {
+    endResult(result, error => {
+      this.reportLateError(error, options);
+    });
+  }
+
+  /**
    * Registers what must run after every route and global middleware of routing-controllers, such as a default error
    * handler that answers last. Called once, after the global 'after' middlewares.
    */
@@ -254,6 +266,8 @@ export abstract class BaseDriver {
    * first value, and rejects with an error that comes before it, for the error handling of the action; the headers of
    * the format are then on the response of Node.js, `response`. Returns undefined when the result is no such iterable,
    * so that the drivers send the other results at once.
+   *
+   * @throws TypeError when the response is one of server-sent events, and the result holds none.
    */
   protected openValues(
     result: unknown,
@@ -262,12 +276,16 @@ export abstract class BaseDriver {
     response: ServerResponse,
   ): Promise<Readable> | undefined {
     if (action.redirect !== undefined || action.renderedTemplate !== undefined) return undefined;
-    if (!givesValues(result)) return undefined;
     const contentType = action.contentType ?? response.getHeader('content-type');
     const mediaType = String(contentType ?? (action.isJsonTyped ? 'application/json' : 'application/octet-stream'));
+    if (!givesValues(result)) {
+      if (bareMediaType(mediaType) === EVENT_STREAM) checkWrittenEvents(result, nameOfAction(action));
+      return undefined;
+    }
     const check = isJsonMediaType(mediaType) ? this.responseCheck(action, options) : undefined;
     return openValues(result, {
       mediaType,
+      action: nameOfAction(action),
       response,
       prepare: async (value, position) => {
         const sent = this.transformResult(value, action, options);
