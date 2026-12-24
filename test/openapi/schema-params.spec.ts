@@ -11,8 +11,9 @@ import {
   Post,
   QueryParam,
   QueryParams,
+  type StandardSchemaV1,
 } from '../../src';
-import { routingControllersToSpec } from '../../src/openapi';
+import { routingControllersToSpec, type ParameterObject } from '../../src/openapi';
 import { classSchemasOf, documentOf, operationsById, requestBodyOf } from '../utilities/openapi';
 import { anything, standardSchema } from '../utilities/schemas';
 
@@ -314,6 +315,83 @@ describe('the OpenAPI document of the parameters with a schema', () => {
     expect(operationsById(document)['ItemController.search']?.parameters).toEqual([
       { name: 'text', in: 'query', required: true, schema: { type: 'string' } },
     ]);
+  });
+
+  it('takes the properties that an object schema gets from the schemas that it refers to or combines', async () => {
+    const Page = z.object({ page: z.string() }).meta({ id: 'Page' });
+    const Filter = z.object({ text: z.string().optional() }).meta({ id: 'Filter' });
+    const bags: Record<string, StandardSchemaV1> = {
+      described: Page.describe('A page.'),
+      // A name over another one: its definition refers to that of the first.
+      renamed: Page.meta({ id: 'FirstPage' }),
+      combined: Page.and(Filter).and(z.object({ sort: z.string() })),
+      // The definitions refer to each other, and one of the members is no object.
+      circular: standardSchema(value => ({ value }), {
+        jsonSchema: () => ({
+          $ref: '#/$defs/One',
+          $defs: {
+            One: { $ref: '#/$defs/Two', properties: { one: { type: 'string' } } },
+            Two: { allOf: [true, { $ref: '#/$defs/One' }], properties: { two: { type: 'string' } }, required: ['two'] },
+          },
+        }),
+      }),
+      // JSON Schema has a list of schemas in allOf, and a hand-written converter can be wrong.
+      malformed: standardSchema(value => ({ value }), {
+        jsonSchema: () => ({ allOf: { $ref: '#' }, properties: [], required: 'all' }),
+      }),
+    };
+    const parametersOf = async (schema: StandardSchemaV1): Promise<unknown> => {
+      @JsonController('/items')
+      class ItemController {
+        @Get('/')
+        list(@QueryParams({ schema }) query: unknown): unknown {
+          return query;
+        }
+      }
+      const operation = operationsById(await documentOf({ controllers: [ItemController] }))['ItemController.list'];
+      const parameters = operation?.parameters as ParameterObject[] | undefined;
+      return parameters?.map(({ name, required }) => [name, required]);
+    };
+
+    expect(
+      Object.fromEntries(
+        await Promise.all(Object.entries(bags).map(async ([name, schema]) => [name, await parametersOf(schema)])),
+      ),
+    ).toEqual({
+      described: [['page', true]],
+      renamed: [['page', true]],
+      combined: [
+        ['sort', true],
+        ['page', true],
+        ['text', false],
+      ],
+      circular: [
+        ['one', false],
+        ['two', true],
+      ],
+      malformed: undefined,
+    });
+  });
+
+  it('numbers a definition that has the name of a schema of the error bodies', async () => {
+    const [Details, Failure, Issue] = ['ProblemDetails', 'ValidationError', 'SchemaIssue'].map(id =>
+      z.object({ [id]: z.string() }).meta({ id }),
+    );
+
+    @JsonController('/items')
+    class ItemController {
+      @Post('/')
+      create(@Body({ schema: z.object({ details: Details, failure: Failure, issue: Issue }) }) item: unknown): unknown {
+        return item;
+      }
+    }
+
+    const { components } = await documentOf({ controllers: [ItemController] });
+
+    for (const name of ['ProblemDetails', 'ValidationError', 'SchemaIssue']) {
+      expect(components?.schemas?.[`${name}2`]).toHaveProperty(['properties', name]);
+      expect(components?.schemas?.[name]).not.toHaveProperty(['properties', name]);
+    }
   });
 
   it('rewrites the references that point into the definitions and into the root, and keeps the others', async () => {

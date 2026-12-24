@@ -57,15 +57,20 @@ export class StandardJsonSchemas {
   }
 
   /**
-   * The schema that a schema refers to, when it is only a reference to one of the definitions: the object schema of
-   * a decorator such as `@QueryParams()`, whose properties are its parameters.
+   * The schemas that give an object schema its properties: itself, the definition that it refers to and the members of
+   * its `allOf`, each with those of its own.
    */
-  resolve(schema: SchemaObject): SchemaObject {
-    const ref = Object.keys(schema).length === 1 ? schema.$ref : undefined;
-    for (const [name, definition] of this.definitions) {
-      if (schemaRef(name) === ref) return definition;
+  partsOf(schema: SchemaObject): SchemaObject[] {
+    const definitions = new Map([...this.definitions].map(([name, definition]) => [schemaRef(name), definition]));
+    const parts = new Set([schema]);
+    // The loop goes on with the parts that it adds, and a set holds each of them once: definitions that refer to each
+    // other end it.
+    for (const { $ref, allOf } of parts) {
+      const definition = definitions.get(String($ref));
+      if (definition !== undefined) parts.add(definition);
+      if (Array.isArray(allOf)) for (const member of allOf.filter(isPlainObject)) parts.add(member);
     }
-    return schema;
+    return [...parts];
   }
 
   private describe(json: Record<string, unknown> | undefined, rootName: string): SchemaObject {

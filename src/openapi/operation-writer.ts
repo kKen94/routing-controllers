@@ -239,13 +239,14 @@ export class OperationWriter {
     const target = param.classType;
     const schema =
       param.conversion === 'schema'
-        ? this.standardSchemas.resolve(this.paramSchema(param))
+        ? this.paramSchema(param)
         : target === undefined
           ? undefined
           : this.components.schemas[this.components.nameOf(target, 'input')];
-    const properties = isPlainObject(schema?.properties) ? schema.properties : {};
-    const required = Array.isArray(schema?.required) ? schema.required : [];
-    return Object.entries(properties).map(([name, property]) =>
+    const parts = schema === undefined ? [] : this.standardSchemas.partsOf(schema);
+    const properties = new Map(parts.flatMap(({ properties: own }) => (isPlainObject(own) ? Object.entries(own) : [])));
+    const required = parts.flatMap(({ required: own }) => (Array.isArray(own) ? (own as unknown[]) : []));
+    return [...properties].map(([name, property]) =>
       parameterObject(
         name,
         location,

@@ -64,10 +64,10 @@ startup.
 
 A parameter with a [schema](validation.md#standard-schema) is described by the JSON Schema of its validator, when its
 library gives one through Standard JSON Schema, as zod does, and by an open schema otherwise; the bags, such as
-`@QueryParams()`, give one parameter per property of an object schema. The definitions of such a schema, its `$defs`,
-join the component schemas under their names, with a number added to a name that another schema of the document has, and
-a schema that refers to itself, such as a tree, becomes a component named after its parameter, such as
-`TreeController.create.body`.
+`@QueryParams()`, give one parameter per property of an object schema, or of the object schemas that an intersection
+combines. The definitions of such a schema, its `$defs`, join the component schemas under their names, with a number
+added to a name that another schema of the document has, and a schema that refers to itself, such as a tree, becomes a
+component named after its parameter, such as `TreeController.create.body`.
 
 ## OpenAPI options
 
