@@ -24,4 +24,4 @@ body:
     attributes:
       label: '@kken94/routing-controllers version'
       description: The installed version, from `npm ls @kken94/routing-controllers` or your lockfile.
-      placeholder: 1.0.0
+      placeholder: 2.0.0

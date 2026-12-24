@@ -15,6 +15,8 @@ and its entry under Fixed says so.
 
 ## [Unreleased]
 
+## [2.0.0][v2.0.0] - 2026-12-24
+
 In this version the errors of a validation have the names and the values that the client sent, and an action can stream
 its results, as JSON, NDJSON or server-sent events. Your rules and transforms receive the request, a parameter takes one
 of several classes, and `@RawBody()` gives the bytes of a body.
@@ -1159,6 +1161,7 @@ behind them:
 [#1479]: https://github.com/typestack/routing-controllers/issues/1479
 [#1554]: https://github.com/typestack/routing-controllers/issues/1554
 [unreleased]: https://github.com/kKen94/routing-controllers/commits/develop
+[v2.0.0]: https://github.com/kKen94/routing-controllers/releases/tag/v2.0.0
 [v1.0.1]: https://github.com/kKen94/routing-controllers/releases/tag/v1.0.1
 [v1.0.0]: https://github.com/kKen94/routing-controllers/releases/tag/v1.0.0
 [migration-guide]: https://github.com/kKen94/routing-controllers/blob/main/MIGRATION.md

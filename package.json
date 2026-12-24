@@ -1,6 +1,6 @@
 {
   "name": "@kken94/routing-controllers",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "description": "Maintained fork of routing-controllers: controller classes for Express 5 and Koa 3, with validated parameters and an OpenAPI document",
   "author": "Nicola Taddei (https://github.com/kKen94)",
   "license": "MIT",
