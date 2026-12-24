@@ -25,15 +25,6 @@ export function unmatchedRequestError(status: number, allow: unknown): HttpError
 }
 
 /**
- * A Content-Type with the UTF-8 charset, in which both drivers write the body of an error, as Express marks it:
- * any other charset is replaced.
- */
-export function utf8ContentType(contentType: string): string {
-  const withoutCharset = contentType.replace(/;\s*charset\s*=\s*(?:"[^"]*"|[^;]*)/gi, '').trim();
-  return `${withoutCharset}; charset=utf-8`;
-}
-
-/**
  * The JSON text of an error body, or undefined when JSON cannot write it, as a body with a cycle: Koa would fail on it
  * once the error handling is over. JSON gives no text for undefined, which is an empty body.
  */

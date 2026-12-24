@@ -140,6 +140,8 @@ wrote one.
   its digits.
 - A result without a prototype, such as a row of `node:sqlite`, goes through class-transformer.
 - An `errorFormatter` receives a body that can always be written as JSON, however deep its values are nested.
+- A malformed parameter in the `Content-Type` of an `errorFormatter`, such as `text/csv; é=1`, is left out. Express
+  answered with an HTML page of its own.
 
 #### OpenAPI
 

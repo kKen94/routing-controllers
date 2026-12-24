@@ -20,17 +20,11 @@ import type { ParamMetadata } from '../metadata/param-metadata.js';
 import type { MiddlewareMetadata } from '../metadata/middleware-metadata.js';
 import type { Action } from '../interfaces/action.interface.js';
 import type { RoutingControllersOptions } from '../interfaces/routing-controllers-options.interface.js';
-import {
-  clientErrorHeaders,
-  headerValue,
-  httpErrorHeaders,
-  isHeaderValue,
-  responseHeaders,
-} from '../utils/error-headers.util.js';
+import { clientErrorHeaders, headerValue, httpErrorHeaders, responseHeaders } from '../utils/error-headers.util.js';
 import { nameOfAction } from '../utils/class-name.util.js';
 import { isPromiseLike } from '../utils/is-promise-like.util.js';
 import { isStream } from '../utils/is-stream.util.js';
-import { bareMediaType, EVENT_STREAM, isJsonMediaType } from '../utils/media-type.util.js';
+import { bareMediaType, EVENT_STREAM, isJsonMediaType, utf8MediaType } from '../utils/media-type.util.js';
 import { isJsonObject, PROBLEM_JSON, problemDetails, statusTitle } from '../utils/problem-details.util.js';
 import { isErrorStatus, isStatusCode } from '../utils/status-code.util.js';
 import { responseTransformOf } from './response-transform.js';
@@ -360,19 +354,17 @@ export abstract class BaseDriver {
     action: ActionMetadata | undefined,
     options: Action,
   ): {
-    /** The media type of the response, its `Content-Type`. */
+    /** The media type of the response, its `Content-Type`, in UTF-8. */
     readonly contentType: string;
     /** Whether the body goes out as JSON text, rather than as the string it is. */
     readonly json: boolean;
   } {
-    const contentType = headerValue(response.headers, 'content-type');
-    if (contentType !== undefined && isMediaType(contentType)) {
-      return { contentType, json: typeof response.body !== 'string' };
-    }
+    const contentType = utf8MediaType(headerValue(response.headers, 'content-type') ?? '');
+    if (contentType !== undefined) return { contentType, json: typeof response.body !== 'string' };
     if (typeof response.body !== 'string' || this.isJsonError(action, options)) {
-      return { contentType: 'application/json', json: true };
+      return { contentType: 'application/json; charset=utf-8', json: true };
     }
-    return { contentType: 'text/plain', json: false };
+    return { contentType: 'text/plain; charset=utf-8', json: false };
   }
 
   /**
@@ -672,14 +664,6 @@ function isErrorResponse(value: unknown): value is ErrorResponse {
   if (typeof value !== 'object' || value === null) return false;
   const { status, headers } = value as { status?: unknown; headers?: unknown };
   return isErrorStatus(status) && (headers === undefined || isJsonObject(headers));
-}
-
-/**
- * Whether a Content-Type is a media type, such as `application/vnd.api+json; charset=utf-8`, which both drivers send
- * as written.
- */
-function isMediaType(contentType: string): boolean {
-  return isHeaderValue(contentType) && /^[\w!#$&^.+-]+\/[\w!#$&^.+-]+(?:\s*;.*)?$/s.test(contentType);
 }
 
 /**

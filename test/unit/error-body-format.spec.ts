@@ -17,7 +17,7 @@ describe('the format of an error that no action answers', () => {
 
   it('is JSON when the request cannot say what it accepts', () => {
     expect(probe.formatOf({ status: 400, body: 'Bad Request' }, { request: {}, response: {} })).toEqual({
-      contentType: 'application/json',
+      contentType: 'application/json; charset=utf-8',
       json: true,
     });
   });
@@ -25,7 +25,7 @@ describe('the format of an error that no action answers', () => {
   it('is text when the request prefers it', () => {
     const request = { accepts: (types: string[]) => (types.includes('text/plain') ? 'text/plain' : false) };
     expect(probe.formatOf({ status: 400, body: 'Bad Request' }, { request, response: {} })).toEqual({
-      contentType: 'text/plain',
+      contentType: 'text/plain; charset=utf-8',
       json: false,
     });
   });

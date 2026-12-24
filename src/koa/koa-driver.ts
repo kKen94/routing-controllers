@@ -18,7 +18,7 @@ import { resultStatus } from '../utils/result-status.util.js';
 import { bodyParserOf } from './utils/body-parser.util.js';
 import { checkKoaDriverOptions } from './utils/driver-options.util.js';
 import { setActionHeaders, setResultBody } from './utils/result.util.js';
-import { jsonText, unmatchedRequestError, utf8ContentType } from './utils/error-response.util.js';
+import { jsonText, unmatchedRequestError } from './utils/error-response.util.js';
 import type { ErrorResponse } from '../interfaces/error-response.interface.js';
 import { uploadFields, uploadOptions } from '../utils/upload-options.util.js';
 import { ownValue } from '../utils/own-value.util.js';
@@ -372,8 +372,7 @@ export class KoaDriver extends BaseDriver {
     // With nosniff, browsers never take an error that quotes the request for HTML.
     context.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
     if (this.isNegotiatedError(action)) context.vary('Accept');
-    // In UTF-8, as Express writes it, and as Koa writes a string body.
-    context.set('Content-Type', utf8ContentType(contentType));
+    context.set('Content-Type', contentType);
     context.body = body;
   }
 

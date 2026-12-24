@@ -22,15 +22,21 @@ import { PROBLEM_JSON, problem } from '../utilities/problems';
 // no-store and nosniff of every error response.
 
 /**
- * An error of http-errors, as Koa's context.throw() makes it, with headers that the client must not get besides the
- * WWW-Authenticate.
+ * An error of http-errors, as Koa's context.throw() makes it, with headers for the client and others that it must not
+ * get.
  */
 function exposedWithHeaders(): Error {
   return Object.assign(new Error('The token expired.'), {
     name: 'UnauthorizedError',
     status: 401,
     expose: true,
-    headers: { 'WWW-Authenticate': 'Bearer error="invalid_token"', 'Set-Cookie': 'session=x', 'X-Debug': 'internal' },
+    headers: {
+      'WWW-Authenticate': 'Bearer error="invalid_token"',
+      Allow: 'GET',
+      'Retry-After': '30',
+      'Set-Cookie': 'session=x',
+      'X-Debug': 'internal',
+    },
   });
 }
 
@@ -195,6 +201,8 @@ describe.each(drivers)('the headers of error responses on %s', (_driver, create:
     const exposed = await get('/headers/exposed');
     expect(exposed.status).toBe(401);
     expect(exposed.headers.get('www-authenticate')).toBe('Bearer error="invalid_token"');
+    expect(exposed.headers.get('allow')).toBe('GET');
+    expect(exposed.headers.get('retry-after')).toBe('30');
     expect(exposed.headers.get('set-cookie')).toBeNull();
     expect(exposed.headers.get('x-debug')).toBeNull();
     const before = await get('/headers/before');
@@ -244,7 +252,9 @@ describe.each(drivers)('the headers of error responses on %s', (_driver, create:
     const errorFormatter: ErrorFormatter = (_error, action, response): ErrorResponse => {
       const path = (action.request as { url: string }).url;
       if (path.includes('challenge')) {
-        return { status: response.status, body: 'code,message\n401,Sign in', headers: { 'content-type': 'text/csv' } };
+        // The body goes out in UTF-8, and the last part is no parameter: Express would fail on it.
+        const contentType = 'text/csv; header=present; charset=latin1; é=1';
+        return { status: response.status, body: 'code,message\n401,Sign in', headers: { 'content-type': contentType } };
       }
       if (path.includes('retry')) {
         return {
@@ -259,7 +269,7 @@ describe.each(drivers)('the headers of error responses on %s', (_driver, create:
     try {
       const csv = await fetch(`${formatted.url}/headers/challenge`);
       expect([csv.headers.get('content-type'), await csv.text()]).toEqual([
-        'text/csv; charset=utf-8',
+        'text/csv; header=present; charset=utf-8',
         'code,message\n401,Sign in',
       ]);
       const vendor = await fetch(`${formatted.url}/headers/retry`);
