@@ -156,8 +156,8 @@ When a run fails:
 
 - A tag is never moved or reused, but for a tag that CD refused for its signature, before anything else ran: delete it,
   locally and on GitHub with `git push origin :refs/tags/v<version>`, and sign the same commit again.
-- If CD fails after that check and before it publishes the version on npm, nothing was published: fix the cause on
-  `develop` and release the next version.
+- If CD fails after that check and before it publishes the version on npm, nothing was published. Re-run the failed jobs
+  when the cause is outside the repository, such as the network; else fix it on `develop` and release the next version.
 - If the job that publishes on npm fails, re-run the failed jobs: when npm received the version, the job finds it there,
   with the same tarball, and goes on.
 - If only the GitHub release fails, delete the partial draft, if there is one, and re-run the failed job.
