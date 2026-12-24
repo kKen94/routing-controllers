@@ -82,20 +82,10 @@ export abstract class BaseDriver {
   declare useClassTransformer: boolean;
 
   /**
-   * Indicates if class-validator should be used or not.
-   */
-  declare enableValidation: boolean;
-
-  /**
    * Global class transformer options passed to class-transformer's instanceToPlain, which turns the results of the
    * actions into the bodies of the responses.
    */
   declare instanceToPlainOptions?: ClassTransformOptions;
-
-  /**
-   * Global class-validator options passed during validate operation.
-   */
-  declare validationOptions: ValidatorOptions;
 
   /**
    * Global class transformer options passed to class-transformer's plainToInstance, which builds the class instances

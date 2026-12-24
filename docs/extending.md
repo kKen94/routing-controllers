@@ -151,8 +151,12 @@ console.log(item); // { id: 7 }
 `transformResult(result, action, options)` turns a result into a plain object with class-transformer, and
 `checkResponse(result, action, options)` applies the `responseValidation` option to it, where `options` is the `Action`
 of the request, which the transforms and the rules receive; `openValues` opens an async iterable as a stream of bytes in
-the format of the response, `jsonText` gives the JSON of one of its values, `authorize` runs the `authorizationChecker`,
-and `errorResponse` builds the response of an error with the `errorFormatter`.
+the format of the response, `jsonText` gives the JSON of one of its values, and `errorResponse` builds the response of
+an error with the `errorFormatter`.
+
+`authorize(action, options)` runs the `authorizationChecker`. **A driver awaits it before it runs an action:** without
+that call, the actions with `@Authorized()` answer anyone. A driver can have an `authorizationChecker` and a
+`currentUserChecker` of its own, for the servers whose options have none.
 
 A plain `JSON.stringify()` throws a `TypeError` for a `bigint`. `transformResult` writes those of a result as the text
 of their digits, unless class-transformer is off. The body that `errorResponse` gives may still hold one, from the

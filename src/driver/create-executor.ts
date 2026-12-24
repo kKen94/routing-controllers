@@ -32,8 +32,6 @@ export function createExecutor(driver: BaseDriver, options: RoutingControllersOp
   setErrorOptions(driver, options);
 
   driver.useClassTransformer = options.classTransformer ?? true;
-  driver.enableValidation = options.validation !== false;
-  if (typeof options.validation === 'object') driver.validationOptions = options.validation;
   driver.responseValidation = responseValidationOf(options.responseValidation);
 
   driver.instanceToPlainOptions = options.instanceToPlainOptions;

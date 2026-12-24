@@ -543,5 +543,8 @@ const document = routingControllersToSpec(serverOptions, {
 - `openValues()` opens an async iterable as a stream of bytes, and gives `undefined` for any other result. `jsonText()`
   gives the JSON of each of its values.
 - The parameters of `@RawBody()` have the type `raw-body`: give the bytes, or refuse it in `findParamProblem()`.
-- `InterceptorMetadata.priority` is always a number. The metadata of interceptors lose `global`, which nothing read.
+- `InterceptorMetadata.priority` is always a number.
+- Nothing read `enableValidation` and `validationOptions` of `BaseDriver`, `isTargetObject` of `ParamMetadata`, nor
+  `global` in the metadata of interceptors: they are gone. `ParamMetadata.validatorOptions` has the options of each
+  validation.
 - The key of the shared metadata ends in `.v2`: read it with `getMetadataArgsStorage()`, which needs no key.

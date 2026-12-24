@@ -1,8 +1,19 @@
 import { IsInt } from '@kken94/class-validator';
-import { BaseDriver, Body, createServer, Get, HttpError, JsonController } from '../../src';
-import type { Action, ActionMetadata } from '../../src';
+import {
+  AuthorizationRequiredError,
+  Authorized,
+  BaseDriver,
+  Body,
+  createServer,
+  CurrentUser,
+  Get,
+  HttpError,
+  JsonController,
+} from '../../src';
+import type { Action, ActionMetadata, ErrorFormatter, RoutingControllersOptions } from '../../src';
 
-// What docs/extending.md says of a driver for another framework: which of the values it receives may hold a bigint.
+// What docs/extending.md says of a driver for another framework: which of the values it receives may hold a bigint, and
+// which checkers it uses.
 
 class Order {
   @IsInt()
@@ -91,5 +102,43 @@ describe('a driver for another framework', () => {
 
   it('receives a bigint that failed a validation as text', async () => {
     expect(await run('/orders/invalid', { quantity: 5n })).toMatchObject({ errors: [{ value: '5' }] });
+  });
+
+  it('uses the checkers and the formatter that it has itself, unless the options have others', async () => {
+    @JsonController('/account')
+    class AccountController {
+      @Get('')
+      @Authorized()
+      own(@CurrentUser() user: unknown): object {
+        return { user };
+      }
+    }
+    class GuardedDriver extends MemoryDriver {
+      override authorizationChecker = (): boolean => true;
+      override currentUserChecker = (): string => 'ada';
+      override errorFormatter: ErrorFormatter = (_error, _action, response) => ({ ...response, body: 'own' });
+
+      override registerAction(action: ActionMetadata, execute: (action: Action) => Promise<unknown>): void {
+        super.registerAction(action, async options => {
+          try {
+            await this.authorize(action, options);
+          } catch (error) {
+            return this.handleError(error, action, options);
+          }
+          return execute(options);
+        });
+      }
+    }
+    const accountWith = (options: RoutingControllersOptions): Promise<unknown> => {
+      const server = createServer(new GuardedDriver(), { ...options, controllers: [AccountController] });
+      return server.get('/account')!({ request: {}, response: {} });
+    };
+
+    expect(await accountWith({})).toEqual({ user: 'ada' });
+    expect(await accountWith({ currentUserChecker: () => 'bob' })).toEqual({ user: 'bob' });
+    const denied: RoutingControllersOptions = { authorizationChecker: () => false };
+    expect(await accountWith(denied)).toBe('own');
+    const errorFormatter: ErrorFormatter = (error, _action, response) => ({ ...response, body: error });
+    expect(await accountWith({ ...denied, errorFormatter })).toBeInstanceOf(AuthorizationRequiredError);
   });
 });

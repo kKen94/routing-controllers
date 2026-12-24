@@ -116,11 +116,6 @@ export class ParamMetadata {
   targetName: string;
 
   /**
-   * Indicates if the parameter has a type.
-   */
-  isTargetObject: boolean;
-
-  /**
    * Specifies if parameter should be parsed as json or not.
    */
   parse: boolean;
@@ -242,7 +237,6 @@ export class ParamMetadata {
     this.targetType = args.explicitType ?? (typeof this.designType === 'function' ? this.designType : undefined);
     this.isArray = args.isArray === true || (args.schema === undefined && this.designType === Array);
     this.targetName = this.targetType?.name.toLowerCase() ?? '';
-    this.isTargetObject = this.targetType !== undefined;
 
     this.conversion = this.planConversion();
     this.classType =

@@ -84,7 +84,10 @@ wrote one.
 - `BaseDriver.checkResponse()` takes the `Action` as its third argument, and `getParamFromRequest()` returns `undefined`
   for a missing body.
 - `@RawBody()` gives a parameter the new type `raw-body`: return the bytes, or refuse it in `findParamProblem()`.
-- `InterceptorMetadata.priority` is always a number. The metadata of interceptors lose `global`, which nothing read.
+- `InterceptorMetadata.priority` is always a number.
+- Nothing read `enableValidation` and `validationOptions` of `BaseDriver`, `isTargetObject` of `ParamMetadata`, nor
+  `global` in the metadata of interceptors: they are gone. `ParamMetadata.validatorOptions` has the options of each
+  validation.
 - The [shared metadata][metadata] has another shape, and a key that ends in `.v2`. A server refuses a controller that
   1.x decorated.
 
