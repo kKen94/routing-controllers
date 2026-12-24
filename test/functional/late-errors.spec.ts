@@ -1,4 +1,5 @@
-import { Readable, Stream } from 'node:stream';
+import { once } from 'node:events';
+import { Duplex, Readable, Stream } from 'node:stream';
 import express from 'express';
 import type { NextFunction, Request, Response as ExpressResponse } from 'express';
 import type { Context, Next } from 'koa';
@@ -183,6 +184,32 @@ describe('late errors on Express', () => {
     );
     const response = await fetch(`${server.url}/closing-after`);
     expect([response.status, await response.text()]).toEqual([200, 'whole']);
+    expect(late).toEqual([]);
+  });
+
+  it('takes a two-way stream that closes after its last byte for a whole one, though nobody ended its other side', async () => {
+    const source = new Duplex({
+      read() {
+        this.push('the whole text');
+        this.push(null);
+      },
+    });
+    source.once('end', () => source.destroy());
+    const closed = once(source, 'close');
+    @Controller('/two-way')
+    class TwoWayController {
+      @Get('/')
+      get(): Duplex {
+        return source;
+      }
+    }
+    const late: unknown[] = [];
+    server = await listen(
+      createExpressServer({ controllers: [TwoWayController], onLateError: error => late.push(error) }),
+    );
+    const response = await fetch(`${server.url}/two-way`);
+    expect([response.status, await response.text()]).toEqual([200, 'the whole text']);
+    await closed;
     expect(late).toEqual([]);
   });
 

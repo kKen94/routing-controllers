@@ -128,7 +128,12 @@ describe('ActionParameterHandler', () => {
 
       expect(handled).toBeInstanceOf(Promise);
       await expect(handled).rejects.toThrow(TypeError);
-      await expect(handled).rejects.toThrow('which no session middleware set');
+      await expect(handled).rejects.toThrow(
+        new TypeError(
+          '@SessionParam() reads the session of the request, which no session middleware set: register one, such as ' +
+            'express-session or koa-session, before the routes.',
+        ),
+      );
     });
 
     it('handle - rejects a value that is not JSON, naming the parameter or else its decorator', async () => {
