@@ -1,6 +1,7 @@
 /*! Derived from routing-controllers-openapi 5.0.1, Copyright (c) 2017 Aleksi Pekkala, MIT License: see LICENSE. */
 
 import { STATUS_CODES } from 'node:http';
+import { isDeepStrictEqual } from 'node:util';
 import type { AnyClass } from '../interfaces/class-constructor.type.js';
 import type { ParamType } from '../interfaces/param-type.type.js';
 import type { ParamMetadata } from '../metadata/param-metadata.js';
@@ -249,14 +250,26 @@ export class OperationWriter {
           ? undefined
           : this.components.schemas[this.components.nameOf(target, 'input')];
     const parts = schema === undefined ? [] : this.standardSchemas.partsOf(schema);
-    const properties = new Map(parts.flatMap(({ properties: own }) => (isPlainObject(own) ? Object.entries(own) : [])));
+    // Of a property that several parts have, a value passes all the schemas.
+    const properties = new Map<string, unknown[]>();
+    for (const [name, property] of parts.flatMap(({ properties: own }) =>
+      isPlainObject(own) ? Object.entries(own) : [],
+    )) {
+      const others = properties.get(name) ?? [];
+      if (!others.some(other => isDeepStrictEqual(other, property))) properties.set(name, [...others, property]);
+    }
     const required = parts.flatMap(({ required: own }) => (Array.isArray(own) ? (own as unknown[]) : []));
-    return [...properties].map(([name, property]) =>
+    return [...properties].map(([name, schemas]) =>
       parameterObject(
         name,
         location,
         location === 'path' || required.includes(name),
-        this.propertyValue(target, name, location, cloneData(property) as SchemaObject),
+        this.propertyValue(
+          target,
+          name,
+          location,
+          cloneData(schemas.length === 1 ? schemas[0] : { allOf: schemas }) as SchemaObject,
+        ),
       ),
     );
   }

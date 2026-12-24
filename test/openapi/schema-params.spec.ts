@@ -383,6 +383,46 @@ describe('the OpenAPI document of the parameters with a schema', () => {
     });
   });
 
+  it('describes a property that several schemas have with all of them, whose values the server asks for', async () => {
+    const Page = z.object({ sort: z.string(), page: z.int32() }).meta({ id: 'Page' });
+    const Sorted = z.object({ sort: z.enum(['asc', 'desc']), page: z.int32() }).meta({ id: 'Sorted' });
+    const referring = standardSchema(value => ({ value }), {
+      jsonSchema: () => ({
+        properties: { sort: { type: 'string', enum: ['asc', 'desc'] } },
+        allOf: [{ $ref: '#/$defs/Page' }],
+        $defs: { Page: { properties: { sort: { type: 'string' } } } },
+      }),
+    });
+    const text = { type: 'string' };
+    const order = { type: 'string', enum: ['asc', 'desc'] };
+
+    @JsonController('/items')
+    class ItemController {
+      @Get('/sorted')
+      sorted(@QueryParams({ schema: Sorted.and(Page) }) query: unknown): unknown {
+        return query;
+      }
+
+      @Get('/paged')
+      paged(@QueryParams({ schema: Page.and(Sorted) }) query: unknown): unknown {
+        return query;
+      }
+
+      @Get('/referring')
+      referring(@QueryParams({ schema: referring }) query: unknown): unknown {
+        return query;
+      }
+    }
+
+    const operations = operationsById(await documentOf({ controllers: [ItemController] }));
+    const schemasOf = (id: string): unknown =>
+      (operations[id]?.parameters as ParameterObject[]).map(({ name, schema }) => [name, schema]);
+    const page = ['page', { type: 'integer', minimum: -2147483648, maximum: 2147483647 }];
+    expect(schemasOf('ItemController.sorted')).toEqual([['sort', { allOf: [order, text] }], page]);
+    expect(schemasOf('ItemController.paged')).toEqual([['sort', { allOf: [text, order] }], page]);
+    expect(schemasOf('ItemController.referring')).toEqual([['sort', { allOf: [order, text] }]]);
+  });
+
   it('numbers a definition that has the name of a schema of the error bodies', async () => {
     const [Details, Failure, Issue] = ['ProblemDetails', 'ValidationError', 'SchemaIssue'].map(id =>
       z.object({ [id]: z.string() }).meta({ id }),
