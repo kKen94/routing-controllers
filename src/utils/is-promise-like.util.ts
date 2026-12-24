@@ -1,6 +1,6 @@
 /**
- * Checks if given value is a Promise-like object.
+ * Whether a value has a `then` method, as a promise has.
  */
 export function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
-  return typeof value === 'object' && value !== null && typeof (value as { then?: unknown }).then === 'function';
+  return typeof (value as { then?: unknown } | null | undefined)?.then === 'function';
 }

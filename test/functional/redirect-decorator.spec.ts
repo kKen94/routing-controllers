@@ -1,6 +1,7 @@
 import { Get } from '../../src/decorators/get.decorator';
 import { JsonController } from '../../src/decorators/json-controller.decorator';
 import { Redirect } from '../../src/decorators/redirect.decorator';
+import { redirectTarget } from '../../src/utils/redirect.util';
 import { drivers } from '../utilities/drivers';
 import { serve } from '../utilities/listen';
 
@@ -45,5 +46,24 @@ describe.each(drivers)('dynamic redirect on %s', (_driver, create) => {
 
   it('redirects to the URL of @Redirect when the action returns nothing', async () => {
     expect(await redirectOf('/original')).toEqual([302, '/users/pleerock']);
+  });
+});
+
+describe('the template of @Redirect', () => {
+  it.each([
+    [undefined, 'undefined'],
+    [null, 'null'],
+    [['a'], 'an array'],
+    [{ id: 1 }, 'an object'],
+  ])('refuses %j, which is no part of a URL', (owner, given) => {
+    expect(() => redirectTarget('/users/:owner', { owner })).toThrow(
+      new TypeError(`The @Redirect() template '/users/:owner' needs a string or a number for :owner, not ${given}.`),
+    );
+  });
+
+  it('takes every value that has a text, encoded', () => {
+    const values = { text: 'a/b', empty: '', zero: 0, big: 9007199254740993n, flag: false };
+
+    expect(redirectTarget('/:text/:empty/:zero/:big/:flag', values)).toBe('/a%2Fb//0/9007199254740993/false');
   });
 });

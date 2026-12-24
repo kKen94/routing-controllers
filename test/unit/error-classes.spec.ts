@@ -110,12 +110,25 @@ describe('the HTTP error classes', () => {
   });
 
   it('names the checkers that the configuration errors need', () => {
-    expect(new AuthorizationCheckerNotDefinedError().message).toMatch(
-      /^@Authorized\(\) needs the authorizationChecker/,
+    expect(String(new AuthorizationCheckerNotDefinedError())).toBe(
+      'AuthorizationCheckerNotDefinedError: @Authorized() needs the authorizationChecker option, the function that ' +
+        'decides who can run an action: pass it to the server factory with the controllers.',
     );
-    expect(new CurrentUserCheckerNotDefinedError().message).toMatch(/^@CurrentUser\(\) needs the currentUserChecker/);
+    expect(String(new CurrentUserCheckerNotDefinedError())).toBe(
+      'CurrentUserCheckerNotDefinedError: @CurrentUser() needs the currentUserChecker option, the function that gives ' +
+        'the user of a request: pass it to the server factory with the controllers.',
+    );
     expect(new AuthorizationCheckerNotDefinedError()).toBeInstanceOf(InternalServerError);
-    expect(new CurrentUserCheckerNotDefinedError().name).toBe('CurrentUserCheckerNotDefinedError');
+  });
+
+  it('has the headers of its options in a copy, and none without them', () => {
+    const headers = { Allow: 'GET' };
+    const error = new HttpError(405, 'Use GET.', { headers });
+
+    expect(error.headers).toEqual(headers);
+    expect(error.headers).not.toBe(headers);
+    expect(new HttpError(405, 'Use GET.').headers).toBeUndefined();
+    expect(new HttpError(405, 'Use GET.', {}).headers).toBeUndefined();
   });
 });
 
@@ -308,6 +321,12 @@ describe('the parameter errors', () => {
     expect(Object.hasOwn(error, 'name')).toBe(false);
     expect(error.stack?.split('\n')[0]).toBe(
       'ParamConfigurationError: 0 parameters of the controllers cannot be handled:',
+    );
+
+    const limit = { className: 'UserController', method: 'list', index: 0, decorator: "@QueryParam('limit')" };
+    expect(new ParamConfigurationError([{ ...limit, message: 'no type.' }]).message).toBe(
+      "1 parameter of the controllers cannot be handled:\n- UserController.list, parameter 0 (@QueryParam('limit')): " +
+        'no type.',
     );
   });
 });

@@ -23,11 +23,6 @@ export interface UseInterceptorMetadataArgs {
   interceptor: AnyClass | ((action: Action, result: unknown) => unknown);
 
   /**
-   * Indicates if this interceptor is global, thous applied to all routes.
-   */
-  global?: boolean;
-
-  /**
    * The priority that the options of `@UseInterceptor()` give, if any. Without one, that of the `@Interceptor()` of the
    * class counts, else 0.
    */

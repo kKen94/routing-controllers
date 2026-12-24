@@ -9,7 +9,6 @@ import { paramDecorator } from '../utils/metadata-decorators.util.js';
 export function createParamDecorator(options: CustomParameterDecorator): ParamDecorator {
   return paramDecorator('A decorator made by createParamDecorator()', {
     type: 'custom-converter',
-    parse: false,
     required: options.required,
     body: options.body,
     transform: options.value,

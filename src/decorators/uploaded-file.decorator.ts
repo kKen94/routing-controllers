@@ -10,7 +10,6 @@ export function UploadedFile(name: string, options?: UploadOptions): ParamDecora
   return paramDecorator(`@UploadedFile('${name}')`, {
     type: 'file',
     name,
-    parse: false,
     required: options?.required,
     extraOptions: options?.options,
   });

@@ -10,7 +10,7 @@ export function CookieParam(name: string, options?: ParamOptions): ParamDecorato
   return paramDecorator(`@CookieParam('${name}')`, {
     type: 'cookie',
     name,
-    parse: options?.parse ?? false,
+    parse: options?.parse,
     required: options?.required,
     classTransform: options?.transform,
     validate: options?.validate,

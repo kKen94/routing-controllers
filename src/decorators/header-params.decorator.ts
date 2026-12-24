@@ -9,7 +9,7 @@ import { paramDecorator } from '../utils/metadata-decorators.util.js';
 export function HeaderParams(options?: ParamOptions): ParamDecorator {
   return paramDecorator('@HeaderParams()', {
     type: 'headers',
-    parse: options?.parse ?? false,
+    parse: options?.parse,
     required: options?.required,
     classTransform: options?.transform,
     validate: options?.validate,

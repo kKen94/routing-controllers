@@ -117,6 +117,8 @@ describe('index', () => {
     // It has no inline patterns: the routers reject them, and so does the generator.
     expect(() => paths('/users/:userId(\\d+)')).toThrow(TypeError);
     expect(() => paths('/users/:type(user|admin)')).toThrow(TypeError);
+    // Nor can it tell where one parameter ends and the next one starts.
+    expect(() => paths('/users/:first:last')).toThrow(TypeError);
   });
 
   it('gets OpenAPI Operation IDs', async () => {

@@ -100,6 +100,11 @@ describe('arguments of the openapi entry', () => {
           "such as '4XX', or 'default'.",
       ),
     );
+    for (const statusCode of ['4XX5', 'x200', 'defaults', 'the default', '4xx', '20']) {
+      expect(() => ResponseSchema(String, { statusCode: statusCode as never })).toThrow(
+        `The statusCode '${statusCode}' of @ResponseSchema() is not a status of OpenAPI`,
+      );
+    }
     expect(() => ResponseSchema(String, { statusCode: {} as never })).toThrow(
       /^The statusCode of type object of @ResponseSchema\(\) is not a status of OpenAPI/,
     );

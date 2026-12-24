@@ -209,6 +209,33 @@ describe.each(drivers)('class lists on %s', (_driver, create) => {
     }
   });
 
+  it('runs a function whose code has the word class, which is not a class for that', async () => {
+    const calls: string[] = [];
+    function record(...args: unknown[]): unknown {
+      const kind = 'class of the request';
+      calls.push(kind);
+      return (args.at(-1) as () => unknown)();
+    }
+    function wrap(_action: Action, data: unknown): unknown {
+      const kind = 'class of the result';
+      return `${kind}: ${String(data)}`;
+    }
+
+    @Controller('/functions')
+    @UseBefore(record)
+    @UseInterceptor(wrap)
+    class FunctionController {
+      @Get('/')
+      get(): string {
+        return 'text';
+      }
+    }
+
+    server = await listen(create({ controllers: [FunctionController] }));
+    expect(await (await fetch(`${server.url}/functions`)).text()).toBe('class of the result: text');
+    expect(calls).toEqual(['class of the request']);
+  });
+
   it('registers a class listed twice once', async () => {
     const calls: string[] = [];
     const [one] = defineRecordingMiddlewares(calls, _driver);
@@ -235,7 +262,7 @@ describe.each(drivers)('class lists on %s', (_driver, create) => {
     const [appendA, appendB] = [appendingClass('a'), appendingClass('b')];
     for (const target of [appendA, appendB]) {
       // The type asks for a priority.
-      getMetadataArgsStorage().interceptors.push({ target, global: true } as InterceptorMetadataArgs);
+      getMetadataArgsStorage().interceptors.push({ target } as InterceptorMetadataArgs);
     }
     @Interceptor({ priority: 1 })
     class AppendFirst implements InterceptorInterface {

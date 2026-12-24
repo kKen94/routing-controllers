@@ -14,6 +14,8 @@ import {
   UseBefore,
   UseInterceptor,
 } from '../../src';
+import * as library from '../../src';
+import * as openapi from '../../src/openapi';
 
 // The decorators run with legacy decorators only. TypeScript rejects most misplaced decorators at compile time
 // (test/types); these are the cases that compile, or that JavaScript and other compilers allow, and that the
@@ -267,6 +269,91 @@ describe('decorator guards', () => {
         new TypeError('A decorator made by createParamDecorator() decorates the parameters of actions, not Target.'),
       );
       expect(getMetadataArgsStorage().params).toHaveLength(0);
+    });
+  });
+
+  describe('the name of the decorator in its errors', () => {
+    class Target {
+      method(): void {}
+    }
+
+    const CLASSES = 'decorates classes, not the method Target.method.';
+    const METHODS = 'decorates the methods of controllers, not Target.';
+    const BOTH = 'decorates controllers and their methods, not the property Target.property.';
+    const PARAMETERS = 'decorates the parameters of actions, not the method Target.method.';
+    const wrongPlaces: Record<string, unknown[]> = {
+      [CLASSES]: [Target.prototype, 'method', methodDescriptor],
+      [METHODS]: [Target],
+      [BOTH]: [Target.prototype, 'property', undefined],
+      [PARAMETERS]: [Target.prototype, 'method', methodDescriptor],
+    };
+    const run = (): undefined => undefined;
+    const decorators: [name: string, decorator: unknown, error: string][] = [
+      ['@Controller()', library.Controller(), CLASSES],
+      ['@JsonController()', library.JsonController(), CLASSES],
+      ['@RoutePrefix()', library.RoutePrefix('/api'), CLASSES],
+      ['@Middleware()', library.Middleware({ type: 'before' }), CLASSES],
+      ['@Interceptor()', library.Interceptor(), CLASSES],
+      ['@All()', library.All('/'), METHODS],
+      ['@Delete()', library.Delete('/'), METHODS],
+      ['@Get()', library.Get('/'), METHODS],
+      ['@Head()', library.Head('/'), METHODS],
+      ['@Method()', library.Method('options', '/'), METHODS],
+      ['@Patch()', library.Patch('/'), METHODS],
+      ['@Post()', library.Post('/'), METHODS],
+      ['@Put()', library.Put('/'), METHODS],
+      ['@ContentType()', library.ContentType('text/csv'), METHODS],
+      ['@Header()', library.Header('X-Kept', 'yes'), METHODS],
+      ['@HttpCode()', library.HttpCode(201), METHODS],
+      ['@Location()', library.Location('/'), METHODS],
+      ['@OnNull()', library.OnNull(404), METHODS],
+      ['@OnUndefined()', library.OnUndefined(404), METHODS],
+      ['@Redirect()', library.Redirect('/'), METHODS],
+      ['@Render()', library.Render('page'), METHODS],
+      ['@ResponseClassTransformOptions()', library.ResponseClassTransformOptions({}), METHODS],
+      ['@Authorized()', library.Authorized(), BOTH],
+      ['@UseAfter()', library.UseAfter(run), BOTH],
+      ['@UseBefore()', library.UseBefore(run), BOTH],
+      ['@UseInterceptor()', library.UseInterceptor(run), BOTH],
+      ['@OpenAPI()', openapi.OpenAPI({}), BOTH],
+      ['@ResponseSchema()', openapi.ResponseSchema(String), BOTH],
+      ['@Body()', library.Body(), PARAMETERS],
+      ["@BodyParam('id')", library.BodyParam('id'), PARAMETERS],
+      ["@CookieParam('id')", library.CookieParam('id'), PARAMETERS],
+      ['@CookieParams()', library.CookieParams(), PARAMETERS],
+      ['@Ctx()', library.Ctx(), PARAMETERS],
+      ['@CurrentUser()', library.CurrentUser(), PARAMETERS],
+      ["@HeaderParam('id')", library.HeaderParam('id'), PARAMETERS],
+      ['@HeaderParams()', library.HeaderParams(), PARAMETERS],
+      ["@Param('id')", library.Param('id'), PARAMETERS],
+      ['@Params()', library.Params(), PARAMETERS],
+      ["@QueryParam('id')", library.QueryParam('id'), PARAMETERS],
+      ['@QueryParams()', library.QueryParams(), PARAMETERS],
+      ['@RawBody()', library.RawBody(), PARAMETERS],
+      ['@Req()', library.Req(), PARAMETERS],
+      ['@Res()', library.Res(), PARAMETERS],
+      ['@Session()', library.Session(), PARAMETERS],
+      ["@SessionParam('id')", library.SessionParam('id'), PARAMETERS],
+      ['@State()', library.State(), PARAMETERS],
+      ["@State('id')", library.State('id'), PARAMETERS],
+      ["@UploadedFile('id')", library.UploadedFile('id'), PARAMETERS],
+      ["@UploadedFiles('id')", library.UploadedFiles('id'), PARAMETERS],
+    ];
+
+    it.each(decorators)('is %s', (name, decorator, error) => {
+      expect(() => apply(decorator, ...(wrongPlaces[error] ?? []))).toThrow(new TypeError(`${name} ${error}`));
+    });
+
+    it('is there for every decorator of the library', () => {
+      const isDecorator = ([name, value]: [string, unknown]): boolean =>
+        /^[A-Z]/.test(name) &&
+        typeof value === 'function' &&
+        !Function.prototype.toString.call(value).startsWith('class');
+      const exported = Object.entries({ ...library, ...openapi }).filter(isDecorator);
+
+      expect(new Set(decorators.map(([name]) => name.replace(/^@(\w+).*$/, '$1')))).toEqual(
+        new Set(exported.map(([name]) => name)),
+      );
     });
   });
 });

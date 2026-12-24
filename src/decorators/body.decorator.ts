@@ -9,7 +9,6 @@ import { paramDecorator } from '../utils/metadata-decorators.util.js';
 export function Body(options?: BodyOptions): ParamDecorator {
   return paramDecorator('@Body()', {
     type: 'body',
-    parse: false,
     required: options?.required,
     classTransform: options?.transform,
     validate: options?.validate,

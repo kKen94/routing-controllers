@@ -324,6 +324,22 @@ describe.each(drivers)('the names of the client on %s', (_driver, create) => {
       });
     });
 
+    it('are those of the list that the client sent, not the ones that the types made of them', async () => {
+      class Sizes {
+        @IsInt({ each: true })
+        @Type(() => Number)
+        sizes!: Set<number>;
+      }
+
+      const [{ body: distinct }, { body: repeated }] = [
+        await answerTo(Sizes, { sizes: ['1.5', '2'] }),
+        await answerTo(Sizes, { sizes: ['1', '1', '2.5'] }),
+      ];
+
+      expect(distinct.errors[0].children).toMatchObject([{ property: '0', value: '1.5' }]);
+      expect(repeated.errors[0].children).toMatchObject([{ property: '1', value: '2.5' }]);
+    });
+
     it('leave the validated value where a transform merged or left out items, which nothing can match', async () => {
       class Merged {
         @IsInt({ each: true })

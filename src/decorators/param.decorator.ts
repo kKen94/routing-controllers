@@ -10,7 +10,7 @@ export function Param(name: string, options?: ParamOptions): ParamDecorator {
   return paramDecorator(`@Param('${name}')`, {
     type: 'param',
     name,
-    parse: options?.parse ?? false,
+    parse: options?.parse,
     // A route without the parameter matches only when its path makes the parameter optional.
     required: options?.required ?? true,
     classTransform: options?.transform,

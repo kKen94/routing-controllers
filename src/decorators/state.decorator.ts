@@ -12,8 +12,6 @@ export function State(objectName?: string, options?: ParamOptions): ParamDecorat
   return paramDecorator(objectName === undefined ? '@State()' : `@State('${objectName}')`, {
     type: 'state',
     name: objectName,
-    // The state holds the values of the application, never strings to parse.
-    parse: false,
     required: options?.required ?? true,
     classTransform: options?.transform,
     // A schema validates the value instead of class-validator.

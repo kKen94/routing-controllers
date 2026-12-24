@@ -15,7 +15,8 @@ export interface ParamOptions {
 
   /**
    * If set to true then parameter will be parsed to json.
-   * Parsing is automatically done if parameter type is a class type.
+   * Parsing is automatically done if parameter type is a class type. The values of the session and of the state, which
+   * the server stored, are never parsed.
    */
   parse?: boolean;
 

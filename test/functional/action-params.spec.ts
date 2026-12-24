@@ -183,6 +183,11 @@ describe('action parameters', () => {
       return `<html><body>${userId}</body></html>`;
     }
 
+    @Get('/albums{/:albumId}')
+    getAlbum(@Param('albumId') albumId: number): string {
+      return `<html><body>${albumId}</body></html>`;
+    }
+
     @Get('/users/:firstId/photos/:secondId')
     getUserPhoto(@Param('firstId') firstId: number, @Param('secondId') secondId: number): string {
       paramFirstId = firstId;
@@ -502,6 +507,13 @@ describe('action parameters', () => {
     expect(paramFirstId).toBe(23);
     expect(paramSecondId).toBe(32);
     expect(await response.text()).toBe('<html><body>23,32</body></html>');
+  });
+
+  it('@Param should fail when an optional part of the route that has it is missing', async () => {
+    expect(await (await fetch(`${server.url}/albums/7`)).text()).toBe('<html><body>7</body></html>');
+    const response = await fetch(`${server.url}/albums`);
+    expect(response.status).toBe(400);
+    expect(await response.text()).toBe('Parameter "albumId" is required.');
   });
 
   it('@SessionParam without middleware', async () => {

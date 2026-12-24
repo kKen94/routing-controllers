@@ -9,7 +9,7 @@ import { paramDecorator } from '../utils/metadata-decorators.util.js';
 export function CookieParams(options?: ParamOptions): ParamDecorator {
   return paramDecorator('@CookieParams()', {
     type: 'cookies',
-    parse: options?.parse ?? false,
+    parse: options?.parse,
     required: options?.required,
     classTransform: options?.transform,
     validate: options?.validate,

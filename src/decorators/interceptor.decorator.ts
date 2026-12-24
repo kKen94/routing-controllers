@@ -12,7 +12,6 @@ export function Interceptor(options?: { priority?: number }): ClassDecorator {
     checkPriority('@Interceptor()', options?.priority);
     getMetadataArgsStorage().interceptors.push({
       target: decorated,
-      global: true,
       priority: options?.priority ?? 0,
     });
   };

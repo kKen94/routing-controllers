@@ -28,8 +28,8 @@ export function parseCookieHeader(header: string): Record<string, string> {
 function trimSpaces(text: string): string {
   let start = 0;
   let end = text.length;
-  while (start < end && isSpaceOrTab(text.charCodeAt(start))) start++;
-  while (end > start && isSpaceOrTab(text.charCodeAt(end - 1))) end--;
+  while (isSpaceOrTab(text.charCodeAt(start))) start++;
+  while (isSpaceOrTab(text.charCodeAt(end - 1))) end--;
   return text.slice(start, end);
 }
 

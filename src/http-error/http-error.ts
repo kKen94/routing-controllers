@@ -39,8 +39,7 @@ export class HttpError extends Error {
     // @OnUndefined() and @OnNull() create their error class with the action as the only argument, which is no message.
     super(typeof message === 'string' ? message : undefined, options);
     this.httpCode = httpCode;
-    const headers: unknown = options?.headers;
-    if (typeof headers === 'object' && headers !== null) this.headers = { ...headers };
+    if (options?.headers !== undefined) this.headers = { ...options.headers };
     // The classes of the library name themselves on their prototype. A subclass that the application declares without
     // a name takes the name of its class, as in 0.x, rather than the 'Error' of Error.prototype.
     if (this.name === 'Error') {

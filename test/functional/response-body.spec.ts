@@ -16,6 +16,7 @@ import { UseInterceptor } from '../../src/decorators/use-interceptor.decorator';
 import { NotFoundError } from '../../src/http-error/not-found-error';
 import type { ErrorFormatter } from '../../src/index';
 import { createExpressServer, getResponseBody } from '../../src/express';
+import { keepResponseBody } from '../../src/express/utils/response-body.util';
 import type { ExpressErrorMiddlewareInterface, ExpressMiddlewareInterface } from '../../src/express';
 import { serve } from '../utilities/listen';
 import { problem, SERVER_ERROR } from '../utilities/problems';
@@ -310,6 +311,12 @@ describe('the body kept on a response', () => {
   }
 
   const server = serve(() => createExpressServer({ controllers: [KeptController], middlewares: [KeepingResponse] }));
+
+  it('is the last one, when a step sends a body in place of another', async () => {
+    await (await fetch(`${server.url}/kept`)).json();
+    keepResponseBody(response, 'in its place');
+    expect(getResponseBody(response)).toBe('in its place');
+  });
 
   it('is read by another copy of the library, such as the other build', async () => {
     await (await fetch(`${server.url}/kept`)).json();

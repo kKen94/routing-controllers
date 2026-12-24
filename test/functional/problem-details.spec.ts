@@ -365,11 +365,18 @@ describe('the requests that Koa leaves without an answer, on a server that creat
   it('answers in text on a server whose actions are all text, with the reason phrase that Koa sends', async () => {
     const text = await listen(createKoaServer({ controllers: [TextActions] }));
     try {
-      expect(await answer(fetch(`${text.url}/missing`))).toEqual({
-        status: 404,
-        type: 'text/plain; charset=utf-8',
-        vary: null,
-        body: 'Not Found',
+      const inText = { type: 'text/plain; charset=utf-8', vary: null };
+      expect(await answer(fetch(`${text.url}/missing`))).toEqual({ status: 404, ...inText, body: 'Not Found' });
+      const url = `${text.url}/text`;
+      expect(await answer(fetch(url, { method: 'DELETE' }))).toEqual({
+        status: 405,
+        ...inText,
+        body: 'Method Not Allowed',
+      });
+      expect(await answer(fetch(url, { method: 'PROPFIND' }))).toEqual({
+        status: 501,
+        ...inText,
+        body: 'Not Implemented',
       });
     } finally {
       await text.close();
@@ -391,6 +398,13 @@ describe('the requests that Koa leaves without an answer, on a server that creat
         body: { missing: true },
       });
       expect(formatter).toHaveBeenCalledTimes(1);
+      // The formatter receives the headers of the error with it.
+      await fetch(`${formatted.url}/koa/users`, { method: 'DELETE' });
+      expect(formatter.mock.lastCall?.[2]).toEqual({
+        status: 405,
+        headers: { Allow: 'HEAD, GET, POST', 'Content-Type': 'application/problem+json' },
+        body: problem(405, 'MethodNotAllowedError'),
+      });
       expect(await answer(fetch(`${unhandled.url}/missing`))).toEqual({
         status: 404,
         type: 'text/plain; charset=utf-8',

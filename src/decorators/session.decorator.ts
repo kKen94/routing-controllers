@@ -9,8 +9,6 @@ import { paramDecorator } from '../utils/metadata-decorators.util.js';
 export function Session(options?: ParamOptions): ParamDecorator {
   return paramDecorator('@Session()', {
     type: 'session',
-    // The session is the object of the session middleware, never a string to parse.
-    parse: false,
     required: options?.required ?? true,
     classTransform: options?.transform,
     // A schema validates the value instead of class-validator.

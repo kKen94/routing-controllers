@@ -150,11 +150,15 @@ describe('@State()', () => {
 
 describe('the modules the drivers take', () => {
   it.each([
-    ['express', () => createExpressServer({ cors: true as never })],
-    ['koa', () => createKoaServer({ cors: true as never })],
-  ])('stop the %s driver when cors is not a middleware', (_driver, create) => {
-    expect(create).toThrow(TypeError);
-    expect(create).toThrow('The cors option takes a middleware');
+    ['express', 'the cors package', 'cors', () => createExpressServer({ cors: true as never })],
+    ['koa', '@koa/cors', '@koa/cors', () => createKoaServer({ cors: true as never })],
+  ])('stop the %s driver when cors is not a middleware', (_driver, source, name, create) => {
+    expect(create).toThrow(
+      new TypeError(
+        `The cors option takes a middleware, such as cors() from ${source}: import cors from '${name}', then ` +
+          '{ cors: cors() } or { cors: cors(corsOptions) }.',
+      ),
+    );
   });
 
   it.each([
@@ -184,9 +188,14 @@ describe('the server factories without options', () => {
 
 describe('status codes of the response decorators', () => {
   it.each([99, 1000, 200.5, Number.NaN, '201'])('rejects %p at decoration time', code => {
-    expect(() => HttpCode(code as number)).toThrow(TypeError);
-    expect(() => OnNull(code as number)).toThrow(TypeError);
-    expect(() => OnUndefined(code as number)).toThrow(TypeError);
+    const needs = 'needs an integer status code from 100 to 999';
+    expect(() => HttpCode(code as number)).toThrow(new TypeError(`@HttpCode() ${needs}, not ${String(code)}.`));
+    expect(() => OnNull(code as number)).toThrow(
+      new TypeError(`@OnNull() ${needs} or an error class, not ${String(code)}.`),
+    );
+    expect(() => OnUndefined(code as number)).toThrow(
+      new TypeError(`@OnUndefined() ${needs} or an error class, not ${String(code)}.`),
+    );
   });
 
   it('accepts integer codes from 100 to 999, and error classes for OnNull() and OnUndefined()', () => {

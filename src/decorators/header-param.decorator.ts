@@ -10,7 +10,7 @@ export function HeaderParam(name: string, options?: ParamOptions): ParamDecorato
   return paramDecorator(`@HeaderParam('${name}')`, {
     type: 'header',
     name,
-    parse: options?.parse ?? false,
+    parse: options?.parse,
     required: options?.required,
     classTransform: options?.transform,
     validate: options?.validate,

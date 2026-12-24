@@ -60,6 +60,11 @@ class HeaderController {
         'Content-Length': '1',
         'Transfer-Encoding': 'chunked',
         Connection: 'close',
+        'Keep-Alive': 'timeout=1000',
+        'Proxy-Connection': 'close',
+        TE: 'trailers',
+        Trailer: 'X-Late',
+        Upgrade: 'websocket',
         'Proxy-Authenticate': 'Basic',
         'X-Kept': 'yes',
       },
@@ -160,6 +165,8 @@ describe.each(drivers)('the headers of error responses on %s', (_driver, create:
     expect(response.headers.get('set-cookie')).toBeNull();
     expect(response.headers.get('content-type')).toBe(PROBLEM_JSON);
     expect(response.headers.get('connection')).not.toBe('close');
+    expect(response.headers.get('keep-alive')).not.toBe('timeout=1000');
+    for (const name of ['proxy-connection', 'te', 'trailer', 'upgrade']) expect(response.headers.get(name)).toBeNull();
     expect(response.headers.get('proxy-authenticate')).toBeNull();
     expect(response.headers.get('x-kept')).toBe('yes');
     // The body is whole: neither Content-Length nor Transfer-Encoding came from the error.

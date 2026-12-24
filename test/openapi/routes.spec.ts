@@ -726,6 +726,8 @@ describe('routes of the document', () => {
 
     it('keeps accents, and names a controller whose name gives no tag by its name', () => {
       expect(summaryOf('getÀccents')).toBe('Get àccents');
+      expect(summaryOf('_listAll$')).toBe('List all');
+      expect(tagOf('_User__PostsController')).toBe('User Posts');
       expect(tagOf('ÉtatsController')).toBe('États');
       expect(tagOf('Controller')).toBe('Controller');
     });

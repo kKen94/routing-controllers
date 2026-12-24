@@ -9,7 +9,7 @@ import { paramDecorator } from '../utils/metadata-decorators.util.js';
 export function Params(options?: ParamOptions): ParamDecorator {
   return paramDecorator('@Params()', {
     type: 'params',
-    parse: options?.parse ?? false,
+    parse: options?.parse,
     required: options?.required,
     classTransform: options?.transform,
     validate: options?.validate,

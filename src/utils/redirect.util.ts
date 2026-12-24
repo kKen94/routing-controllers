@@ -1,3 +1,5 @@
+import { kindOf } from './kind-of.util.js';
+
 /**
  * A `:name` placeholder of a @Redirect() template. A name starts with a letter, `_` or `$`, so that the port of an
  * absolute URL, as in `http://host:8080/`, is not a placeholder.
@@ -13,9 +15,6 @@ const PLACEHOLDER = /:([A-Za-z_$][\w$]*)/g;
 function fillRedirectTemplate(template: string, values: object): string {
   return template.replace(PLACEHOLDER, (_placeholder, name: string) => {
     const value: unknown = Reflect.get(values, name);
-    if (value === undefined || value === null) {
-      throw new TypeError(`The @Redirect() template '${template}' needs a value for :${name}.`);
-    }
     if (
       typeof value === 'string' ||
       typeof value === 'number' ||
@@ -25,7 +24,7 @@ function fillRedirectTemplate(template: string, values: object): string {
       return encodeURIComponent(value.toString());
     }
     throw new TypeError(
-      `The @Redirect() template '${template}' needs a string or a number for :${name}, not ${typeof value}.`,
+      `The @Redirect() template '${template}' needs a string or a number for :${name}, not ${kindOf(value)}.`,
     );
   });
 }

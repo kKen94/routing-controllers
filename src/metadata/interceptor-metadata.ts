@@ -26,11 +26,6 @@ export class InterceptorMetadata {
   interceptor: AnyClass | ((action: Action, result: unknown) => unknown);
 
   /**
-   * Indicates if this interceptor is global or not.
-   */
-  global?: boolean;
-
-  /**
    * The place of the interceptor among all those of an action, global or not: the highest runs first. 0 by default.
    */
   priority: number;
@@ -44,6 +39,5 @@ export class InterceptorMetadata {
     this.method = args.method;
     this.interceptor = args.interceptor;
     this.priority = args.priority ?? 0;
-    this.global = args.global;
   }
 }

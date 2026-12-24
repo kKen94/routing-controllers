@@ -162,6 +162,11 @@ describe.each(drivers)('a validated session on %s', (_driver, create) => {
       return { id: user.id, isShared: user === session.user };
     }
 
+    @Get('/invalid/default')
+    byDefault(@Session() value: AppSession, @SessionParam('user') user: CachedUser): unknown {
+      return { visits: value.visits, id: user.id };
+    }
+
     @Get('/invalid/whole')
     invalidWhole(@Session({ validate: { forbidNonWhitelisted: false } }) value: AppSession): unknown {
       return { visits: value.visits };
@@ -174,6 +179,13 @@ describe.each(drivers)('a validated session on %s', (_driver, create) => {
   }
 
   const server = serve(() => create({ controllers: [SessionController], ...STRICT }));
+
+  it('is not validated without the option', async () => {
+    const response = await fetch(`${server.url}/session/invalid/default`);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ visits: 'many', id: 'not a number' });
+  });
 
   it('leaves an instance of the session as it is', async () => {
     const response = await fetch(`${server.url}/session/whole`);

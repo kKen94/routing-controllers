@@ -158,6 +158,33 @@ describe('the merge rules of @OpenAPI(), the operation option and the document o
     expect(document.tags).toEqual([{ name: 'Admin' }, { name: 'Items', description: 'The items' }]);
   });
 
+  it('writes the fields of a path in the order of the specification, the others after them', () => {
+    const responses = { '200': { description: 'OK' } };
+    const item = {
+      'x-owner': 'team',
+      parameters: [],
+      servers: [],
+      trace: { responses },
+      get: { responses },
+      description: 'All of it.',
+      summary: 'Health',
+      $ref: '#/paths/~1status',
+    };
+
+    const document = routingControllersToSpec({}, { document: { paths: { '/health': item, '/status': {} } } });
+
+    expect(Object.keys(document.paths?.['/health'] ?? {})).toEqual([
+      '$ref',
+      'summary',
+      'description',
+      'get',
+      'trace',
+      'servers',
+      'parameters',
+      'x-owner',
+    ]);
+  });
+
   it('adds the tags of the operations to the document in the order of their first use', async () => {
     @JsonController('/items')
     class ItemsController {

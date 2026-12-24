@@ -24,7 +24,7 @@ export function canRecordDesignTypes(): boolean {
  * Whether the design types can be read: reflect-metadata, or another polyfill of its API, is loaded.
  */
 export function canReadDesignTypes(): boolean {
-  return typeof reflect.getMetadata === 'function' && typeof reflect.getOwnMetadata === 'function';
+  return typeof reflect.getOwnMetadata === 'function';
 }
 
 /**

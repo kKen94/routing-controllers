@@ -6,9 +6,5 @@ import { paramDecorator } from '../utils/metadata-decorators.util.js';
  * Must be applied on a controller action parameter.
  */
 export function Ctx(): ParamDecorator {
-  return paramDecorator('@Ctx()', {
-    type: 'context',
-    parse: false,
-    required: false,
-  });
+  return paramDecorator('@Ctx()', { type: 'context' });
 }

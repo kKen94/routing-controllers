@@ -543,5 +543,5 @@ const document = routingControllersToSpec(serverOptions, {
 - `openValues()` opens an async iterable as a stream of bytes, and gives `undefined` for any other result. `jsonText()`
   gives the JSON of each of its values.
 - The parameters of `@RawBody()` have the type `raw-body`: give the bytes, or refuse it in `findParamProblem()`.
-- `InterceptorMetadata.priority` is always a number.
+- `InterceptorMetadata.priority` is always a number. The metadata of interceptors lose `global`, which nothing read.
 - The key of the shared metadata ends in `.v2`: read it with `getMetadataArgsStorage()`, which needs no key.

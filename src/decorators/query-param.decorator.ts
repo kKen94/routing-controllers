@@ -10,7 +10,7 @@ export function QueryParam(name: string, options?: ParamOptions): ParamDecorator
   return paramDecorator(`@QueryParam('${name}')`, {
     type: 'query',
     name,
-    parse: options?.parse ?? false,
+    parse: options?.parse,
     required: options?.required,
     classTransform: options?.transform,
     validate: options?.validate,

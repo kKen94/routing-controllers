@@ -10,7 +10,7 @@ export function BodyParam(name: string, options?: BodyParamOptions): ParamDecora
   return paramDecorator(`@BodyParam('${name}')`, {
     type: 'body-param',
     name,
-    parse: options?.parse ?? false,
+    parse: options?.parse,
     required: options?.required,
     classTransform: options?.transform,
     validate: options?.validate,

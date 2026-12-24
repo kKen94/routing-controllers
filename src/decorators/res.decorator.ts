@@ -6,9 +6,5 @@ import { paramDecorator } from '../utils/metadata-decorators.util.js';
  * Must be applied on a controller action parameter.
  */
 export function Res(): ParamDecorator {
-  return paramDecorator('@Res()', {
-    type: 'response',
-    parse: false,
-    required: false,
-  });
+  return paramDecorator('@Res()', { type: 'response' });
 }

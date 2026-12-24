@@ -8,7 +8,6 @@ import { paramDecorator } from '../utils/metadata-decorators.util.js';
 export function CurrentUser(options?: { required?: boolean }): ParamDecorator {
   return paramDecorator('@CurrentUser()', {
     type: 'current-user',
-    parse: false,
     required: options?.required,
   });
 }

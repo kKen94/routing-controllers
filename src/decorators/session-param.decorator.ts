@@ -10,8 +10,6 @@ export function SessionParam(propertyName: string, options?: ParamOptions): Para
   return paramDecorator(`@SessionParam('${propertyName}')`, {
     type: 'session-param',
     name: propertyName,
-    // The values of the session are kept as they were stored, never as strings to parse.
-    parse: false,
     required: options?.required ?? false,
     classTransform: options?.transform,
     // A schema validates the value instead of class-validator.
