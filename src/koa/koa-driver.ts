@@ -25,7 +25,7 @@ import { ownValue } from '../utils/own-value.util.js';
 import { isClass, missingMethodError } from '../utils/method-class.util.js';
 import { hasUnreadBody } from '../utils/request-body.util.js';
 import { requestValue } from '../utils/request-values.util.js';
-import { nameOfAction } from '../utils/class-name.util.js';
+import { namedHandler, nameOfAction } from '../utils/class-name.util.js';
 import { routeMethodOf } from '../utils/route-method.util.js';
 import {
   areDecodable,
@@ -162,9 +162,7 @@ export class KoaDriver extends BaseDriver {
           ),
       );
     };
-    // Named after the class, for the stacks and the debugging tools.
-    Object.defineProperty(handler, 'name', { value: target.name, writable: true });
-    this.koa.use(handler);
+    this.koa.use(namedHandler(handler, target.name));
   }
 
   /**
@@ -223,8 +221,7 @@ export class KoaDriver extends BaseDriver {
   override registerErrorHandler(): void {
     const end: Middleware = (context: Context, next: Next) =>
       startedRequests.has(context.req) ? Promise.resolve() : next();
-    Object.defineProperty(end, 'name', { value: 'routingControllersEnd', writable: true });
-    this.koa.use(end);
+    this.koa.use(namedHandler(end, 'routingControllersEnd'));
   }
 
   /**
@@ -406,9 +403,7 @@ export class KoaDriver extends BaseDriver {
               actionOf(context, guardedNext),
             ),
         );
-      // Named after the class or function, for the stacks and the debugging tools.
-      Object.defineProperty(middleware, 'name', { value: use.middleware.name, writable: true });
-      return middleware;
+      return namedHandler(middleware, use.middleware.name);
     });
   }
 

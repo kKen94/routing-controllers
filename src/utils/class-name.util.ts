@@ -13,3 +13,10 @@ export function nameOf(cls: AnyClass | BigIntConstructor): string {
 export function nameOfAction({ target, method }: { readonly target: AnyClass; readonly method: string }): string {
   return `${nameOf(target)}.${method}`;
 }
+
+/**
+ * Gives a handler the name of what it runs, for the stacks of errors, the debuggers and the tracing tools.
+ */
+export function namedHandler<T extends object>(handler: T, name: string): T {
+  return Object.defineProperty(handler, 'name', { value: name });
+}

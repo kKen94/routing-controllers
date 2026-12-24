@@ -26,7 +26,7 @@ import { uploadFields, uploadOptions } from '../utils/upload-options.util.js';
 import { isClass, missingMethodError } from '../utils/method-class.util.js';
 import { hasUnreadBody } from '../utils/request-body.util.js';
 import { requestValue } from '../utils/request-values.util.js';
-import { nameOfAction } from '../utils/class-name.util.js';
+import { namedHandler, nameOfAction } from '../utils/class-name.util.js';
 import { routeMethodOf } from '../utils/route-method.util.js';
 import { getFromContainer } from '../container/container.js';
 import type { ClassConstructor } from '../interfaces/class-constructor.type.js';
@@ -212,9 +212,7 @@ export class ExpressDriver extends BaseDriver {
       throw missingMethodError('middleware', target, 'use() or error() method');
     }
 
-    // Named after the class, for the stacks and the debugging tools.
-    Object.defineProperty(handler, 'name', { value: target.name, writable: true });
-    this.router.use(this.routePrefix || '/', handler);
+    this.router.use(this.routePrefix || '/', namedHandler(handler, target.name));
   }
 
   /**
@@ -271,8 +269,7 @@ export class ExpressDriver extends BaseDriver {
     const end: RequestHandler = (request: Request, _response: Response, next: NextFunction) => {
       if (!startedRequests.has(request)) next();
     };
-    Object.defineProperty(end, 'name', { value: 'routingControllersEnd', writable: true });
-    this.router.use(end);
+    this.router.use(namedHandler(end, 'routingControllersEnd'));
 
     if (!this.isDefaultErrorHandlingEnabled) return;
     const handler: ErrorRequestHandler = (error: unknown, request: Request, response: Response, next: NextFunction) => {
@@ -294,8 +291,7 @@ export class ExpressDriver extends BaseDriver {
       }
       this.sendError(error, this.errorActions.get(request), request, response);
     };
-    Object.defineProperty(handler, 'name', { value: 'routingControllersErrorHandler', writable: true });
-    this.router.use(handler);
+    this.router.use(namedHandler(handler, 'routingControllersErrorHandler'));
   }
 
   /**
@@ -366,8 +362,7 @@ export class ExpressDriver extends BaseDriver {
       }
       this.sendError(new NotFoundError('Not Found'), undefined, request, response);
     };
-    Object.defineProperty(handler, 'name', { value: 'routingControllersNotFound', writable: true });
-    return handler;
+    return namedHandler(handler, 'routingControllersNotFound');
   }
 
   // -------------------------------------------------------------------------
@@ -410,7 +405,7 @@ export class ExpressDriver extends BaseDriver {
       if (typeof prototype?.use === 'function') return this.classMiddleware(use, actionMetadata);
       if (typeof prototype?.error === 'function') {
         const target = use.middleware as ClassConstructor<ExpressErrorMiddlewareInterface>;
-        return (error: unknown, request: Request, response: Response, next: NextFunction) => {
+        const errorHandler: ErrorRequestHandler = (error: unknown, request, response, next) => {
           callMiddleware(
             () => getFromContainer(target, { request, response, next }).error(error, request, response, next),
             failure => {
@@ -418,6 +413,7 @@ export class ExpressDriver extends BaseDriver {
             },
           );
         };
+        return namedHandler(errorHandler, target.name);
       }
       if (isClass(use.middleware)) throw missingMethodError('middleware', use.middleware, 'use() or error() method');
       const middleware = use.middleware as RequestHandler | ErrorRequestHandler;
@@ -437,9 +433,7 @@ export class ExpressDriver extends BaseDriver {
           },
         );
       };
-      // Named after the function, for the stacks and the debugging tools.
-      Object.defineProperty(checked, 'name', { value: handler.name, writable: true });
-      return checked;
+      return namedHandler(checked, handler.name);
     });
   }
 
@@ -454,7 +448,7 @@ export class ExpressDriver extends BaseDriver {
   private classMiddleware(use: UseMetadata, actionMetadata: ActionMetadata): RequestHandler {
     const target = use.middleware as ClassConstructor<ExpressMiddlewareInterface>;
     const ofRequest = (error: unknown): unknown => (use.afterAction ? error : this.markRequestError(error));
-    return (request: Request, response: Response, next: NextFunction) => {
+    const handler: RequestHandler = (request, response, next) => {
       const passOn = ((error?: unknown) => {
         ofRequest(error);
         next(error as Parameters<NextFunction>[0]);
@@ -466,6 +460,7 @@ export class ExpressDriver extends BaseDriver {
         },
       );
     };
+    return namedHandler(handler, target.name);
   }
 
   /**
