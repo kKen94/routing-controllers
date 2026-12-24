@@ -15,7 +15,7 @@ const PARAMETER = /(?<=;[ \t]*)[\w!#$%&'*+.^`|~-]+=(?:[\w!#$%&'*+.^`|~-]+|"(?:[^
  * The media type of a Content-Type without its parameters, in lowercase: `text/csv` for `Text/CSV; charset=utf-8`.
  */
 export function bareMediaType(contentType: string): string {
-  return contentType.replace(/;.*$/s, '').trim().toLowerCase();
+  return contentType.replace(/;.*/s, '').trim().toLowerCase();
 }
 
 /**

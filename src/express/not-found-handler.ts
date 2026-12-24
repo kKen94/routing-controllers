@@ -13,7 +13,6 @@ import type { NotFoundHandlerOptions } from './interfaces/not-found-handler-opti
  */
 export function notFoundHandler(options: NotFoundHandlerOptions = {}): RequestHandler {
   const driver = new ExpressDriver(express.Router());
-  driver.isDefaultErrorHandlingEnabled = true;
   driver.developmentMode = false;
   const errorFormatter = checkedErrorFormatter(options.errorFormatter);
   if (errorFormatter !== undefined) driver.errorFormatter = errorFormatter;

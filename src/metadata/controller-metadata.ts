@@ -102,7 +102,7 @@ export class ControllerMetadata {
    * Controller metadata should be used only after its build.
    */
   build(responseHandlers: ResponseHandlerMetadata[]): void {
-    const authorizedHandler = responseHandlers.find(handler => handler.type === 'authorized' && !handler.method);
+    const authorizedHandler = responseHandlers.find(handler => handler.type === 'authorized');
     this.isAuthorizedUsed = authorizedHandler !== undefined;
     this.authorizedRoles = rolesOf(authorizedHandler);
   }

@@ -246,7 +246,7 @@ export class ParamMetadata {
     this.transformOptions = args.classTransform ?? options.plainToInstanceOptions;
     const validation = this.planValidation(options);
     // The option of the parameter, true or options, turns the validation on even when the server turns it off.
-    const isValidated = this.validate ?? options.validation ?? true;
+    const isValidated = this.validate ?? options.validation;
     this.validatorOptions = this.classType !== undefined && isValidated !== false ? validation : undefined;
     this.showsValue = validation.validationError?.value !== false;
   }

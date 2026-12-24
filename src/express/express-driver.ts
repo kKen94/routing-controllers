@@ -491,11 +491,8 @@ export class ExpressDriver extends BaseDriver {
     const parse = bodyParserOf(actionMetadata, this.bodyParserOptions);
     return (request: Request, response: Response, next: NextFunction) => {
       parse(request, response, (error?: unknown) => {
-        if (error === undefined || error === null) {
-          next();
-          return;
-        }
-        this.forwardError(this.requestBodyError(error), request, actionMetadata, next);
+        if (error) this.forwardError(this.requestBodyError(error), request, actionMetadata, next);
+        else next();
       });
     };
   }
@@ -527,11 +524,8 @@ export class ExpressDriver extends BaseDriver {
     const upload = multer(uploadOptions(params)).fields(uploadFields(params));
     return (request: Request, response: Response, next: NextFunction) => {
       void upload(request, response, (error?: unknown) => {
-        if (error === undefined || error === null) {
-          next();
-          return;
-        }
-        this.forwardError(this.uploadError(error), request, actionMetadata, next);
+        if (error) this.forwardError(this.uploadError(error), request, actionMetadata, next);
+        else next();
       });
     };
   }
@@ -541,7 +535,7 @@ export class ExpressDriver extends BaseDriver {
    * answers in the format of the given action.
    */
   private forwardError(error: unknown, request: Request, action: ActionMetadata | undefined, next: NextFunction): void {
-    if (action !== undefined || !this.errorActions.has(request)) this.errorActions.set(request, action);
+    this.errorActions.set(request, action ?? this.errorActions.get(request));
     next(this.expressError(error));
   }
 

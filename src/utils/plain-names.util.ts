@@ -107,7 +107,7 @@ function classNamesOf(direction: Direction, options: ClassTransformOptions): Cla
     return names;
   };
   const isOutput = direction === 'output';
-  const dropsNull = isOutput && options.exposeNullFields === false;
+  const dropsNull = options.exposeNullFields === false;
   return {
     of,
     validation: {
@@ -168,8 +168,8 @@ function plainNamesOf(cls: AnyClass, direction: Direction, options: ClassTransfo
     propertyAt: path => {
       const at = JSON.stringify(path);
       const property = properties.get(at);
-      const [key, ...others] = path;
-      if (property !== undefined || key === undefined || others.length > 0) return property;
+      const [key] = path;
+      if (property !== undefined || key === undefined) return property;
       // A property without a rule and without @Expose() has the name that the policy gives it, or its own.
       const other = options.namingPolicy?.toClass?.(key) ?? key;
       const place = placeOf(other);

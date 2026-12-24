@@ -44,11 +44,7 @@ export function mergeValue(target: unknown, patch: unknown, key?: string): unkno
 function mergeParameters(parameters: readonly unknown[], patches: readonly unknown[]): unknown[] {
   const merged = [...parameters];
   for (const patch of patches) {
-    const index = isNamedParameter(patch)
-      ? merged.findIndex(
-          parameter => isNamedParameter(parameter) && parameter.in === patch.in && parameter.name === patch.name,
-        )
-      : -1;
+    const index = merged.findIndex(parameter => isSameParameter(parameter, patch));
     if (index === -1) {
       merged.push(cloneData(patch));
       continue;
@@ -63,10 +59,12 @@ function mergeParameters(parameters: readonly unknown[], patches: readonly unkno
 }
 
 /**
- * Whether a value is a parameter with a location and a name: a Reference Object, which has neither, is always added.
+ * Whether two values are one parameter, by its location and its name: a Reference Object has neither, and is always
+ * added.
  */
-function isNamedParameter(value: unknown): value is Data & { in: string; name: string } {
-  return isPlainObject(value) && typeof value.in === 'string' && typeof value.name === 'string';
+function isSameParameter(one: unknown, other: unknown): boolean {
+  if (!isPlainObject(one) || !isPlainObject(other)) return false;
+  return one.name !== undefined && one.name === other.name && one.in === other.in;
 }
 
 /**
