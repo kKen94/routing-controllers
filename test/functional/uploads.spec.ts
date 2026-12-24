@@ -192,6 +192,21 @@ describe.each(uploadDrivers)('uploads on %s', (_driver, create) => {
     expect(await raised.json()).toEqual({ photos: 11 });
   });
 
+  it('counts one file for a single file parameter in the default limit', async () => {
+    const files = (count: number) =>
+      form([
+        ['avatar', 'me.png', 'me'],
+        ...Array.from({ length: count }, (_, index): [string, string, string] => ['photos', `${index}.png`, 'p']),
+      ]);
+
+    const atLimit = await post('/mixed', files(10));
+    const overLimit = await post('/mixed', files(11));
+
+    expect(await atLimit.json()).toMatchObject({ avatar: 'me.png', photos: { length: 10 } });
+    expect(overLimit.status).toBe(413);
+    expect(await overLimit.json()).toMatchObject({ detail: 'The upload is over a limit: Too many files.' });
+  });
+
   it('limits the fields that are not files to 100 by default', async () => {
     const body = form([['file', 'one.txt', 'one']]);
     for (let index = 0; index < 101; index++) body.append(`field${String(index)}`, 'value');
@@ -200,6 +215,17 @@ describe.each(uploadDrivers)('uploads on %s', (_driver, create) => {
 
     expect(response.status).toBe(413);
     expect(await response.json()).toMatchObject({ detail: 'The upload is over a limit: Too many fields.' });
+  });
+
+  it('limits the parts to the files and the fields it takes, those that are neither included', async () => {
+    const response = await fetch(`${server.url}/uploads/single`, {
+      method: 'POST',
+      headers: { 'content-type': 'multipart/form-data; boundary=X' },
+      body: `${'--X\r\nX-Note: neither\r\n\r\n\r\n'.repeat(200)}--X--\r\n`,
+    });
+
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({ detail: 'The upload is over a limit: Too many parts.' });
   });
 
   it('answers a field name with an array index over 100 with a 400, before the list is made', async () => {
@@ -290,6 +316,7 @@ describe.each(uploadDrivers)('uploads on %s', (_driver, create) => {
       'Malformed part header',
     ],
     ['a content type without a boundary', 'multipart/form-data', '--X--\r\n', 'Multipart: Boundary not found'],
+    ['a content type with a stray space', 'multipart/form-data; boundary =X', '--X--\r\n', 'Malformed content type'],
   ])('answers %s with a 400', async (_label, contentType, body, reason) => {
     const response = await fetch(`${server.url}/uploads/single`, {
       method: 'POST',

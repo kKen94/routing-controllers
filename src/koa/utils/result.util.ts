@@ -10,13 +10,11 @@ export function setResultBody(context: Context, result: unknown, action: ActionM
   if (action.isJsonTyped && (typeof result === 'string' || result === null)) {
     context.body = JSON.stringify(result);
     context.type = 'json';
-  } else if (result === undefined || result === null) {
-    context.body = null;
   } else if (result instanceof Uint8Array && !Buffer.isBuffer(result)) {
     // a typed array other than a Buffer goes out as binary data
     context.body = Buffer.from(result);
   } else {
-    context.body = result;
+    context.body = result ?? null;
   }
 }
 

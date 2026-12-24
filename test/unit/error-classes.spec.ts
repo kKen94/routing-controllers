@@ -12,10 +12,12 @@ import {
   NotAcceptableError,
   NotFoundError,
   ParamConfigurationError,
+  ParamDepthExceededError,
   ParameterParseJsonError,
   ParamMetadata,
   ParamNormalizationError,
   ParamRequiredError,
+  ParamSchemaError,
   ParamType,
   ParamValidationError,
   PayloadTooLargeError,
@@ -379,6 +381,20 @@ describe('the parameter errors', () => {
     );
     expect(new ParamValidationError(param('body'), errors).toProblemDetails()).toHaveProperty('errors', errors);
     expect(new ParamValidationError(param('body'), []).message).toBe('Request body is invalid.');
+  });
+
+  it.each([
+    ['ParamValidationError', (of: ParamMetadata) => new ParamValidationError(of, [])],
+    ['ParamSchemaError', (of: ParamMetadata) => new ParamSchemaError(of, [])],
+    ['ParamDepthExceededError', (of: ParamMetadata) => new ParamDepthExceededError(of, 64)],
+  ])('%s has a paramName, in itself and in its body, only when the parameter has a name', (_name, create) => {
+    const named = create(param('query', 'filter'));
+    const unnamed = create(param('body'));
+
+    expect(named.paramName).toBe('filter');
+    expect(named.toProblemDetails()).toHaveProperty('paramName', 'filter');
+    expect(Object.keys(unnamed)).not.toContain('paramName');
+    expect(Object.keys(unnamed.toProblemDetails())).not.toContain('paramName');
   });
 
   it('ParamConfigurationError is a TypeError named on its prototype', () => {

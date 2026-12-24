@@ -81,7 +81,7 @@ function jsonErrors(errors: ValidationError[]): ValidationError[] {
 function withoutValues(errors: readonly ValidationError[]): object[] {
   return errors.map(({ property, constraints, children = [] }) => ({
     property,
-    ...(constraints !== undefined && { constraints }),
+    constraints,
     children: withoutValues(children),
   }));
 }

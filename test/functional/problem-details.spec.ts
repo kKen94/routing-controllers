@@ -174,12 +174,14 @@ describe.each(drivers)('the 400 of a route parameter that is not valid percent-e
       vary: 'Accept',
       body: 'Bad Request',
     });
-    expect(await answer(fetch(`${server.url}/text-names/%E0%A4%A`))).toEqual({
-      status: 400,
-      type: PROBLEM_JSON,
-      vary: 'Accept',
-      body: problem(400, 'URIError'),
-    });
+    for (const accept of ['*/*', 'application/json, text/plain;q=0.9', 'application/problem+json, text/plain;q=0.9']) {
+      expect(await answer(fetch(`${server.url}/text-names/%E0%A4%A`, { headers: { accept } }))).toEqual({
+        status: 400,
+        type: PROBLEM_JSON,
+        vary: 'Accept',
+        body: problem(400, 'URIError'),
+      });
+    }
   });
 });
 

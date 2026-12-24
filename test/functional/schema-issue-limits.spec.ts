@@ -126,5 +126,8 @@ describe.each(drivers)('the issues of an error response on %s', (_driver, create
     expect(await lengthsOf([40_000, 40_000, 40_000, 1])).toEqual([40_000, 40_000]);
     expect(await lengthsOf([1, 150_000, 1])).toEqual([1]);
     expect(await lengthsOf([10, 20, 30])).toEqual([10, 20, 30]);
+    // Two issues of 100,000 characters in all, as JSON writes them, and of one more.
+    expect(await lengthsOf([40_000, 59_984])).toEqual([40_000, 59_984]);
+    expect(await lengthsOf([40_000, 59_985])).toEqual([40_000]);
   });
 });
