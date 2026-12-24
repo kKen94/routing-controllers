@@ -212,6 +212,33 @@ describe('operations', () => {
       ]);
     });
 
+    it('tells the parameters apart by their place and name, which for a header is the same in any letter case', async () => {
+      @JsonController('/search')
+      class SearchController {
+        @Get('/')
+        search(
+          @QueryParam('accept') accept: string,
+          @QueryParam('page') page: number,
+          @QueryParam('Page') title: string,
+          @HeaderParam('page') pageHeader: string,
+          @HeaderParam('X-Trace') trace: string,
+          @HeaderParam('x-trace') sameTrace: number,
+        ) {
+          return [accept, page, title, pageHeader, trace, sameTrace];
+        }
+      }
+
+      const operations = operationsById(await documentOf({ controllers: [SearchController] }));
+
+      expect(operations['SearchController.search']?.parameters).toEqual([
+        { name: 'accept', in: 'query', required: false, schema: { type: 'string' } },
+        { name: 'page', in: 'query', required: false, schema: { type: 'number' } },
+        { name: 'Page', in: 'query', required: false, schema: { type: 'string' } },
+        { name: 'page', in: 'header', required: false, schema: { type: 'string' } },
+        { name: 'X-Trace', in: 'header', required: false, schema: { type: 'string' } },
+      ]);
+    });
+
     it('rejects a parameter with an empty name', () => {
       @JsonController('/empty')
       class EmptyController {

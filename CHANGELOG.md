@@ -148,6 +148,7 @@ wrote one.
 - The document follows the naming policies, the groups and the versions of the server, and shows `constraintValues` in
   `ValidationError`.
 - The script of the guide that prepares OpenAPI 3.0 converts the tuples of `@IsTuple()`.
+- A header that two parameters read in different letter cases is described once.
 
 #### Streams
 

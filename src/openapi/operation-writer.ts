@@ -40,10 +40,14 @@ const OCTET_STREAM = 'application/octet-stream';
 const PARAMETER_CLASSES: ReadonlySet<ParamType> = new Set<ParamType>(['queries', 'headers', 'cookies', 'params']);
 
 /**
- * The headers that OpenAPI describes elsewhere, and whose parameters it ignores: the media types of the content,
- * and the security schemes.
+ * The parameters that OpenAPI ignores, for headers that it describes elsewhere: the media types of the content, and the
+ * security schemes.
  */
-const IGNORED_HEADERS: ReadonlySet<string> = new Set(['accept', 'content-type', 'authorization']);
+const IGNORED_PARAMETERS: ReadonlySet<string> = new Set([
+  'header accept',
+  'header content-type',
+  'header authorization',
+]);
 
 /**
  * The order of the fields of an operation in the specification, which the output follows.
@@ -181,11 +185,11 @@ export class OperationWriter {
    * action's parameters. When two decorators read the same value, the first describes it.
    */
   private parameters(plan: OperationPlan): ParameterObject[] {
-    const parameters: ParameterObject[] = [];
+    const parameters = new Map<string, ParameterObject>();
     const add = (parameter: ParameterObject): void => {
-      const ignored = parameter.in === 'header' && IGNORED_HEADERS.has(parameter.name.toLowerCase());
-      const duplicate = parameters.some(other => other.in === parameter.in && other.name === parameter.name);
-      if (!ignored && !duplicate) parameters.push(parameter);
+      // The name of a header is the same in any letter case.
+      const key = `${parameter.in} ${parameter.in === 'header' ? parameter.name.toLowerCase() : parameter.name}`;
+      if (!IGNORED_PARAMETERS.has(key) && !parameters.has(key)) parameters.set(key, parameter);
     };
     // A route can repeat the name of a parameter, which the path then describes once.
     for (const pathParam of plan.pathParams) add(this.pathParameter(pathParam));
@@ -194,7 +198,7 @@ export class OperationWriter {
       // A parameter without a name, which JavaScript can declare, reads no value: the document leaves it out.
       else if (param.name !== undefined) add(this.singleParameter(param, location, param.name));
     }
-    return parameters;
+    return [...parameters.values()];
   }
 
   /**
