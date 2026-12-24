@@ -298,7 +298,7 @@ action for the status of the success, from `@HttpCode()` or 200: the schemas of 
 out. One that matches none is a fault of the server: the client gets the generic 500, and the `errorFormatter` receives
 a `ResponseValidationError`, with the `errors` of class-validator, whose values are those of the result: log its
 message, or set `validationError: { value: false }` in the option. Schemas named by a string, types such as `String`,
-errors, binary data, streams of bytes, redirects and templates are not validated.
+`null` and `undefined`, errors, binary data, streams of bytes, redirects and templates are not validated.
 
 A property that did not go out is not validated: one that `@Exclude()` or a group keeps out of the responses, one that a
 condition of `@Exclude()` left out of this one, and, with `exposeNullFields: false`, one that `@IsNullable()` lets be

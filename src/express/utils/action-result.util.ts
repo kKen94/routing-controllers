@@ -60,13 +60,8 @@ export function sendActionResult(
  * is kept once it is out: one that JSON cannot write, such as an object with a cycle, is an error of the action.
  */
 function sendBody(result: unknown, action: ActionMetadata, response: Response): void {
-  if (result === undefined || (result === null && !action.isJsonTyped)) {
-    response.send();
-  } else if (action.isJsonTyped) {
-    response.json(result);
-  } else {
-    response.send(result);
-  }
+  if (action.isJsonTyped && result !== undefined) response.json(result);
+  else response.send(result ?? undefined);
   keepResponseBody(response, result);
 }
 

@@ -310,9 +310,18 @@ describe('operations', () => {
         upload(@UploadedFile('file', { required: true }) file: unknown) {
           return file;
         }
+
+        // A body of any kind says nothing: the parts alone describe the request.
+        @Post('/upload-with-fields')
+        uploadWithFields(@Body() fields: object, @UploadedFile('file', { required: true }) file: unknown) {
+          return [fields, file];
+        }
       }
 
       const operations = operationsById(await documentOf({ controllers: [BodiesController] }));
+      expect(operations['BodiesController.uploadWithFields']?.requestBody).toEqual(
+        operations['BodiesController.upload']?.requestBody,
+      );
 
       expect(operations['BodiesController.text']?.requestBody).toEqual({
         content: { 'application/json': { schema: { type: 'string' } } },

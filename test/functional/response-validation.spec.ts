@@ -23,6 +23,7 @@ import { Redirect } from '../../src/decorators/redirect.decorator';
 import { Res } from '../../src/decorators/res.decorator';
 import { ResponseClassTransformOptions } from '../../src/decorators/response-class-transform-options.decorator';
 import { ResponseValidationError } from '../../src/error/response-validation-error';
+import { NotFoundError } from '../../src/http-error/not-found-error';
 import type { ErrorFormatter, RoutingControllersOptions } from '../../src/index';
 import { ResponseSchema } from '../../src/openapi';
 import { drivers } from '../utilities/drivers';
@@ -148,6 +149,18 @@ class ValidatedController {
   @ResponseSchema(UserDto)
   redirected(): unknown {
     return { owner: 'ada' };
+  }
+
+  @Get('/null')
+  @ResponseSchema(UserDto)
+  none(): unknown {
+    return null;
+  }
+
+  @Get('/undefined')
+  @ResponseSchema(UserDto)
+  missing(): void {
+    // no user
   }
 
   @Get('/binary')
@@ -355,6 +368,12 @@ describe.each(drivers)('response validation on %s', (_driver, create: ServerFact
       expect((await failure('/validated/vendor-json')).message).toContain('id (isInt)');
       formatted.length = 0;
       expect((await failure('/text-validated/json-header')).message).toContain('id (isInt)');
+    });
+
+    it('gives null and undefined their statuses, as without the validation', async () => {
+      expect((await fetch(`${server.url}/validated/null`)).status).toBe(204);
+      expect((await fetch(`${server.url}/validated/undefined`)).status).toBe(404);
+      expect(formatted).toEqual([expect.any(NotFoundError)]);
     });
 
     it('sends redirects, binary data and streams as they are', async () => {
