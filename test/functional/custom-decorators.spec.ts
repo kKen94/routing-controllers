@@ -110,6 +110,8 @@ describe.each(drivers)('a custom decorator that reads the body on %s', (driver, 
     create({
       controllers: [JsonBodyController, TextBodyController, InheritingController],
       development: false,
+      // Express parses text there, and Koa only when it is asked to.
+      ...(driver === 'koa' && { bodyParser: { enableTypes: ['json', 'form', 'text'] } }),
     }),
   );
 
@@ -145,13 +147,9 @@ describe.each(drivers)('a custom decorator that reads the body on %s', (driver, 
   });
 
   it('gets the body of an action that is not JSON, as @Body() does', async () => {
-    // Express parses text there, and Koa forms.
-    const [init, body]: [RequestInit, unknown] =
-      driver === 'express'
-        ? [{ headers: { 'content-type': 'text/plain' }, body: 'Ada' }, 'Ada']
-        : [{ body: new URLSearchParams({ name: 'Ada' }) }, { name: 'Ada' }];
-    expect(await answer('/text/body', init)).toEqual({ status: 200, body: { body } });
-    expect(await answer('/text/decorator', init)).toEqual({ status: 200, body: { body } });
+    const init = { headers: { 'content-type': 'text/plain' }, body: 'Ada' };
+    expect(await answer('/text/body', init)).toEqual({ status: 200, body: { body: 'Ada' } });
+    expect(await answer('/text/decorator', init)).toEqual({ status: 200, body: { body: 'Ada' } });
   });
 
   it('sees the same value as the other decorators that read the body', async () => {

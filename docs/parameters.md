@@ -63,12 +63,13 @@ parameter, or an object, such as `{ "$ne": null }` in a JSON body or `?role[$ne]
 of Express, gets a 400 `ParamNormalizationError`, so that `limit > 100` checks a number and a string parameter holds a
 string. Declare the parameter as an array, or give it `isArray: true`, to take a list.
 
-A JSON body gives its values with their JSON types. A `@BodyParam()` of one of these types takes a JSON value of its
-declared type, or a string that converts to it as above; a `Date` also takes a number of milliseconds, and a `bigint` an
-integer up to `Number.MAX_SAFE_INTEGER`, past which a number of JSON loses digits. Any other value gets the same 400:
-`{ "name": 123 }` for a `string`, `1` for a `boolean`, or `true` for a `number`, so that a string parameter never
-receives a number, which code such as `Buffer.from()` or a password hash would reject with a 500. The items of a typed
-list, such as `@BodyParam('ids', { type: Number }) ids: number[]`, are checked the same way, `null` included.
+A JSON body gives its values with their JSON types. A `@Body()` or a `@BodyParam()` of one of these types takes a JSON
+value of its declared type, or a string that converts to it as above; a `Date` also takes a number of milliseconds, and
+a `bigint` an integer up to `Number.MAX_SAFE_INTEGER`, past which a number of JSON loses digits. Any other value gets
+the same 400: `{ "name": 123 }` for a `string`, `1` for a `boolean`, or `true` for a `number`, so that a string
+parameter never receives a number, which code such as `Buffer.from()` or a password hash would reject with a 500. The
+items of a typed list, such as `@BodyParam('ids', { type: Number }) ids: number[]`, are checked the same way, `null`
+included.
 
 A `bigint`, such as the id of a `bigint` column of a database, travels as the text of its digits, since JSON has none.
 In a class, `@Type(() => BigInt)` reads it from a body, and `@IsBigInt()` refuses what is none; a [result](responses.md)
@@ -202,8 +203,9 @@ fields they lack. `@Param()`, `@Session()` and `@State()` are required unless th
 
 The check runs on the value as the request gives it, before conversion and validation, so a class with default values
 does not hide a missing body. It applies to every kind of parameter, those of
-[custom decorators](extending.md#custom-parameter-decorators) included. Without `required`, a missing body is `{}`: the
-validation of its class runs on it, and the action receives it.
+[custom decorators](extending.md#custom-parameter-decorators) included. Without `required`, a missing body is an empty
+one: `{}` for a class, whose validation runs on it, and for an object of no class, `[]` for a list, and `''` for a
+`string`. A `number`, or any other type, receives `undefined`.
 
 ## Query strings
 

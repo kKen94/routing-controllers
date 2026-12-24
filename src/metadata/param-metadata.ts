@@ -259,12 +259,12 @@ export class ParamMetadata {
     if (this.schema !== undefined) return 'schema';
     if (!CONVERTED_TYPES.has(this.type)) return 'none';
     const type = this.targetType;
-    if (type === undefined) return this.parse ? 'json' : 'none';
+    if (type === undefined && this.parse) return 'json';
     if (SCALAR_TYPES.has(type)) return 'scalar';
     if (type === Array) return 'array';
     if (type === Object) return 'json';
-    // Runtime classes such as Buffer or Map are given as the request has them.
-    if (!isApplicationClass(type)) return 'none';
+    // Runtime classes such as Buffer or Map, and values of an unknown type, are given as the request has them.
+    if (type === undefined || !isApplicationClass(type)) return this.isArray ? 'array' : 'none';
     return this.isArray ? 'class-array' : 'class';
   }
 

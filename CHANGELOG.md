@@ -51,6 +51,11 @@ wrote one.
   as it came. It was parsed as JSON, so that `?author=<id>` was a 400 for [an `ObjectId`][library-values].
 - A 400 reports at most 1,000 wrong values, and the `errors` of a `schema` 100,000 characters: the `maxErrors` of
   `validation` changes the first limit.
+- A `@Body()` that is a `string`, a number or a list such as `string[]` takes nothing else: an object is a 400.
+- A missing body is `[]` for a list, `''` for a `string`, and `undefined` for a number or a date. It was `{}`, and
+  `[{}]` for a list of a class.
+- A JSON text in the session or the state is no longer parsed for a class or an object: store the object, or call
+  `JSON.parse()`.
 - A body that a middleware read, and did not keep, is a 500 that names the fix, where `@Body()` gave `{}`.
 
 #### Responses

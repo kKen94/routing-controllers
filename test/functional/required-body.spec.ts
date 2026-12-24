@@ -25,8 +25,8 @@ import { jsonRequest, postWithoutBytes, readBytes, sampleFile } from '../utiliti
 import { standardSchema } from '../utilities/schemas';
 
 // `required: true` on @Body() asks that the request has a body, which its headers tell. An empty object or list that
-// the client sent is one: the validation says what it lacks. Without the option, a missing body is an empty object, so
-// that a validated body is never skipped.
+// the client sent is one: the validation says what it lacks. Without the option, a missing body is an empty one, so that
+// a validated body is never skipped.
 
 const REQUIRED = { status: 400, body: problem(400, 'ParamRequiredError', 'Request body is required.') };
 
@@ -96,6 +96,31 @@ class OptionalBodyController {
   @All('/objects')
   objects(@Body({ type: Object }) body: object[]): unknown {
     return { body };
+  }
+
+  @All('/numbers')
+  numbers(@Body({ type: Number }) body: number[]): unknown {
+    return { body };
+  }
+
+  @All('/users')
+  users(@Body({ type: NewUser }) body: NewUser[]): unknown {
+    return { body };
+  }
+
+  @All('/text')
+  text(@Body() body: string): unknown {
+    return { body };
+  }
+
+  @All('/number')
+  number(@Body() body: number): unknown {
+    return { type: typeof body };
+  }
+
+  @All('/bytes')
+  bytes(@Body() body: Buffer): unknown {
+    return { type: typeof body };
   }
 
   @All('/user')
@@ -200,15 +225,20 @@ describe.each(drivers)('a required body on %s', (_driver, create) => {
     const init = { method: 'POST', headers: { 'content-type': 'text/csv' }, body: 'a,b' };
     const response = await fetch(`${server.url}/text/required`, init);
     expect([response.status, await response.text()]).toEqual([400, 'Request body is required.']);
-    expect(await answer('/text/optional', init)).toEqual({ status: 200, body: { body: {} } });
+    expect(await answer('/text/optional', init)).toEqual({ status: 200, body: { body: '' } });
   });
 
-  it('is an empty object for the validation and the action when it is missing and optional', async () => {
+  it('is an empty object, list or text for the validation and the action when it is missing and optional', async () => {
     for (const init of [{ method: 'POST' }, { method: 'GET' }]) {
       expect(await answer('/optional/untyped', init)).toEqual({ status: 200, body: { body: {} } });
       // Not a list of one, whose item nobody sent.
-      expect(await answer('/optional/list', init)).toEqual({ status: 200, body: { body: {} } });
-      expect(await answer('/optional/objects', init)).toEqual({ status: 200, body: { body: {} } });
+      for (const list of ['list', 'objects', 'numbers', 'users']) {
+        expect(await answer(`/optional/${list}`, init)).toEqual({ status: 200, body: { body: [] } });
+      }
+      expect(await answer('/optional/text', init)).toEqual({ status: 200, body: { body: '' } });
+      // Nothing is an empty number, or an empty value of a type that only the application knows.
+      expect(await answer('/optional/number', init)).toEqual({ status: 200, body: { type: 'undefined' } });
+      expect(await answer('/optional/bytes', init)).toEqual({ status: 200, body: { type: 'undefined' } });
       expect(await answer('/optional/filter', init)).toEqual({ status: 200, body: { isFilter: true } });
       expect(await answer('/optional/custom', init)).toEqual({ status: 200, body: { body: {} } });
       expect(await answer('/optional/param', init)).toEqual({ status: 200, body: { name: 'none' } });
@@ -218,6 +248,37 @@ describe.each(drivers)('a required body on %s', (_driver, create) => {
         body: { errors: [{ message: 'no name in {}' }] },
       });
     }
+  });
+});
+
+describe.each(drivers)('a body of another type than its parameter on %s', (_driver, create) => {
+  const server = serve(() => create({ controllers: [OptionalBodyController], development: false }));
+
+  it.each<[string, unknown]>([
+    ['text', { $ne: null }],
+    ['text', ['a']],
+    ['number', { a: 1 }],
+    ['numbers', { a: 1 }],
+    ['numbers', [1, { a: 1 }]],
+    ['numbers', [1, null]],
+    ['list', { a: 1 }],
+  ])('is a 400, as any other value: %s %j', async (type, body) => {
+    expect(await answerOf(`${server.url}/optional/${type}`, jsonRequest(body))).toMatchObject({
+      status: 400,
+      body: { name: 'ParamNormalizationError' },
+    });
+  });
+
+  it.each<[string, unknown, unknown]>([
+    ['numbers', [1, '2'], [1, 2]],
+    ['list', [1, { a: 1 }], [1, { a: 1 }]],
+    ['objects', [{ a: 1 }], [{ a: 1 }]],
+    ['objects', { a: 1 }, [{ a: 1 }]],
+  ])('has the types of a list, or is its only item: %s %j', async (type, body, received) => {
+    expect(await answerOf(`${server.url}/optional/${type}`, jsonRequest(body))).toEqual({
+      status: 200,
+      body: { body: received },
+    });
   });
 });
 

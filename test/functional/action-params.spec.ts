@@ -433,9 +433,8 @@ describe('action parameters', () => {
     }
 
     @Post('/posts-with-required')
-    postRequiredPost(@Body({ required: true }) post: string): any {
-      body = post;
-      return body;
+    postRequiredPost(@Body({ required: true }) post: object): object {
+      return post;
     }
 
     @Get('/posts-after')

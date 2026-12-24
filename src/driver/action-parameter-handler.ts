@@ -27,10 +27,10 @@ import { builtClassOf, convertStrings, listFormValues } from './named-strings.js
 
 /**
  * The parameter types whose value the client chose, which a String, Number, BigInt, Boolean or Date parameter must not
- * receive as a list or an object. The body itself is left out: a missing one is `{}`, which an optional text body
- * receives too.
+ * receive as a list or an object.
  */
 const CLIENT_VALUE_TYPES: ReadonlySet<ParamType> = new Set<ParamType>([
+  'body',
   'body-param',
   'query',
   'param',
@@ -60,6 +60,16 @@ const FORM_MEDIA_TYPES: ReadonlySet<string> = new Set(['application/x-www-form-u
  */
 function labelOf(param: ParamMetadata): string {
   return param.name ?? param.decorator;
+}
+
+/**
+ * What stands for a missing body: an empty list, text or object, by the type of the parameter, so that the validation
+ * of a class is never skipped. A type without an empty value, such as a number, receives none.
+ */
+function emptyBody({ conversion, isArray, targetType }: ParamMetadata): unknown {
+  if (isArray) return [];
+  if (conversion === 'scalar') return targetType === String ? '' : undefined;
+  return conversion === 'none' ? undefined : {};
 }
 
 /**
@@ -119,8 +129,8 @@ export class ActionParameterHandler<T extends BaseDriver> {
     // The value is checked as the request gives it: a converted value, such as an instance whose fields have
     // defaults, would hide that the request had none.
     if (param.required) this.checkRequired(value, param);
-    // A missing body is an empty one from here on, so that a validated body is never skipped.
-    if (param.type === 'body') value ??= {};
+    // A missing body is an empty one from here on.
+    if (param.type === 'body') value ??= emptyBody(param);
     if (param.type === 'raw-body') value ??= Buffer.alloc(0);
 
     // A schema runs on a missing value too, so that its defaults apply.
@@ -161,8 +171,7 @@ export class ActionParameterHandler<T extends BaseDriver> {
         return this.normalizeArrayValue(value, param);
 
       case 'json':
-        // A body is given as it came: the empty one that stands for a missing body is no item of a list.
-        return param.isArray && param.type !== 'body' ? this.itemsOf(value, param) : parseText(value, param);
+        return param.isArray ? this.itemsOf(value, param) : parseText(value, param);
 
       case 'class':
         return this.buildInstance(this.prepareObjectValue(value, param, action), param, action);
@@ -202,16 +211,17 @@ export class ActionParameterHandler<T extends BaseDriver> {
   }
 
   /**
-   * Converts the value of an untyped array parameter: a single value, such as a string of the query or a number of a
-   * JSON body, is a list of one. An object, such as `tags[a]=1` of the extended query parser, is no list; nor is a list
-   * from the query, the route, a header or a cookie with an object among its items. The items of a list from a JSON
-   * body keep their JSON types: the `type` option or a class checks them.
+   * Converts the value of an untyped array parameter: a single value, such as a string of the query, a number of a JSON
+   * body or an object that the server stored, is a list of one. An object of the client, such as `tags[a]=1` of the
+   * extended query parser, is no list; nor is a list from the query, the route, a header or a cookie with an object
+   * among its items. The items of a list from a JSON body keep their JSON types: the `type` option or a class checks
+   * them.
    */
   protected normalizeArrayValue(value: unknown, param: ParamMetadata): unknown {
     const isObject = CLIENT_VALUE_TYPES.has(param.type) && isPlainStructure(value) && !Array.isArray(value);
     const hasObjectItem = STRING_LIST_TYPES.has(param.type) && Array.isArray(value) && value.some(isPlainStructure);
     if (isObject || hasObjectItem) throw new ParamNormalizationError(labelOf(param), param.targetName);
-    return typeof value === 'object' ? value : [value];
+    return Array.isArray(value) ? value : [value];
   }
 
   /**
@@ -228,7 +238,7 @@ export class ActionParameterHandler<T extends BaseDriver> {
       return value.map((item: unknown) => this.normalizeOneScalar(item, param));
     }
     const normalizedValue = this.normalizeOneScalar(value, param);
-    return param.isArray && typeof value !== 'object' ? [normalizedValue] : normalizedValue;
+    return param.isArray ? [normalizedValue] : normalizedValue;
   }
 
   /**

@@ -124,7 +124,14 @@ const everyByte = Uint8Array.from({ length: 256 }, (_value, index) => index);
 const json = '{"name":"Zoë"}';
 
 describe.each(drivers)('@RawBody() on %s', (driver, create) => {
-  const server = serve(() => create({ controllers: [RawController, RawTextController], development: false }));
+  const server = serve(() =>
+    create({
+      controllers: [RawController, RawTextController],
+      development: false,
+      // Express parses text in an action that is not JSON, and Koa only when it is asked to.
+      ...(driver === 'koa' && { bodyParser: { enableTypes: ['json', 'form', 'text'] } }),
+    }),
+  );
 
   async function post(path: string, init: RequestInit): Promise<{ status: number; body: unknown }> {
     const response = await fetch(`${server.url}${path}`, { method: 'POST', ...init });
@@ -224,12 +231,8 @@ describe.each(drivers)('@RawBody() on %s', (driver, create) => {
     });
 
     it('gives the bytes of the body that an action that is not JSON parses', async () => {
-      // Express parses text there, and Koa forms.
-      const [init, body]: [RequestInit, unknown] =
-        driver === 'express'
-          ? [{ headers: { 'content-type': 'text/plain' }, body: 'a=1' }, 'a=1']
-          : [{ body: new URLSearchParams({ a: '1' }) }, { a: '1' }];
-      expect(await post('/text/with-body', init)).toEqual({ status: 200, body: { ...bytesOf('a=1'), body } });
+      const init = { headers: { 'content-type': 'text/plain' }, body: 'a=1' };
+      expect(await post('/text/with-body', init)).toEqual({ status: 200, body: { ...bytesOf('a=1'), body: 'a=1' } });
     });
 
     it('answers a body that such an action does not parse with a 415, rather than with no bytes', async () => {

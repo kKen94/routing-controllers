@@ -18,6 +18,7 @@ import { createKoaServer } from '../../src/koa';
 import { SessionMiddleware } from '../fakes/global-options/session-middleware';
 import { drivers } from '../utilities/drivers';
 import { serve } from '../utilities/listen';
+import { recordParamTypes } from '../utilities/reflect-metadata';
 import { jsonRequest } from '../utilities/requests';
 
 // The values that the server, rather than the client, gives to parameters: the state of a Koa context and the
@@ -102,9 +103,21 @@ describe('@State() on Koa', () => {
     invalid(@State('user', { validate: true }) user: CachedUser): unknown {
       return { id: user.id };
     }
+
+    @Get('/untyped')
+    untyped(@State('user', { isArray: true }) users: unknown, @State('user') user: unknown): unknown {
+      return { areUsers: Array.isArray(users) && users[0] === shared, isUser: user === shared };
+    }
   }
+  recordParamTypes(StateController.prototype, 'untyped');
 
   const server = serve(() => createKoaServer({ controllers: [StateController], ...STRICT }));
+
+  it('is a list with the isArray option when the compiler records no type', async () => {
+    const response = await fetch(`${server.url}/state/untyped`);
+
+    expect([response.status, await response.json()]).toEqual([200, { areUsers: true, isUser: true }]);
+  });
 
   it('is not validated by default, as the session is not', async () => {
     const response = await fetch(`${server.url}/state/default`);
@@ -189,6 +202,16 @@ describe.each([
       received = [visits, visit, since, name, day];
       return {};
     }
+
+    @Get('/declared')
+    declared(
+      @Stored('visit') visit: object[],
+      @Stored('day') day: Date[],
+      @Stored('visits') visits: object[],
+    ): unknown {
+      received = [visit, day, visits];
+      return {};
+    }
   }
 
   const server = serve(() => create({ controllers: [StoredController] }));
@@ -205,9 +228,15 @@ describe.each([
     const response = await fetch(`${server.url}/stored/lists`);
 
     expect(response.status).toBe(200);
-    // An object that is already of the server, such as a date, is given as it is.
-    expect(received).toEqual([[visit('/a'), visit('/b')], [visit('/a')], [values.day], ['Ada'], values.day]);
+    expect(received).toEqual([[visit('/a'), visit('/b')], [visit('/a')], [values.day], ['Ada'], [values.day]]);
     expect(received.slice(0, 2).flat()).toEqual([expect.any(Visit), expect.any(Visit), expect.any(Visit)]);
+  });
+
+  it('are the lists that the types declare, of one value too', async () => {
+    const response = await fetch(`${server.url}/stored/declared`);
+
+    expect(response.status).toBe(200);
+    expect(received).toEqual([[values.visit], [values.day], values.visits]);
   });
 });
 
