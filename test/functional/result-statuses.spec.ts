@@ -7,6 +7,7 @@ import { HttpCode } from '../../src/decorators/http-code.decorator';
 import { JsonController } from '../../src/decorators/json-controller.decorator';
 import { OnNull } from '../../src/decorators/on-null.decorator';
 import { OnUndefined } from '../../src/decorators/on-undefined.decorator';
+import { Param } from '../../src/decorators/param.decorator';
 import { Post } from '../../src/decorators/post.decorator';
 import { Redirect } from '../../src/decorators/redirect.decorator';
 import { Render } from '../../src/decorators/render.decorator';
@@ -45,10 +46,31 @@ class RedirectStatusController {
     // Redirects to the template.
   }
 
+  @Get('/first')
+  @HttpCode(300)
+  @Redirect('/target')
+  first(): void {
+    // Redirects to the template.
+  }
+
+  @Get('/last')
+  @HttpCode(399)
+  @Redirect('/target')
+  last(): void {
+    // Redirects to the template.
+  }
+
   @Get('/created')
   @HttpCode(201)
   @Redirect('/target')
   created(): void {
+    // Redirects to the template.
+  }
+
+  @Get('/gone')
+  @HttpCode(410)
+  @Redirect('/target')
+  gone(): void {
     // Redirects to the template.
   }
 
@@ -104,6 +126,12 @@ class NullResultController {
   @OnUndefined(201)
   undefinedCode(): undefined {
     return undefined;
+  }
+
+  @Get('/found/:id')
+  @OnNull(NotFoundError)
+  found(@Param('id') id: number): { id: number } | null {
+    return id === 1 ? { id } : null;
   }
 }
 
@@ -203,10 +231,13 @@ describe.each([
       expect(await redirect('/redirects/moved')).toEqual([301, '/target']);
       expect(await redirect('/redirects/temporary', 'POST')).toEqual([307, '/target']);
       expect(await redirect('/redirects/permanent', 'POST')).toEqual([308, '/target']);
+      expect(await redirect('/redirects/first')).toEqual([300, '/target']);
+      expect(await redirect('/redirects/last')).toEqual([399, '/target']);
     });
 
     it('redirect with a 302 when @HttpCode gives no 3xx status', async () => {
       expect(await redirect('/redirects/created')).toEqual([302, '/target']);
+      expect(await redirect('/redirects/gone')).toEqual([302, '/target']);
     });
 
     it('redirect whatever the statuses of @OnUndefined and @OnNull', async () => {
@@ -217,6 +248,12 @@ describe.each([
       const response = await fetch(`${server.url}/redirects/missing/no`, { redirect: 'manual' });
       expect(response.status).toBe(404);
       expect(response.headers.get('location')).toBeNull();
+    });
+
+    it('throw the error class of @OnNull for null alone', async () => {
+      const found = await fetch(`${server.url}/results/found/1`);
+      expect([found.status, await found.json()]).toEqual([200, { id: 1 }]);
+      expect((await fetch(`${server.url}/results/found/2`)).status).toBe(404);
     });
 
     it('answer null with a 204, whatever @HttpCode says', async () => {

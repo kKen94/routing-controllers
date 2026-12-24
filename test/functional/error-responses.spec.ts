@@ -493,11 +493,14 @@ describe.each(drivers)('error responses on %s', (driver, create) => {
     });
 
     it('can change the status, and answer a text action with JSON or with text', async () => {
+      const defaults: unknown[] = [];
       await start({
-        errorFormatter: (error, _action, response) =>
-          error instanceof DatabaseError
+        errorFormatter: (error, _action, response) => {
+          defaults.push(response);
+          return error instanceof DatabaseError
             ? { status: 503, body: { retry: true } }
-            : { status: response.status, body: `Failed: ${typeof response.body === 'string' ? response.body : ''}` },
+            : { status: response.status, body: `Failed: ${typeof response.body === 'string' ? response.body : ''}` };
+        },
       });
 
       const json = await getJson('/text-errors/database', 'application/json; charset=utf-8');
@@ -506,6 +509,10 @@ describe.each(drivers)('error responses on %s', (driver, create) => {
       expect(json).toEqual(expect.objectContaining({ status: 503, body: { retry: true } }));
       expect(text).toMatchObject({ status: 404, text: 'Failed: NotFoundError' });
       expect(text.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+      expect(defaults).toEqual([
+        { status: 500, body: 'Internal Server Error', headers: {} },
+        { status: 404, body: 'NotFoundError', headers: {} },
+      ]);
     });
 
     it('is replaced by the default response when it throws or returns no valid response', async () => {

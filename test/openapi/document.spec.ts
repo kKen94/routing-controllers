@@ -140,11 +140,14 @@ describe('the merge rules of @OpenAPI(), the operation option and the document o
       {
         document: {
           'x-api-id': 'items',
+          externalDocs: { url: 'https://example.com/docs' },
           security: [{ bearerAuth: [] }],
           tags: [{ name: 'Admin' }, { name: 'Items', description: 'The items' }],
           components: { securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer' } } },
+          webhooks: { itemSold: { post: { responses: { '204': { description: 'Received' } } } } },
           paths: { '/health': { get: { responses: { '200': { description: 'OK' } } } } },
           servers: [{ url: 'https://api.example.com' }],
+          jsonSchemaDialect: 'https://json-schema.org/draft/2020-12/schema',
           info: { title: 'Items', 'x-owner': 'team' },
           openapi: '3.1.0',
         },
@@ -154,11 +157,14 @@ describe('the merge rules of @OpenAPI(), the operation option and the document o
     expect(Object.keys(document)).toEqual([
       'openapi',
       'info',
+      'jsonSchemaDialect',
       'servers',
       'paths',
+      'webhooks',
       'components',
       'security',
       'tags',
+      'externalDocs',
       'x-api-id',
     ]);
     expect(document.openapi).toBe('3.1.0');

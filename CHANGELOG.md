@@ -145,7 +145,8 @@ wrote one.
   its digits.
 - A result without a prototype, such as a row of `node:sqlite`, goes through class-transformer.
 - Koa: an action that sets `ctx.body = null` and returns nothing answers a 204. It was a 404.
-- An `errorFormatter` receives a body that can always be written as JSON, however deep its values are nested.
+- An `errorFormatter` receives a body that can always be written as JSON, however deep its values are nested, and always
+  the `headers` of the default response, empty when it has none.
 - A malformed parameter in the `Content-Type` of an `errorFormatter`, such as `text/csv; é=1`, is left out. Express
   answered with an HTML page of its own.
 

@@ -465,12 +465,11 @@ export abstract class BaseDriver {
 
   /**
    * The error to handle for a failure: a failure without a reason, such as `Promise.reject()` or `throw null`, becomes
-   * an InternalServerError, so that every driver answers it as a 500 like any other fault.
+   * an InternalServerError, so that every driver answers it as a 500 like any other fault. Express takes whatever is
+   * falsy for no error at all, and goes on to the next route.
    */
   protected errorOf(error: unknown): unknown {
-    if (error === undefined || error === null || error === false || error === 0 || error === '') {
-      return new InternalServerError('Internal Server Error');
-    }
+    if (!error) return new InternalServerError('Internal Server Error');
     return error;
   }
 
@@ -492,15 +491,15 @@ export abstract class BaseDriver {
    * from a request that the action sent, such as the one axios puts on its errors, and describe another server.
    */
   protected clientErrorStatus(error: unknown): number | undefined {
-    if (error instanceof HttpError || typeof error !== 'object' || error === null) return undefined;
+    if (error instanceof HttpError) return undefined;
     const status = statusOf(error);
     if (status === undefined || status < 400 || status > 499) return undefined;
-    if ((error as { expose?: unknown }).expose === true || this.requestErrors.has(error)) return status;
-    return undefined;
+    const isForClient = (error as { expose?: unknown }).expose === true || this.requestErrors.has(error as object);
+    return isForClient ? status : undefined;
   }
 
   /**
-   * The default response to an error: its status, its headers, and its body in the format of the request. A JSON body
+   * The default response to an error: its status, its body in the format of the request, and its headers. A JSON body
    * that is an object, a problem details object, is sent as application/problem+json.
    */
   private defaultErrorResponse(error: unknown, action: ActionMetadata | undefined, options: Action): ErrorResponse {
@@ -508,8 +507,8 @@ export abstract class BaseDriver {
     const headers = this.errorHeaders(error, status);
     const json = this.isJsonError(action, options);
     const body = json ? this.jsonErrorBody(error) : this.textErrorBody(error);
-    const allHeaders = json && isJsonObject(body) ? { 'Content-Type': PROBLEM_JSON, ...headers } : headers;
-    return Object.keys(allHeaders).length === 0 ? { status, body } : { status, body, headers: allHeaders };
+    const isProblem = json && isJsonObject(body);
+    return { status, body, headers: isProblem ? { 'Content-Type': PROBLEM_JSON, ...headers } : headers };
   }
 
   /**
@@ -661,8 +660,7 @@ function clientErrorParts(error: object): { name: string; message?: string } {
  * its headers, if any, in an object.
  */
 function isErrorResponse(value: unknown): value is ErrorResponse {
-  if (typeof value !== 'object' || value === null) return false;
-  const { status, headers } = value as { status?: unknown; headers?: unknown };
+  const { status, headers } = (value ?? {}) as { status?: unknown; headers?: unknown };
   return isErrorStatus(status) && (headers === undefined || isJsonObject(headers));
 }
 
@@ -677,8 +675,7 @@ function prefersJson(request: unknown): boolean {
 }
 
 function statusOf(error: unknown): number | undefined {
-  if (typeof error !== 'object' || error === null) return undefined;
-  const { status, statusCode } = error as { status?: unknown; statusCode?: unknown };
+  const { status, statusCode } = (error ?? {}) as { status?: unknown; statusCode?: unknown };
   if (isStatusCode(status)) return status;
   if (isStatusCode(statusCode)) return statusCode;
   return undefined;

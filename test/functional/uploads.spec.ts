@@ -228,6 +228,17 @@ describe.each(uploadDrivers)('uploads on %s', (_driver, create) => {
     expect(await response.json()).toMatchObject({ detail: 'The upload is over a limit: Too many parts.' });
   });
 
+  it('answers a file without a field name with a 400', async () => {
+    const response = await fetch(`${server.url}/uploads/single`, {
+      method: 'POST',
+      headers: { 'content-type': 'multipart/form-data; boundary=X' },
+      body: '--X\r\nContent-Disposition: form-data; filename="one.txt"\r\n\r\none\r\n--X--\r\n',
+    });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ detail: 'The upload is not valid: Field name missing.' });
+  });
+
   it('answers a field name with an array index over 100 with a 400, before the list is made', async () => {
     const atLimit = form([['file', 'one.txt', 'one']]);
     atLimit.append('tags[100]', 'x');

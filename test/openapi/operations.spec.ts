@@ -151,11 +151,16 @@ describe('operations', () => {
         @IsString()
         notInPath: string;
       }
+      class Filter {
+        @IsInt()
+        other: number;
+      }
       @JsonController('/posts')
       class PostsController {
+        // The query has a value of the same name, which says nothing of that of the path.
         @Get('/:id/:slug/:page/:other')
-        get(@Params() params: PathParams, @Param('slug') slug: string) {
-          return [params, slug];
+        get(@Params() params: PathParams, @Param('slug') slug: string, @QueryParams() filter: Filter) {
+          return [params, slug, filter];
         }
       }
 
@@ -166,6 +171,7 @@ describe('operations', () => {
         { name: 'slug', in: 'path', required: true, schema: { type: 'string' } },
         { name: 'page', in: 'path', required: true, schema: { type: ['integer', 'null'] } },
         { name: 'other', in: 'path', required: true, schema: { type: 'string' } },
+        { name: 'other', in: 'query', required: true, schema: { type: 'integer' } },
       ]);
     });
 
@@ -521,6 +527,9 @@ describe('operations', () => {
       // Each operation has its own copy.
       expect(operations['SecuredController.closed']?.security).not.toBe(authorized);
       expect(operations['SecuredController.closed']?.security?.[0]).not.toBe(authorized[0]);
+      // Without the option, the document says nothing of it.
+      const unsaid = operationsById(await documentOf({ controllers: [SecuredController] }));
+      expect(unsaid['SecuredController.closed']?.security).toBeUndefined();
     });
 
     it('calls an authorized function with the roles of the controller and the action, and its route', async () => {

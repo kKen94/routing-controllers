@@ -273,7 +273,8 @@ describe('the OpenAPI document of the parameters with a schema', () => {
     const operations = operationsById(document);
     const schemas = classSchemasOf(document);
 
-    expect(Object.keys(schemas).sort()).toEqual(['Address', 'Address2', 'Address3', 'Tag', 'Tag2', 'Tag_Node_x']);
+    // Those of the validators and those of the classes, in the order of their names.
+    expect(Object.keys(schemas)).toEqual(['Address', 'Address2', 'Address3', 'Tag', 'Tag2', 'Tag_Node_x']);
     expect(schemas.Tag2).toEqual({
       type: 'object',
       properties: { label: { type: 'string' } },

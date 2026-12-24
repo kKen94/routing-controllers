@@ -325,7 +325,11 @@ describe.each(drivers)('class lists on %s', (_driver, create) => {
       { controllers: ['src/controllers/*.ts'] },
       /lists 'src\/controllers\/\*\.ts', which is not a class/,
     ],
-    ['a directory', { middlewares: [`${__dirname}/../fakes`] }, /Directories and glob patterns are not loaded/],
+    [
+      'a directory',
+      { middlewares: [`${__dirname}/../fakes`] },
+      /The middlewares option lists '.*fakes', which is not a class: .* Directories and glob patterns are not loaded/,
+    ],
     ['an object', { interceptors: [{}] }, /The interceptors option lists object, which is not a class/],
     [
       'a class instead of a list',

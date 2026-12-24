@@ -109,6 +109,11 @@ class HeaderController {
     throw Object.assign(new Error('jwt expired'), { status: 401, headers: { 'WWW-Authenticate': 'Basic' } });
   }
 
+  @Get('/exposed-fault')
+  exposedFault(): never {
+    throw Object.assign(new Error('Try later.'), { status: 503, expose: true, headers: { 'Retry-After': '30' } });
+  }
+
   @Get('/before')
   @UseBefore((...args: unknown[]) => {
     // A middleware before the action, whose error describes the request, as express-jwt does: it is not exposed.
@@ -211,6 +216,9 @@ describe.each(drivers)('the headers of error responses on %s', (_driver, create:
     const unexposed = await get('/headers/unexposed');
     expect(unexposed.status).toBe(500);
     expect(unexposed.headers.get('www-authenticate')).toBeNull();
+    const fault = await get('/headers/exposed-fault');
+    expect(fault.status).toBe(500);
+    expect(fault.headers.get('retry-after')).toBeNull();
   });
 
   it('gives the headers to the errorFormatter, and sends those of its response but the ones that frame it', async () => {

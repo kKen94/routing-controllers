@@ -4,6 +4,7 @@ import {
   BadRequestError,
   Get,
   getMetadataArgsStorage,
+  HttpError,
   JsonController,
 } from '../../src';
 import type { Action, ActionMetadata } from '../../src';
@@ -57,5 +58,15 @@ describe('the guards of a driver', () => {
 
     expect(error).toBeInstanceOf(BadRequestError);
     expect((error as Error).message).toBe('The request body cannot be parsed.');
+  });
+
+  it('answers a failure of a body parser with its status when it is a 4xx, and leaves the others as they are', () => {
+    const driver = new OpenDriver();
+    const failure = (status: number): Error => Object.assign(new Error('stream error'), { status });
+
+    for (const status of [401, 499]) {
+      expect(driver.bodyError(failure(status))).toEqual(new HttpError(status, 'The request body cannot be read.'));
+    }
+    for (const error of [failure(399), failure(500)]) expect(driver.bodyError(error)).toBe(error);
   });
 });

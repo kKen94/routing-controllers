@@ -46,27 +46,15 @@ export function parseDateTime(text: string): Date | undefined {
   const match = DATE_TIME.exec(text);
   if (match === null) return undefined;
   const field = (index: number): number => Number(match[index] ?? 0);
-  const [year, month, day, hour, minute, second] = [
-    field(1),
-    field(2),
-    field(3),
-    field(4),
-    field(5),
-    field(6),
-  ] as const;
+  const [month, day, hour, second] = [field(2), field(3), field(4), field(6)];
   const milliseconds = Number(`${match[7] ?? ''}000`.slice(0, 3));
   const date = new Date(0);
-  date.setUTCFullYear(year, month - 1, day);
-  date.setUTCHours(hour, minute, second, milliseconds);
-  // A field out of its range, such as February 30 or 24:00, moves the date: its fields then differ from the text.
-  const fieldsRoundTrip =
-    date.getUTCFullYear() === year &&
-    date.getUTCMonth() === month - 1 &&
-    date.getUTCDate() === day &&
-    date.getUTCHours() === hour &&
-    date.getUTCMinutes() === minute &&
-    date.getUTCSeconds() === second;
-  if (!fieldsRoundTrip || field(9) > 23 || field(10) > 59) return undefined;
+  date.setUTCFullYear(field(1), month - 1, day);
+  date.setUTCHours(hour, field(5), second, milliseconds);
+  // A field out of its range, such as February 30 or 24:00, moves the date: a month or a day the month, an hour or the
+  // minutes the hour.
+  const isReal = date.getUTCMonth() === month - 1 && date.getUTCHours() === hour && date.getUTCSeconds() === second;
+  if (!isReal || field(9) > 23 || field(10) > 59) return undefined;
   const offsetMinutes = (match[8] === '-' ? -1 : 1) * (field(9) * 60 + field(10));
   return new Date(date.getTime() - offsetMinutes * 60_000);
 }

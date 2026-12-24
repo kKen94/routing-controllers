@@ -10,6 +10,7 @@ import { Get } from '../../src/decorators/get.decorator';
 import { Header } from '../../src/decorators/header.decorator';
 import { JsonController } from '../../src/decorators/json-controller.decorator';
 import { Location } from '../../src/decorators/location.decorator';
+import { Param } from '../../src/decorators/param.decorator';
 import { QueryParam } from '../../src/decorators/query-param.decorator';
 import { Redirect } from '../../src/decorators/redirect.decorator';
 import { Res } from '../../src/decorators/res.decorator';
@@ -27,6 +28,9 @@ import { SERVER_ERROR } from '../utilities/problems';
 // Responses of both drivers: streams, streams of the legacy Stream API, actions that answer by themselves (idea of
 // #845), redirects, the headers of error responses, failures without a reason, the status of errors, and binary
 // results.
+
+/** What JavaScript takes for false, and Express for no error at all. */
+const FALSY_REASONS = [undefined, null, false, 0, 0n, NaN, ''];
 
 /** The chunks of a stream that is larger than what a response, and a stream, hold for a client. */
 const LARGE_TEXT = [...'abcdefgh'].map(letter => letter.repeat(100_000));
@@ -220,10 +224,10 @@ class ErrorController {
     return Promise.reject();
   }
 
-  @Get('/null')
-  null(): string {
+  @Get('/falsy/:index')
+  falsy(@Param('index') index: number): string {
     // eslint-disable-next-line @typescript-eslint/only-throw-error -- a failure without a reason is the case under test
-    throw null;
+    throw FALSY_REASONS[index];
   }
 
   @Get('/http-code-field')
@@ -548,10 +552,11 @@ describe.each(drivers)('responses on %s', (driver, create) => {
       expect(await response.text()).toContain('<b><script>alert(1)</script></b> is not a known name');
     });
 
-    it.each(['/errors/no-reason', '/errors/null'])('answer a failure without a reason (%s) as a 500', async path => {
-      const response = await fetch(`${server.url}${path}`);
-      expect(response.status).toBe(500);
-      expect(await response.json()).toEqual(SERVER_ERROR);
+    it('answer a failure without a reason as a 500', async () => {
+      for (const path of ['no-reason', ...FALSY_REASONS.map((_reason, index) => `falsy/${index}`)]) {
+        const response = await fetch(`${server.url}/errors/${path}`);
+        expect([response.status, await response.json()]).toEqual([500, SERVER_ERROR]);
+      }
     });
 
     it('take the status of an HttpError only', async () => {

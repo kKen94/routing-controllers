@@ -188,9 +188,7 @@ class DocumentGenerator {
     const templates = readRoute(route, label, () => pathTemplates(route));
     const params = documentedParams(action, label);
     this.params.push(...params);
-    const classParams = params.filter(
-      param => param.type === 'params' && (param.classType !== undefined || param.conversion === 'schema'),
-    );
+    const classParams = params.filter(param => param.type === 'params');
     const entries = [...controller.openApis, ...action.openApis];
     const patches = entries.filter(entry => entry.type === 'open-api').map(entry => entry.value as OperationPatch);
     const method = action.type as HttpMethod;

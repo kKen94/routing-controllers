@@ -108,9 +108,20 @@ class ClientErrorController {
     throw exposedError('ConflictError', 409, 'The name is taken.');
   }
 
+  @Get('/exposed-without-name')
+  exposedWithoutName(): never {
+    throw exposedError('', 409, 'The name is taken.');
+  }
+
   @Get('/exposed-server-status')
   exposedServerStatus(): never {
     throw exposedError('BadGatewayError', 502, 'The bank at 10.0.0.9 refused the call.');
+  }
+
+  // A status that is no error's, as that of a redirect which the action followed.
+  @Get('/exposed-found')
+  exposedFound(): never {
+    throw exposedError('RedirectError', 302, 'Moved to http://10.0.0.9/.');
   }
 
   // The error of a request that the action sent to another server, as axios makes them: its status describes that
@@ -175,6 +186,10 @@ describe.each(drivers)('client errors on %s', (_driver, create: ServerFactory) =
 
   it('answers the 4xx status and the message of an exposed error, also from the action', async () => {
     expect(await answer('/client-errors/exposed')).toEqual([409, problem(409, 'ConflictError', 'The name is taken.')]);
+    expect(await answer('/client-errors/exposed-without-name')).toEqual([
+      409,
+      problem(409, 'Error', 'The name is taken.'),
+    ]);
   });
 
   it('answers a thrown object without a name, whose status has no reason phrase, in generic words', async () => {
@@ -188,6 +203,7 @@ describe.each(drivers)('client errors on %s', (_driver, create: ServerFactory) =
   it('keeps the generic 500 for a status that is not a 4xx, exposed or not', async () => {
     expect(await answer('/client-errors/server-status')).toEqual([500, SERVER_ERROR]);
     expect(await answer('/client-errors/exposed-server-status')).toEqual([500, SERVER_ERROR]);
+    expect(await answer('/client-errors/exposed-found')).toEqual([500, SERVER_ERROR]);
   });
 });
 
