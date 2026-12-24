@@ -68,7 +68,8 @@ The options of the controllers and of the route decorators are `transformRequest
 | `options`         | Of the body decorators and the uploads: the options of the body parser, or of multer. |
 
 `@UploadedFile()` and `@UploadedFiles()` take `required` and `options`, and `@RawBody()` too. The decorators of a whole
-object, such as `@QueryParams()` and `@Session()`, take no `isArray`, and those of the session and the state no `parse`.
+object, such as `@QueryParams()` and `@Session()`, take neither `isArray` nor `parse`, and `@SessionParam()` and
+`@State()` take no `parse`.
 
 ## OpenAPI
 

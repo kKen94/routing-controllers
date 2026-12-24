@@ -263,7 +263,8 @@ export class Misplaced {
   customOnMethod(): void {}
 }
 
-// Options without an effect: a whole object is no list, and a string that the server stored is never parsed.
+// Options without an effect: a whole object is neither a list nor a JSON text, and a string that the server stored is
+// never parsed.
 export class UselessOptions {
   @Get('/useless')
   useless(
@@ -275,6 +276,8 @@ export class UselessOptions {
     @HeaderParams({ isArray: true }) headers: unknown,
     // @ts-expect-error: the cookies are one object.
     @CookieParams({ isArray: true }) cookies: unknown,
+    // @ts-expect-error: the query is an object, not a string of JSON.
+    @QueryParams({ parse: true }) parsedQuery: unknown,
     // @ts-expect-error: the session is one object.
     @Session({ isArray: true }) session: unknown,
     // @ts-expect-error: the session is never parsed.
@@ -284,7 +287,7 @@ export class UselessOptions {
     // @ts-expect-error: a value of the state is never parsed.
     @State('user', { parse: true }) user: unknown,
   ): unknown[] {
-    return [query, params, headers, cookies, session, wholeSession, cart, user];
+    return [query, params, headers, cookies, parsedQuery, session, wholeSession, cart, user];
   }
 }
 

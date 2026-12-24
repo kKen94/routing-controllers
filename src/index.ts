@@ -55,7 +55,7 @@ export type { BodyOptions } from './interfaces/decorator-options/body-options.in
 export type { BodyParamOptions } from './interfaces/decorator-options/body-param-options.interface.js';
 export type { ControllerOptions } from './interfaces/decorator-options/controller-options.interface.js';
 export type { HandlerOptions } from './interfaces/decorator-options/handler-options.interface.js';
-export type { ParamOptions } from './interfaces/decorator-options/param-options.interface.js';
+export type { ObjectParamOptions, ParamOptions } from './interfaces/decorator-options/param-options.interface.js';
 export type { RawBodyOptions } from './interfaces/decorator-options/raw-body-options.interface.js';
 export type { UploadOptions } from './interfaces/decorator-options/upload-options.interface.js';
 export type { UseInterceptorOptions } from './interfaces/decorator-options/use-interceptor-options.interface.js';

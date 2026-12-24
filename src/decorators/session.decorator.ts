@@ -1,4 +1,4 @@
-import type { ParamOptions } from '../interfaces/decorator-options/param-options.interface.js';
+import type { ObjectParamOptions } from '../interfaces/decorator-options/param-options.interface.js';
 import type { ParamDecorator } from '../interfaces/decorator-signatures.interface.js';
 import { paramDecorator } from '../utils/metadata-decorators.util.js';
 
@@ -6,7 +6,7 @@ import { paramDecorator } from '../utils/metadata-decorators.util.js';
  * Injects a Session object to the controller action parameter.
  * Must be applied on a controller action parameter.
  */
-export function Session(options?: Omit<ParamOptions, 'isArray' | 'parse'>): ParamDecorator {
+export function Session(options?: ObjectParamOptions): ParamDecorator {
   return paramDecorator('@Session()', {
     type: 'session',
     required: options?.required ?? true,

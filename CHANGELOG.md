@@ -131,8 +131,8 @@ wrote one.
 - `@SessionParam()` and `@State()` give a string as the server stored it. Declared as `string | undefined`, it was read
   as JSON: `@State()` answered a 400, and `@SessionParam()` stopped the server.
 - `isArray` works in `@SessionParam()` and `@State()`, which ignored it, and with `type: Object`, where each value is
-  JSON. The types offer it no longer for a whole object, as in `@QueryParams()`, nor `parse` for the session and the
-  state: they had no effect.
+  JSON. The types no longer offer the options that had no effect: `isArray` and `parse` for a whole object, as in
+  `@QueryParams()`, and `parse` for the session and the state.
 - Express: an action of a `@JsonController()` with `@ContentType('text/csv')` reads its JSON body.
 - Koa: an action takes the body that a platform such as Cloud Functions parsed before it.
 - Koa: a body without a `Content-Length` over HTTP/2 counts as a body.
