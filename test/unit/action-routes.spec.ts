@@ -226,6 +226,8 @@ describe('the route composed from the prefix, the base route and the route of an
     [/^me$|^(\d+)$/, '/users/', ['/users/me', '/users/me/', '/users/42', '/users/42/'], ['/usersme', '/42']],
     // The anchors inside a group stay: no path has another start there, and one that ends there has no slash after it.
     [/^(?:^\/me|\/all)$/, '/users', ['/users/all', '/users/all/'], ['/users/me', '/me']],
+    // A bar after a group is at the top level again.
+    [/^\/(?:me|(?:you|us))$|^\/all$/, '/users', ['/users/me', '/users/us/', '/users/all'], ['/users/me/all', '/all']],
     [/^\/(?:me$|all)$/, '/users', ['/users/me', '/users/all', '/users/all/'], ['/users/me/']],
     // An escaped `$` at the end is a character of the path, and the one after an escaped backslash is not.
     [/^\/price\$/, '/users', ['/users/price$', '/users/price$/'], ['/users/price', '/users/price/']],
@@ -335,6 +337,10 @@ describe('the check of the route of an action', () => {
     ['a path after an optional part', '{/:a}b'],
     ['a path after an optional part inside one', '{{/:a}b}'],
     ['a path after an empty optional part', '{}list'],
+    ['a path after an optional part with one inside it', '{/a{/b}/c}list'],
+    ['a path after an optional part with a quoted name', '{/:"a}b"}list'],
+    ['a path after an optional part with an escaped quote in a name', '{/*"a\\"}/b"}list'],
+    ['a path after an optional part with a quote that opens no name', '{/a"b}list'],
   ])('refuses %s, naming the action and the fix, whatever the base route', (_case, route) => {
     for (const prefix of ['', '/api']) {
       for (const controllerRoute of [...BASE_ROUTES, 'api/users', 'api/users/']) {

@@ -1,4 +1,4 @@
-import { Get, getMetadataArgsStorage, JsonController, ParamMetadata, QueryParam } from '../../src';
+import { Body, Get, getMetadataArgsStorage, JsonController, ParamMetadata, Post, QueryParam } from '../../src';
 import { defined } from '../utilities/defined';
 import { actionsOf } from '../utilities/metadata';
 import { withoutReflectMetadata } from '../utilities/reflect-metadata';
@@ -49,9 +49,34 @@ describe('ParamMetadata', () => {
 
     const params = defined(actionsOf(controller)[0], 'The action').params;
 
-    expect(params.map(param => [param.targetType, param.conversion])).toEqual([
-      [undefined, 'json'],
-      [undefined, 'none'],
+    expect(params.map(param => [param.targetType, param.targetName, param.conversion])).toEqual([
+      [undefined, '', 'json'],
+      [undefined, '', 'none'],
     ]);
+  });
+
+  it('has the options of the validation for a class alone, unless the parameter or the server turns it off', () => {
+    class Search {
+      text!: string;
+    }
+
+    @JsonController()
+    class SearchController {
+      @Post('/search')
+      search(
+        @Body() search: Search,
+        @Body({ validate: false }) unchecked: Search,
+        @QueryParam('page') page: number,
+      ): unknown[] {
+        return [search, unchecked, page];
+      }
+    }
+
+    const validated = (validation?: boolean): boolean[] =>
+      defined(actionsOf(SearchController, { validation })[0], 'The action').params.map(
+        param => param.validatorOptions !== undefined,
+      );
+    expect(validated()).toEqual([true, false, false]);
+    expect(validated(false)).toEqual([false, false, false]);
   });
 });

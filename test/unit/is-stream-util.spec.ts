@@ -23,6 +23,7 @@ describe('isStream', () => {
 
   it.each([
     ['readable', false],
+    ['pipe', undefined],
     ['readableObjectMode', undefined],
     ['destroyed', undefined],
     ['read', undefined],

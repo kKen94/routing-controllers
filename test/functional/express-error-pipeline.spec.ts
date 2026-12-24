@@ -9,7 +9,9 @@ import { UseAfter } from '../../src/decorators/use-after.decorator';
 import { UseBefore } from '../../src/decorators/use-before.decorator';
 import { BadRequestError } from '../../src/http-error/bad-request-error';
 import { HttpError } from '../../src/http-error/http-error';
+import { InternalServerError } from '../../src/http-error/internal-server-error';
 import { NotFoundError } from '../../src/http-error/not-found-error';
+import type { ErrorFormatter } from '../../src';
 import { createExpressServer, useExpressServer } from '../../src/express';
 import type { ExpressErrorMiddlewareInterface, ExpressMiddlewareInterface } from '../../src/express';
 import { listen } from '../utilities/listen';
@@ -400,7 +402,12 @@ describe('the default error handler of Express', () => {
         }
       }
 
-      const app = createExpressServer({ controllers: [SkippingController] });
+      const failures: unknown[] = [];
+      const errorFormatter: ErrorFormatter = (error, _action, response) => {
+        failures.push(error);
+        return response;
+      };
+      const app = createExpressServer({ controllers: [SkippingController], errorFormatter });
       app.get('/skipping', (_request: Request, response: Response) => {
         response.send('another route');
       });
@@ -409,6 +416,7 @@ describe('the default error handler of Express', () => {
       const response = await fetch(`${server.url}/skipping`);
       expect(response.status).toBe(500);
       expect(await response.json()).toEqual(SERVER_ERROR);
+      expect(failures).toEqual([new InternalServerError('Internal Server Error')]);
     },
   );
 

@@ -251,6 +251,23 @@ describe('operations', () => {
       ]);
     });
 
+    it('describes a parameter of the path from its own decorator, next to one of the query with the same name', async () => {
+      @JsonController('/lists')
+      class ListController {
+        @Get('/:id')
+        get(@QueryParam('id') itemIds: string, @Param('id') id: number) {
+          return [itemIds, id];
+        }
+      }
+
+      const operations = operationsById(await documentOf({ controllers: [ListController] }));
+
+      expect(operations['ListController.get']?.parameters).toEqual([
+        { name: 'id', in: 'path', required: true, schema: { type: 'number' } },
+        { name: 'id', in: 'query', required: false, schema: { type: 'string' } },
+      ]);
+    });
+
     it('rejects a parameter with an empty name', () => {
       @JsonController('/empty')
       class EmptyController {

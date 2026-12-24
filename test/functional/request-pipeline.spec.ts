@@ -805,6 +805,29 @@ describe('a Koa global middleware that calls context.throw()', () => {
 });
 
 describe('a Koa global middleware before a step of the application that fails', () => {
+  it('has the error that it makes of the failure answered as its own', async () => {
+    @Middleware({ type: 'before' })
+    class TranslatingMiddleware implements KoaMiddlewareInterface {
+      async use(_context: Context, next: Next): Promise<void> {
+        await next().catch(() => {
+          throw new BadRequestError('The order is closed.');
+        });
+      }
+    }
+    const app = useKoaServer(new Koa(), { controllers: [], middlewares: [TranslatingMiddleware] });
+    app.use(() => {
+      throw new Error('A step of the application failed.');
+    });
+    const server = await listen(app);
+    try {
+      const response = await fetch(`${server.url}/no-action-here`, { headers: { accept: 'application/json' } });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual(problem(400, 'BadRequestError', 'The order is closed.'));
+    } finally {
+      await server.close();
+    }
+  });
+
   it('passes the failure on as it is, to the error handling of the application', async () => {
     const failure = new Error('A step of the application failed.');
     const caught: unknown[] = [];
@@ -834,6 +857,7 @@ describe('a Koa global middleware before a step of the application that fails', 
 // The steps of a Koa route run as one middleware, which keeps the rule of koa-compose: a step calls next once.
 describe('a middleware of an action that calls next twice on Koa', () => {
   let runs = 0;
+  const failures: unknown[] = [];
 
   function twice(_context: Context, next: Next): Promise<unknown> {
     void next();
@@ -852,8 +876,7 @@ describe('a middleware of an action that calls next twice on Koa', () => {
 
   const server = serve(() => {
     const app = createKoaServer({ controllers: [TwiceController] });
-    // Koa logs the error of the second call, which the test expects.
-    app.silent = true;
+    app.on('error', (error: unknown) => failures.push(error));
     return app;
   });
 
@@ -862,6 +885,7 @@ describe('a middleware of an action that calls next twice on Koa', () => {
     expect(response.status).toBe(500);
     await new Promise(resolve => setImmediate(resolve));
     expect(runs).toBe(1);
+    expect(failures).toEqual([new Error('next() called multiple times')]);
   });
 });
 

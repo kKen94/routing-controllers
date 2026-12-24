@@ -24,6 +24,11 @@ import { listen } from '../utilities/listen';
 
 @JsonController('/authorized')
 class AuthorizedController {
+  @Get('/open')
+  open(): string {
+    return 'open';
+  }
+
   @Get('/')
   @Authorized()
   get(): string {

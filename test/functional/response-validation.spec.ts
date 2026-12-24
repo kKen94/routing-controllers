@@ -25,7 +25,7 @@ import { ResponseClassTransformOptions } from '../../src/decorators/response-cla
 import { ResponseValidationError } from '../../src/error/response-validation-error';
 import { NotFoundError } from '../../src/http-error/not-found-error';
 import type { ErrorFormatter, RoutingControllersOptions } from '../../src/index';
-import { ResponseSchema } from '../../src/openapi';
+import { OpenAPI, ResponseSchema } from '../../src/openapi';
 import { drivers } from '../utilities/drivers';
 import type { ServerFactory } from '../utilities/drivers';
 import { listen, serve } from '../utilities/listen';
@@ -121,6 +121,14 @@ class ValidatedController {
   @Get('/range')
   @ResponseSchema(UserDto, { statusCode: '2XX' })
   range(): unknown {
+    return { id: 1 };
+  }
+
+  @Get('/default')
+  @OpenAPI({ summary: 'Get a user' })
+  @ResponseSchema(ProblemDto, { statusCode: 404 })
+  @ResponseSchema(UserDto, { statusCode: 'default' })
+  byDefault(): unknown {
     return { id: 1 };
   }
 
@@ -328,9 +336,11 @@ describe.each(drivers)('response validation on %s', (_driver, create: ServerFact
         'The result of ValidatedController.list does not match its @ResponseSchema(): [1].id (isInt)',
       );
       formatted.length = 0;
-      expect((await failure('/validated/not-a-list')).message).toBe(
+      const notAList = await failure('/validated/not-a-list');
+      expect(notAList.message).toBe(
         'The result of ValidatedController.notAList does not match its @ResponseSchema(): isArray',
       );
+      expect(notAList.errors).toMatchObject([{ constraints: { isArray: 'the result must be an array' } }]);
     });
 
     it('refuses a value that is no object', async () => {
@@ -348,8 +358,10 @@ describe.each(drivers)('response validation on %s', (_driver, create: ServerFact
       expect(formatted).toEqual([]);
     });
 
-    it('takes the range of the status when no schema has the code itself', async () => {
+    it('takes the range of the status when no schema has the code itself, and default when none has either', async () => {
       expect((await failure('/validated/range')).message).toContain('email (isEmail)');
+      formatted.length = 0;
+      expect((await failure('/validated/default')).message).toContain('email (isEmail)');
     });
 
     it('sends a result that matches any of the classes of its status', async () => {
@@ -837,9 +849,11 @@ describe.each(drivers)('an error of the application in the validation of a respo
 
 describe('the responseValidation option', () => {
   it.each(drivers)('stops the server on %s when it is neither a boolean nor options', (_driver, create) => {
-    expect(() => create({ controllers, responseValidation: 'yes' as never })).toThrow(
-      new TypeError('The responseValidation option takes true, false, or the options of @kken94/class-validator.'),
-    );
+    for (const responseValidation of ['yes', null, []] as never[]) {
+      expect(() => create({ controllers, responseValidation })).toThrow(
+        new TypeError('The responseValidation option takes true, false, or the options of @kken94/class-validator.'),
+      );
+    }
   });
 
   // The results are validated, never changed: a whitelist alone would send the properties that it seems to strip.

@@ -1,5 +1,6 @@
 import express from 'express';
 import type { Response } from 'express';
+import { IsInt } from '@kken94/class-validator';
 import mustacheExpress from 'mustache-express';
 import { join } from 'node:path';
 import { Controller } from '../../src/decorators/controller.decorator';
@@ -7,10 +8,16 @@ import { Get } from '../../src/decorators/get.decorator';
 import { Render } from '../../src/decorators/render.decorator';
 import { Res } from '../../src/decorators/res.decorator';
 import { createExpressServer } from '../../src/express';
+import { ResponseSchema } from '../../src/openapi';
 import { serve } from '../utilities/listen';
 import { later } from '../utilities/requests';
 
 describe('template rendering', () => {
+  class Page {
+    @IsInt()
+    number!: number;
+  }
+
   @Controller()
   class RenderController {
     @Get('/index')
@@ -24,6 +31,14 @@ describe('template rendering', () => {
     @Get('/missing-template')
     @Render('no-such-template.html')
     missingTemplate(): unknown {
+      return { name: 'Routing-controllers' };
+    }
+
+    // The page goes out, not the variables: the server does not validate them.
+    @Get('/described')
+    @ResponseSchema(Page, { contentType: 'application/json' })
+    @Render('render-test-spec.html')
+    described(): unknown {
       return { name: 'Routing-controllers' };
     }
 
@@ -66,7 +81,7 @@ describe('template rendering', () => {
 
   const server = serve(() => {
     const resourcePath = join(__dirname, '../resources');
-    const app = createExpressServer({ controllers: [RenderController] });
+    const app = createExpressServer({ controllers: [RenderController], responseValidation: true });
     app.engine('html', mustacheExpress());
     app.engine('txt', (_path: string, _options: object, callback: (error: Error | null, html?: string) => void) => {
       callback(null, '');
@@ -86,6 +101,11 @@ describe('template rendering', () => {
     expect(html).toContain('Routing-controllers');
     expect(html).toContain('</body>');
     expect(html).toContain('</html>');
+  });
+
+  it('does not validate the variables of a template as a response', async () => {
+    const response = await fetch(`${server.url}/described`);
+    expect([response.status, response.headers.get('content-type')]).toEqual([200, 'text/html; charset=utf-8']);
   });
 
   it('answers a template that cannot be rendered as a fault of the server', async () => {

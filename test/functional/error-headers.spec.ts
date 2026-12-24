@@ -99,6 +99,16 @@ class HeaderController {
     });
   }
 
+  // The result cannot be written as JSON once the headers of the action are set.
+  @Get('/unwritable', { transformResponse: false })
+  @Header('X-Answer', '42')
+  @Header('Content-Language', 'en')
+  unwritable(): unknown {
+    const answer: Record<string, unknown> = {};
+    answer.itself = answer;
+    return answer;
+  }
+
   @Get('/exposed')
   exposed(): never {
     throw exposedWithHeaders();
@@ -200,6 +210,11 @@ describe.each(drivers)('the headers of error responses on %s', (_driver, create:
     const response = await get('/headers/caching');
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+  });
+
+  it('drops the headers of the action, which describe the answer that it could not give', async () => {
+    const { status, headers } = await get('/headers/unwritable');
+    expect([status, headers.get('x-answer'), headers.get('content-language')]).toEqual([500, null, null]);
   });
 
   it('sends only the WWW-Authenticate, Allow and Retry-After of a client error whose message is for the client', async () => {

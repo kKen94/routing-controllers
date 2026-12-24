@@ -579,6 +579,37 @@ describe('routes of the document', () => {
       );
     });
 
+    it('rejects them at the end of a longer path too, and only there', () => {
+      @JsonController('/users')
+      class UserController {
+        @Get('/all')
+        all() {
+          return;
+        }
+      }
+
+      @JsonController('/users')
+      class SlashController {
+        @Get('/all/')
+        all() {
+          return;
+        }
+      }
+
+      @JsonController('/usersall')
+      class OneWordController {
+        @Get()
+        all() {
+          return;
+        }
+      }
+
+      expect(() => routingControllersToSpec({ controllers: [UserController, SlashController] })).toThrow(
+        'UserController.all (GET /users/all) and SlashController.all (GET /users/all/) answer the same requests',
+      );
+      expect(() => routingControllersToSpec({ controllers: [UserController, OneWordController] })).not.toThrow();
+    });
+
     it('rejects an optional group that gives the path of another action', () => {
       @JsonController('/users')
       class GroupController {

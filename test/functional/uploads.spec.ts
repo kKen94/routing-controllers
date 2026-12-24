@@ -1,4 +1,5 @@
 import { Body } from '../../src/decorators/body.decorator';
+import { BodyParam } from '../../src/decorators/body-param.decorator';
 import { BadRequestError } from '../../src/http-error/bad-request-error';
 import { JsonController } from '../../src/decorators/json-controller.decorator';
 import { Post } from '../../src/decorators/post.decorator';
@@ -32,6 +33,11 @@ class UploadController {
     @UploadedFiles('photos') photos: UploadedFileInfo[],
   ): unknown {
     return { avatar: avatar.originalname, photos: photos.map(photo => photo.originalname) };
+  }
+
+  @Post('/titled')
+  titled(@UploadedFile('file') file: UploadedFileInfo, @BodyParam('title') title: string): unknown {
+    return { file: file.originalname, title };
   }
 
   @Post('/optional')
@@ -309,6 +315,17 @@ describe.each(uploadDrivers)('uploads on %s', (_driver, create) => {
       name: 'BadRequestError',
       detail: 'The upload is not valid: Unexpected file field.',
     });
+  });
+
+  it('takes the field of a body parameter as a text, and answers a file there with a 400', async () => {
+    const titled = form([['file', 'one.txt', 'one']]);
+    titled.append('title', 'One');
+    const response = await post('/titled', titled);
+    expect([response.status, await response.json()]).toEqual([200, { file: 'one.txt', title: 'One' }]);
+
+    const refused = await post('/titled', form([['title', 'title.txt', 'One']]));
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ detail: 'The upload is not valid: Unexpected file field.' });
   });
 
   // A client fault, such as a body cut short, is a 400: busboy, which multer runs, fails with a fixed message.

@@ -454,11 +454,13 @@ describe('the OpenAPI document of the parameters with a schema', () => {
           second: { $ref: '#/$defs/100%25/properties/name' },
           third: { $ref: '#/$defs/' },
           fourth: { $ref: '#/$defs/50%' },
+          fifth: { $ref: '#/$defs/a~0b' },
         },
         $defs: {
           '100%': { type: 'object', properties: { name: { type: 'string' } } },
           '': { type: 'number' },
           '50%': { type: 'boolean' },
+          'a~b': { type: 'null' },
         },
       }),
     });
@@ -479,6 +481,7 @@ describe('the OpenAPI document of the parameters with a schema', () => {
     expect(classSchemasOf(document)).toEqual({
       '100_': { type: 'object', properties: { name: { type: 'string' } } },
       '50_': { type: 'boolean' },
+      a_b: { type: 'null' },
       'ItemController.create.body': {
         type: 'object',
         properties: {
@@ -486,15 +489,17 @@ describe('the OpenAPI document of the parameters with a schema', () => {
           second: { $ref: '#/components/schemas/100_/properties/name' },
           third: { $ref: '#/components/schemas/Schema' },
           fourth: { $ref: '#/components/schemas/50_' },
+          fifth: { $ref: '#/components/schemas/a_b' },
         },
       },
       Schema: { type: 'number' },
     });
   });
 
-  it('keeps the references to other documents', () => {
+  it('keeps the references to other documents and to anchors, next to one to the root', () => {
+    const properties = { link: { $ref: 'https://example.com/schemas/link.json' }, anchor: { $ref: '#link' } };
     const linked = standardSchema(value => ({ value }), {
-      jsonSchema: () => ({ type: 'object', properties: { link: { $ref: 'https://example.com/schemas/link.json' } } }),
+      jsonSchema: () => ({ type: 'object', properties: { ...properties, next: { $ref: '#' } } }),
     });
 
     @JsonController('/items')
@@ -507,10 +512,12 @@ describe('the OpenAPI document of the parameters with a schema', () => {
 
     const document = routingControllersToSpec({ controllers: [ItemController] });
 
+    const root = { $ref: '#/components/schemas/ItemController.create.body' };
     expect(requestBodyOf(operationsById(document)['ItemController.create']).content).toEqual({
-      'application/json': {
-        schema: { type: 'object', properties: { link: { $ref: 'https://example.com/schemas/link.json' } } },
-      },
+      'application/json': { schema: root },
+    });
+    expect(classSchemasOf(document)).toEqual({
+      'ItemController.create.body': { type: 'object', properties: { ...properties, next: root } },
     });
   });
 
