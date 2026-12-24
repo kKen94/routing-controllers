@@ -59,7 +59,7 @@ export function getDecoratedMethod(
 ): { target: AnyClass; method: string } {
   if (isDecoratorContext(key)) rejectStandardDecorator(decorator);
   const description = describeTarget(target, key, descriptor);
-  if (key === undefined || typeof (descriptor as PropertyDescriptor | undefined)?.value !== 'function') {
+  if (typeof (descriptor as PropertyDescriptor | undefined)?.value !== 'function') {
     throw new TypeError(`${decorator} decorates the methods of controllers, not ${description}.`);
   }
   if (typeof target === 'function') {
@@ -84,7 +84,7 @@ export function getDecoratedClassOrMethod(
   if (key === undefined && descriptor === undefined && typeof target === 'function') {
     return { target, method: undefined };
   }
-  if (key === undefined || typeof (descriptor as PropertyDescriptor | undefined)?.value !== 'function') {
+  if (typeof (descriptor as PropertyDescriptor | undefined)?.value !== 'function') {
     throw new TypeError(
       `${decorator} decorates controllers and their methods, not ${describeTarget(target, key, descriptor)}.`,
     );

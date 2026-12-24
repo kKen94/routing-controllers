@@ -33,7 +33,6 @@ export function canReadDesignTypes(): boolean {
  * never gets the types of the method it overrides.
  */
 export function getDesignParamTypes(prototype: object, method: string): unknown[] | undefined {
-  if (!canReadDesignTypes()) return undefined;
   const types = reflect.getOwnMetadata?.('design:paramtypes', prototype, method);
   return Array.isArray(types) ? types : undefined;
 }
@@ -43,7 +42,6 @@ export function getDesignParamTypes(prototype: object, method: string): unknown[
  * included: undefined without reflect-metadata, and for properties without a decorator.
  */
 export function getDesignType(prototype: object, property: string): AnyClass | undefined {
-  if (!canReadDesignTypes()) return undefined;
   const type = reflect.getMetadata?.('design:type', prototype, property);
   return typeof type === 'function' ? type : undefined;
 }
@@ -53,5 +51,5 @@ export function getDesignType(prototype: object, property: string): AnyClass | u
  * BigInt, Date, Array or Buffer: the runtime classes are never built with class-transformer nor validated.
  */
 export function isApplicationClass(type: AnyClass | BigIntConstructor): type is AnyClass {
-  return type.name === '' || Reflect.get(globalThis, type.name) !== type;
+  return Reflect.get(globalThis, type.name) !== type;
 }

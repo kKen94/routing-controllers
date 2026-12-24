@@ -85,7 +85,7 @@ function headerRecord(headers: unknown, keep: (lowerCaseName: string) => boolean
   const record: Record<string, string> = {};
   if (typeof headers !== 'object' || headers === null || Array.isArray(headers)) return record;
   for (const [name, raw] of Object.entries(headers as Record<string, unknown>)) {
-    const value = typeof raw === 'number' && Number.isFinite(raw) ? String(raw) : raw;
+    const value = Number.isFinite(raw) ? String(raw) : raw;
     if (isHeaderName(name) && keep(name.toLowerCase()) && isHeaderValue(value)) record[name] = value;
   }
   return record;

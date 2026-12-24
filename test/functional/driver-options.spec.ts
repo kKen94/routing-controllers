@@ -135,13 +135,14 @@ describe('an upload without multer', () => {
     expect(() => {
       createExecutor(new ExpressDriver(express()), { controllers: [AttachmentController] });
     }).toThrow(
-      "import multer from 'multer', and pass { multer } to createExpressServer, to useExpressServer or to the " +
-        'constructor of ExpressDriver.',
+      "uploads need multer, which the server takes as an option: install multer, import multer from 'multer', and " +
+        'pass { multer } to createExpressServer, to useExpressServer or to the constructor of ExpressDriver.',
     );
     expect(() => {
       createExecutor(new KoaDriver(new Koa()), { controllers: [AttachmentController] });
     }).toThrow(
-      "import multer from '@koa/multer', and pass { multer } to createKoaServer, to useKoaServer or to the " +
+      'uploads need @koa/multer, which the server takes as an option: install multer and @koa/multer, ' +
+        "import multer from '@koa/multer', and pass { multer } to createKoaServer, to useKoaServer or to the " +
         'constructor of KoaDriver.',
     );
   });

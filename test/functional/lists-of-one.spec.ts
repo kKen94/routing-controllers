@@ -1,5 +1,16 @@
 import { Type } from '@kken94/class-transformer';
-import { Allow, AnyOf, IsArray, IsInt, IsObject, IsOptional, IsString, ValidateNested } from '@kken94/class-validator';
+import {
+  Allow,
+  AnyOf,
+  IsArray,
+  IsIn,
+  IsInt,
+  IsObject,
+  IsOptional,
+  IsString,
+  IsUUID,
+  ValidateNested,
+} from '@kken94/class-validator';
 import express from 'express';
 import {
   Body,
@@ -63,6 +74,14 @@ class OtherValues {
   @IsOptional()
   @AnyOf([IsString(), [IsArray(), IsString({ each: true })]])
   textOrList?: string | string[];
+
+  // That of a union of lists is Array.
+  @IsOptional()
+  @AnyOf([
+    [IsArray(), IsIn(['any'], { each: true })],
+    [IsArray(), IsUUID(4, { each: true })],
+  ])
+  lists?: 'any'[] | string[];
 
   @IsOptional()
   @IsObject()
@@ -255,6 +274,11 @@ describe.each(uploadDrivers)('a single value where the class expects a list on %
       status: 200,
       body: { text: 'a', textOrList: 'b' },
     });
+  });
+
+  it('is a list of one where a rule takes several lists', async () => {
+    expect(await send('/others?lists=any')).toEqual({ status: 200, body: { lists: ['any'] } });
+    expect((await send('/others?lists=none')).body.detail).toBe('Query string is invalid: lists (anyOf)');
   });
 
   it('is still read as JSON for an object, and for a Map, whose entries the rule is about', async () => {

@@ -57,6 +57,7 @@ describe('a router of the application, given to KoaDriver', () => {
 
     expect(await statusesOf(applicationOf(router), '/api/notes')).toEqual([401, 200]);
     expect(await statusesOf(applicationOf(router), '/health')).toEqual([200, 200]);
+    expect(await statusesOf(applicationOf(new Router({ prefix: '' })), '/api/notes')).toEqual([401, 200]);
   });
 
   // The global middlewares run under the routePrefix, which such a router would put its own prefix in front of.

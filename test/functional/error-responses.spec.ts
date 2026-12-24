@@ -91,6 +91,12 @@ class ListJsonError extends BadRequestError {
   }
 }
 
+class NullJsonError extends BadRequestError {
+  toJSON(): unknown {
+    return null;
+  }
+}
+
 class CyclicJsonError extends BadRequestError {
   toJSON(): unknown {
     const body: Record<string, unknown> = { secret: 'in a cycle' };
@@ -146,6 +152,11 @@ class JsonErrorController {
   @Get('/list-json')
   listJson(): never {
     throw new ListJsonError('A list.');
+  }
+
+  @Get('/null-json')
+  nullJson(): never {
+    throw new NullJsonError('Nothing.');
   }
 
   @Get('/number')
@@ -328,6 +339,9 @@ describe.each(drivers)('error responses on %s', (driver, create) => {
     it('sends a body of toJSON() that is no object as application/json', async () => {
       expect(await getJson('/errors/list-json', 'application/json; charset=utf-8')).toEqual(
         expect.objectContaining({ status: 400, body: ['first', 'second'] }),
+      );
+      expect(await getJson('/errors/null-json', 'application/json; charset=utf-8')).toEqual(
+        expect.objectContaining({ status: 400, body: null }),
       );
     });
 

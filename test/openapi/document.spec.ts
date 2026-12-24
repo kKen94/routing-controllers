@@ -1,5 +1,15 @@
 import { IsString } from '@kken94/class-validator';
-import { Body, Get, getMetadataArgsStorage, HeaderParam, JsonController, Post, QueryParam } from '../../src';
+import {
+  Body,
+  Get,
+  getMetadataArgsStorage,
+  HeaderParam,
+  JsonController,
+  Param,
+  Post,
+  Put,
+  QueryParam,
+} from '../../src';
 import { OpenAPI, routingControllersToSpec } from '../../src/openapi';
 import { mergeValue } from '../../src/openapi/utils/merge.util';
 import { defined } from '../utilities/defined';
@@ -185,6 +195,20 @@ describe('the merge rules of @OpenAPI(), the operation option and the document o
     ]);
   });
 
+  it('takes for operations only the methods of the paths that the document option gives', () => {
+    const health = {
+      get: { operationId: 'health', tags: ['Health'] },
+      // As JavaScript can give it.
+      post: null as never,
+      'x-probe': { operationId: 'health', tags: ['Probe'] },
+    };
+
+    const document = routingControllersToSpec({}, { document: { paths: { '/health': health } } });
+
+    // An extension is no operation: it gives no tag, and may repeat an operationId.
+    expect(document.tags).toEqual([{ name: 'Health' }]);
+  });
+
   it('adds the tags of the operations to the document in the order of their first use', async () => {
     @JsonController('/items')
     class ItemsController {
@@ -216,23 +240,37 @@ describe('the merge rules of @OpenAPI(), the operation option and the document o
   it('writes a default title and version, and the fields of an operation in the order of the specification', async () => {
     @JsonController('/items')
     class ItemsController {
-      @Get('/')
-      @OpenAPI({ 'x-rate-limit': 10, deprecated: true, description: 'All items' })
-      list() {
-        return;
+      @Put('/:id')
+      @OpenAPI({
+        'x-rate-limit': 10,
+        servers: [{ url: 'https://eu.example.com' }],
+        security: [],
+        deprecated: true,
+        callbacks: {},
+        externalDocs: { url: 'https://example.com/items' },
+        description: 'Changes an item',
+      })
+      update(@Param('id') id: string, @Body() item: object): unknown {
+        return { ...item, id };
       }
     }
 
     const document = await documentOf({ controllers: [ItemsController] });
 
     expect(document.info).toEqual({ title: '', version: '1.0.0' });
-    expect(Object.keys(defined(operationsById(document)['ItemsController.list'], 'The operation'))).toEqual([
+    expect(Object.keys(defined(operationsById(document)['ItemsController.update'], 'The operation'))).toEqual([
       'tags',
       'summary',
       'description',
+      'externalDocs',
       'operationId',
+      'parameters',
+      'requestBody',
       'responses',
+      'callbacks',
       'deprecated',
+      'security',
+      'servers',
       'x-rate-limit',
     ]);
   });

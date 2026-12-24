@@ -279,6 +279,7 @@ describe('container state shared by every copy', () => {
     ['missing options', () => ({ container: undefined, instances: new Map() })],
     ['options that are not an object', () => ({ container: undefined, options: null, instances: new Map() })],
     ['a container that is not an object', () => ({ container: 'typedi', options: {}, instances: new Map() })],
+    ['a container that is null', () => ({ container: null, options: {}, instances: new Map() })],
     ['a value that is not an object', () => 1],
   ])('refuses a state with %s, and leaves it in place', (_label, value) => {
     const found = value();

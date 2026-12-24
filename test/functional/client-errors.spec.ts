@@ -1,5 +1,5 @@
 import express from 'express';
-import type { NextFunction, Request, Response } from 'express';
+import type { Application, NextFunction, Request, Response } from 'express';
 import type { Context, Next } from 'koa';
 import { Authorized } from '../../src/decorators/authorized.decorator';
 import { Controller } from '../../src/decorators/controller.decorator';
@@ -12,8 +12,9 @@ import { Param } from '../../src/decorators/param.decorator';
 import { Res } from '../../src/decorators/res.decorator';
 import { UseAfter } from '../../src/decorators/use-after.decorator';
 import { UseBefore } from '../../src/decorators/use-before.decorator';
+import { createExecutor } from '../../src/driver/create-executor';
 import type { Action, RoutingControllersOptions } from '../../src/index';
-import { createExpressServer, useExpressServer } from '../../src/express';
+import { createExpressServer, ExpressDriver, useExpressServer } from '../../src/express';
 import type { ExpressMiddlewareInterface } from '../../src/express';
 import { createKoaServer } from '../../src/koa';
 import { drivers } from '../utilities/drivers';
@@ -187,6 +188,22 @@ describe.each(drivers)('client errors on %s', (_driver, create: ServerFactory) =
   it('keeps the generic 500 for a status that is not a 4xx, exposed or not', async () => {
     expect(await answer('/client-errors/server-status')).toEqual([500, SERVER_ERROR]);
     expect(await answer('/client-errors/exposed-server-status')).toEqual([500, SERVER_ERROR]);
+  });
+});
+
+describe.each(drivers)('a client error of a global middleware before the actions on %s', (_driver, create) => {
+  @Middleware({ type: 'before' })
+  class FailingBeforeMiddleware {
+    use(): never {
+      expiredToken();
+    }
+  }
+
+  const server = serve(() => create({ middlewares: [FailingBeforeMiddleware] }));
+
+  it('is answered with its status', async () => {
+    const response = await fetch(`${server.url}/no-action-here`);
+    expect([response.status, await response.json()]).toEqual([401, problem(401, 'UnauthorizedError')]);
   });
 });
 
@@ -405,8 +422,18 @@ describe('an error that Express raises before an action starts', () => {
     }
   }
 
-  describe('in an application that routing-controllers creates', () => {
-    const server = serve(() => createExpressServer({ controllers: [DecodedController] }));
+  describe.each([
+    ['createExpressServer', () => createExpressServer({ controllers: [DecodedController] })],
+    [
+      'a driver without an application of yours',
+      () => {
+        const driver = new ExpressDriver();
+        createExecutor(driver, { controllers: [DecodedController] });
+        return driver.app as Application;
+      },
+    ],
+  ])('in an application that %s creates', (_creator, create) => {
+    const server = serve(create);
 
     it('is answered with its status, without quoting the request or showing a stack', async () => {
       const response = await fetch(`${server.url}/decoded/%E0%A4%A`);

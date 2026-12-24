@@ -38,6 +38,10 @@ const numberLike = fc.oneof(
 const dateLike = fc.oneof(
   fc.string(),
   rfc3339Date.map(date => date.toISOString()),
+  // A date-time with a character before it, or after it.
+  fc
+    .tuple(fc.constantFrom('', ' ', '1', 'x'), rfc3339Date, fc.constantFrom('', ' ', '1', 'x'))
+    .map(([before, date, after]) => `${before}${date.toISOString()}${after}`),
   fc.stringMatching(/^\d{4}-\d{2}-\d{2}([Tt ]\d{2}:\d{2}:\d{2}(\.\d{1,4})?([Zz]|[+-]\d{2}:?\d{2})?)?$/),
 );
 

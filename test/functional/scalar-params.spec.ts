@@ -246,6 +246,13 @@ describe.each(drivers)('parameters of one value from a JSON body on %s', (_drive
     expect(await post('body-date', { value: true })).toEqual(invalid('value', 'date'));
   });
 
+  it('receive a null as it is: a missing value, which has no type to convert to', async () => {
+    for (const path of ['body-text', 'body-number', 'body-boolean']) {
+      expect(await post(path, { value: null })).toEqual({ status: 200, body: { value: null } });
+    }
+    expect(await post('body-numbers', { values: null })).toEqual({ status: 200, body: { values: null } });
+  });
+
   it('receive a single value of a list as a list of one, whatever its JSON type', async () => {
     expect(await post('body-numbers', { values: 5 })).toEqual({ status: 200, body: { values: [5] } });
     expect(await post('body-numbers', { values: '5' })).toEqual({ status: 200, body: { values: [5] } });

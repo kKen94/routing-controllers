@@ -142,8 +142,9 @@ describe('@State()', () => {
       error = thrown;
     }
     expect(error).toBeInstanceOf(ParamConfigurationError);
-    expect((error as ParamConfigurationError).problems[0]?.message).toContain(
-      '@State() reads the state of a Koa context, which Express does not have',
+    expect((error as ParamConfigurationError).problems[0]?.message).toBe(
+      '@State() reads the state of a Koa context, which Express does not have: keep the values of a request in ' +
+        'response.locals, and read them through @Res().',
     );
   });
 });

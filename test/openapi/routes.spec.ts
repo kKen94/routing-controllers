@@ -120,25 +120,48 @@ describe('routes of the document', () => {
 
     // Both routers accept sibling groups, and bind a request of one segment to the first group.
     it('documents sibling optional groups as the routers bind them', async () => {
-      @JsonController('/a')
+      @JsonController('/archive')
       class SiblingController {
-        @Get('{/:b}{/:c}')
-        get(@Param('b', { required: false }) b?: string, @Param('c', { required: false }) c?: string): unknown {
-          return { b: b ?? null, c: c ?? null };
+        @Get('{/:year}{/:month}')
+        get(
+          @Param('year', { required: false }) year?: string,
+          @Param('month', { required: false }) month?: string,
+        ): unknown {
+          return { year: year ?? null, month: month ?? null };
         }
       }
 
       const document = await documentOf({ controllers: [SiblingController] });
 
       expect(Object.entries(document.paths ?? {}).map(([path, item]) => [path, item.get?.operationId])).toEqual([
-        ['/a', 'SiblingController.get'],
-        ['/a/{b}', 'SiblingController.get_1'],
-        ['/a/{b}/{c}', 'SiblingController.get_2'],
+        ['/archive', 'SiblingController.get'],
+        ['/archive/{year}', 'SiblingController.get_1'],
+        ['/archive/{year}/{month}', 'SiblingController.get_2'],
       ]);
       for (const [, create] of drivers) {
         const server = await listen(create({ controllers: [SiblingController] }));
-        expect(await (await fetch(`${server.url}/a/x`)).json()).toEqual({ b: 'x', c: null });
-        expect(await (await fetch(`${server.url}/a/x/y`)).json()).toEqual({ b: 'x', c: 'y' });
+        expect(await (await fetch(`${server.url}/archive/2026`)).json()).toEqual({ year: '2026', month: null });
+        expect(await (await fetch(`${server.url}/archive/2026/12`)).json()).toEqual({ year: '2026', month: '12' });
+        await server.close();
+      }
+    });
+
+    it('documents the path that an optional parameter leaves, down to its slash', async () => {
+      @JsonController('/files')
+      class FileController {
+        @Get('/{:name}')
+        get(@Param('name', { required: false }) name?: string): unknown {
+          return { name: name ?? null };
+        }
+      }
+
+      const document = await documentOf({ controllers: [FileController] });
+
+      expect(Object.keys(document.paths ?? {})).toEqual(['/files/', '/files/{name}']);
+      for (const [, create] of drivers) {
+        const server = await listen(create({ controllers: [FileController] }));
+        expect(await (await fetch(`${server.url}/files/`)).json()).toEqual({ name: null });
+        expect(await (await fetch(`${server.url}/files/a`)).json()).toEqual({ name: 'a' });
         await server.close();
       }
     });
@@ -730,6 +753,7 @@ describe('routes of the document', () => {
       expect(tagOf('_User__PostsController')).toBe('User Posts');
       expect(tagOf('ÉtatsController')).toBe('États');
       expect(tagOf('Controller')).toBe('Controller');
+      expect(tagOf('ControllersController')).toBe('Controllers');
     });
   });
 });

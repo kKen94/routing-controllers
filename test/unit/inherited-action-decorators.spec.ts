@@ -100,6 +100,35 @@ describe('inherited action decorators (#1538)', () => {
     expect(actions[0]?.params.map(param => param.type)).toEqual(['body']);
   });
 
+  it('starts a new action where the route is declared again, with nothing of the action of the base', () => {
+    const middleware = (_request: any, _response: any, next: () => void) => next();
+    class Base {
+      @Post('/base/:id')
+      @HttpCode(201)
+      @UseBefore(middleware)
+      @Authorized('editor')
+      save(@Param('id') value: any) {
+        return value;
+      }
+    }
+    @JsonController()
+    class Child extends Base {
+      @Post('/override')
+      override save(value: any) {
+        return value;
+      }
+    }
+
+    const [action, ...others] = actionsOf(Child);
+
+    expect(others).toEqual([]);
+    expect(action?.route).toBe('/override');
+    expect(action?.successHttpCode).toBeUndefined();
+    expect(action?.uses).toEqual([]);
+    expect(action?.isAuthorizedUsed).toBe(false);
+    expect(action?.params).toEqual([]);
+  });
+
   it('keeps the route and parameters of the base when an override adds only @HttpCode (an edge case of #1558)', () => {
     class Base {
       @Post('/items/:id')

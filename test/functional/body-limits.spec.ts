@@ -148,7 +148,8 @@ describe.each(factories)('the limits of the request bodies on %s', (driver, crea
 
   // The options of @koa/bodyparser are not checked one by one; those of Express name its two parsers.
   it('stops at startup on a bodyParser option that does not hold the options of the parsers', () => {
-    const invalid: unknown[] = ['big', null, [], ...(driver === 'express' ? [{ limit: '1mb' }, { json: '1mb' }] : [])];
+    const ofExpress = [{ limit: '1mb' }, { json: '1mb' }, { json: {}, text: '1mb' }, { json: {}, urlencoded: {} }];
+    const invalid: unknown[] = ['big', null, [], ...(driver === 'express' ? ofExpress : [])];
     for (const bodyParser of invalid) {
       expect(() => create({ controllers: [], bodyParser })).toThrow(
         new TypeError(
@@ -159,6 +160,8 @@ describe.each(factories)('the limits of the request bodies on %s', (driver, crea
         ),
       );
     }
+    // An option without a value, as one that depends on the environment, gives the parser its defaults.
+    expect(() => create({ controllers: [], bodyParser: { json: undefined, text: {} } })).not.toThrow();
   });
 });
 

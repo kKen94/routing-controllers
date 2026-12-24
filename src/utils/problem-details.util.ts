@@ -29,13 +29,13 @@ export function statusTitle(status: number): string | undefined {
  * A problem details object of type 'about:blank': the status, its reason phrase as the title when it has one, the
  * detail when it says more than the title, and the name of the error.
  */
-export function problemDetails(status: number, name: string, detail?: string): ProblemDetails {
+export function problemDetails(status: number, name: string, detail = ''): ProblemDetails {
   const title = statusTitle(status);
   return {
     type: 'about:blank',
     ...(title === undefined ? {} : { title }),
     status,
-    ...(detail === undefined || detail === '' || detail === title ? {} : { detail }),
+    ...(detail === '' || detail === title ? {} : { detail }),
     name,
   };
 }

@@ -224,8 +224,9 @@ describe('the route composed from the prefix, the base route and the route of an
     [/^\/me$|^\/(\d+)$/, '/users', ['/users/me', '/users/me/', '/users/42', '/users/42/'], ['/usersme', '/me', '/42']],
     [/^\/(?:me|\d+)$/, '/users', ['/users/me', '/users/me/', '/users/42', '/users/42/'], ['/usersme', '/42']],
     [/^me$|^(\d+)$/, '/users/', ['/users/me', '/users/me/', '/users/42', '/users/42/'], ['/usersme', '/42']],
-    // The anchors inside a group stay: no path has another start there.
+    // The anchors inside a group stay: no path has another start there, and one that ends there has no slash after it.
     [/^(?:^\/me|\/all)$/, '/users', ['/users/all', '/users/all/'], ['/users/me', '/me']],
+    [/^\/(?:me$|all)$/, '/users', ['/users/me', '/users/all', '/users/all/'], ['/users/me/']],
     // An escaped `$` at the end is a character of the path, and the one after an escaped backslash is not.
     [/^\/price\$/, '/users', ['/users/price$', '/users/price$/'], ['/users/price', '/users/price/']],
     [/^\/price\$|^\/all$/, '/users', ['/users/price$', '/users/price$/', '/users/all/'], ['/users/price']],
@@ -625,6 +626,13 @@ describe('any string route', () => {
       }),
       { numRuns: 2000 },
     );
+  });
+});
+
+describe('the global middlewares', () => {
+  it('run without a prefix for every request, that of `OPTIONS *` too, whose target is no path', () => {
+    const isUnderPrefix = prefixMatcher('', true);
+    expect(['/', '/users', '*'].filter(isUnderPrefix)).toEqual(['/', '/users', '*']);
   });
 });
 

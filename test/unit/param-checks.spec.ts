@@ -777,7 +777,7 @@ describe('the startup check of the parameters', () => {
       });
     });
 
-    it('does not trust implicit conversion for an array, which has no class for its items', () => {
+    it('does not trust implicit conversion for a collection or an object type, which name no class', () => {
       class Line {
         @IsString()
         sku: string;
@@ -785,6 +785,15 @@ describe('the startup check of the parameters', () => {
       class Cart {
         @ValidateNested({ each: true })
         lines: Line[];
+
+        @ValidateNested({ each: true })
+        extras: Set<Line>;
+
+        @ValidateNested({ each: true })
+        gifts: Map<string, Line>;
+
+        @ValidateNested()
+        first: { sku: string };
       }
 
       @JsonController()
@@ -795,10 +804,13 @@ describe('the startup check of the parameters', () => {
         }
       }
 
-      expect(messagesOf([CartController], { plainToInstanceOptions: { enableImplicitConversion: true } })).toEqual([
-        'Cart.lines has @ValidateNested() but no class for its value, which would stay a plain object and fail or ' +
-          'skip its validation: add @Type(() => TheClass) to Cart.lines.',
-      ]);
+      expect(messagesOf([CartController], { plainToInstanceOptions: { enableImplicitConversion: true } })).toEqual(
+        ['lines', 'extras', 'gifts', 'first'].map(
+          property =>
+            `Cart.${property} has @ValidateNested() but no class for its value, which would stay a plain object and ` +
+            `fail or skip its validation: add @Type(() => TheClass) to Cart.${property}.`,
+        ),
+      );
     });
 
     it('trusts a type function that needs the value to choose the class, which startup cannot give it', () => {
@@ -899,6 +911,21 @@ describe('the startup check of the parameters', () => {
           },
         }),
       ).toEqual([]);
+      // The other way round, the class without rules is the one that class-transformer builds.
+      expect(
+        messagesOf([ShipmentController], {
+          plainToInstanceOptions: {
+            targetMaps: [
+              { target: Shipment, properties: { address: Address, origin: Address } },
+              { target: Shipment, properties: { address: Unchecked } },
+            ],
+          },
+        }),
+      ).toEqual([
+        'Unchecked, the class of Shipment.address, has no validation rules, so with forbidUnknownValues every request ' +
+          'with a value for it would get a 400 (unknownValue): add rules to Unchecked, or set ' +
+          '`validation: { forbidUnknownValues: false }`.',
+      ]);
     });
 
     it('reads only the own keys of a map in targetMaps, as class-transformer does', () => {

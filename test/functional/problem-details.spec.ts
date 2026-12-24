@@ -405,6 +405,12 @@ describe('the requests that Koa leaves without an answer, on a server that creat
         headers: { Allow: 'HEAD, GET, POST', 'Content-Type': 'application/problem+json' },
         body: problem(405, 'MethodNotAllowedError'),
       });
+      await fetch(`${formatted.url}/koa/users`, { method: 'PROPFIND' });
+      expect(formatter.mock.lastCall?.[2]).toEqual({
+        status: 501,
+        headers: { Allow: 'HEAD, GET, POST', 'Content-Type': 'application/problem+json' },
+        body: problem(501, 'HttpError'),
+      });
       expect(await answer(fetch(`${unhandled.url}/missing`))).toEqual({
         status: 404,
         type: 'text/plain; charset=utf-8',

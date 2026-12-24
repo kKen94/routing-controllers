@@ -240,6 +240,7 @@ describe('the OpenAPI document of the parameters with a schema', () => {
       })
       .meta({ id: 'Tag Node/x' });
     const OtherAddress = z.object({ street: z.string() }).meta({ id: 'Address' });
+    const ThirdAddress = z.object({ town: z.string() }).meta({ id: 'Address' });
     const NamedTag = z.object({ label: z.string() }).meta({ id: 'Tag' });
 
     @JsonController('/items')
@@ -257,6 +258,11 @@ describe('the OpenAPI document of the parameters with a schema', () => {
         return item;
       }
 
+      @Post('/third')
+      third(@Body({ schema: z.object({ holiday: ThirdAddress }) }) item: unknown): unknown {
+        return item;
+      }
+
       @Post('/again')
       again(@Body({ schema: z.object({ home: Address }) }) item: unknown): unknown {
         return item;
@@ -267,7 +273,7 @@ describe('the OpenAPI document of the parameters with a schema', () => {
     const operations = operationsById(document);
     const schemas = classSchemasOf(document);
 
-    expect(Object.keys(schemas).sort()).toEqual(['Address', 'Address2', 'Tag', 'Tag2', 'Tag_Node_x']);
+    expect(Object.keys(schemas).sort()).toEqual(['Address', 'Address2', 'Address3', 'Tag', 'Tag2', 'Tag_Node_x']);
     expect(schemas.Tag2).toEqual({
       type: 'object',
       properties: { label: { type: 'string' } },
@@ -285,6 +291,9 @@ describe('the OpenAPI document of the parameters with a schema', () => {
     });
     expect(requestBodyOf(operations['ItemController.other']).content['application/json']?.schema).toMatchObject({
       properties: { work: { $ref: '#/components/schemas/Address2' } },
+    });
+    expect(requestBodyOf(operations['ItemController.third']).content['application/json']?.schema).toMatchObject({
+      properties: { holiday: { $ref: '#/components/schemas/Address3' } },
     });
     expect(requestBodyOf(operations['ItemController.again']).content['application/json']?.schema).toMatchObject({
       properties: { home: { $ref: '#/components/schemas/Address' } },

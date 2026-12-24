@@ -1004,4 +1004,15 @@ describe('action parameters', () => {
 
     expect(response.status).toBe(400);
   });
+
+  it('@UploadedFiles when required is used accepts the files of the request', async () => {
+    const form = new FormData();
+    form.append('photos', new Blob(['first']), 'first.png');
+    form.append('photos', new Blob(['second']), 'second.png');
+
+    const response = await fetch(`${server.url}/photos-with-required`, { method: 'POST', body: form });
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('<html><body>first.png</body></html>');
+  });
 });

@@ -23,6 +23,7 @@ import {
   UnprocessableEntityError,
   UnsupportedMediaTypeError,
 } from '../../src';
+import * as library from '../../src';
 import { problem } from '../utilities/problems';
 
 // The error classes of the library: subclasses that work, names on the prototype, one
@@ -76,8 +77,51 @@ describe('the HTTP error classes', () => {
     expect(error).toBeInstanceOf(Parent);
     expect(error).toBeInstanceOf(HttpError);
     expect(error).toBeInstanceOf(Error);
-    // The name lives on the prototype, as in the forks: it is no field of each error, and JSON never copies it.
+    // The name lives on the prototype, as in the forks: it is no field of each error, and JSON never copies it. It is a
+    // property like the name of Error.prototype.
     expect(Object.hasOwn(error, 'name')).toBe(false);
+    expect(Object.getOwnPropertyDescriptor(ErrorClass.prototype, 'name')).toEqual({
+      ...Object.getOwnPropertyDescriptor(Error.prototype, 'name'),
+      value: name,
+    });
+  });
+
+  it('carry the marks that 1.x gives them, by which the copies of the library recognize their errors', () => {
+    const marks: Record<string, string> = {
+      HttpError: 'http-error',
+      BadRequestError: 'bad-request-error',
+      ForbiddenError: 'forbidden-error',
+      InternalServerError: 'internal-server-error',
+      MethodNotAllowedError: 'method-not-allowed-error',
+      NotAcceptableError: 'not-acceptable-error',
+      NotFoundError: 'not-found-error',
+      PayloadTooLargeError: 'payload-too-large-error',
+      UnauthorizedError: 'unauthorized-error',
+      UnprocessableEntityError: 'unprocessable-entity-error',
+      UnsupportedMediaTypeError: 'unsupported-media-type-error',
+      AccessDeniedError: 'access-denied-error',
+      AuthorizationCheckerNotDefinedError: 'authorization-checker-not-defined-error',
+      AuthorizationRequiredError: 'authorization-required-error',
+      CurrentUserCheckerNotDefinedError: 'current-user-checker-not-defined-error',
+      ParamConfigurationError: 'param-configuration-error',
+      ParamDepthExceededError: 'param-depth-exceeded-error',
+      ParamNormalizationError: 'param-normalization-error',
+      ParamRequiredError: 'param-required-error',
+      ParamSchemaError: 'param-schema-error',
+      ParamValidationError: 'param-validation-error',
+      ParameterParseJsonError: 'parameter-parse-json-error',
+      ResponseValidationError: 'response-validation-error',
+    };
+    const found = Object.entries(library)
+      .map(([name, value]) => [name, (value as { prototype?: unknown }).prototype] as const)
+      .filter(([, prototype]) => prototype instanceof Error)
+      .map(([name, prototype]) => [name, Object.getOwnPropertySymbols(prototype).map(key => Symbol.keyFor(key))]);
+
+    expect(Object.fromEntries(found)).toEqual(
+      Object.fromEntries(
+        Object.entries(marks).map(([name, mark]) => [name, [`@kken94/routing-controllers.${mark}.v1`]]),
+      ),
+    );
   });
 
   it.each(httpErrors)('%p has one stack, which starts with its name and its message (#29)', ErrorClass => {
@@ -158,6 +202,17 @@ describe('the subclasses of the application (#5)', () => {
     }
   }
 
+  class AssignedError extends HttpError {
+    constructor() {
+      super(402);
+      this.name = 'PaymentError';
+    }
+  }
+
+  class DeclaredError extends HttpError {
+    override name = 'PaymentError';
+  }
+
   class LegacyError extends HttpError {
     constructor() {
       super(409, 'Conflict.');
@@ -184,6 +239,8 @@ describe('the subclasses of the application (#5)', () => {
     expect(error.toProblemDetails()).toEqual(problem(404, 'NotFoundError', 'User 7 was not found.'));
     expect(new QuotaError().toProblemDetails()).toEqual(problem(429, 'QuotaError', 'Too many requests.'));
     expect(new NotFoundError('Not Found').toProblemDetails()).toEqual(problem(404, 'NotFoundError'));
+    // A status without a reason phrase has no title.
+    expect(Object.keys(new HttpError(499).toProblemDetails())).toEqual(['type', 'status', 'name']);
   });
 
   it('take the name of their class when they extend HttpError, and else the name of the class they extend', () => {
@@ -192,6 +249,16 @@ describe('the subclasses of the application (#5)', () => {
     expect(new UserNotFoundError('7').name).toBe('NotFoundError');
     expect(new NamedError('Wrong.').name).toBe('NamedError');
     expect(new NamedError('Wrong.').stack?.split('\n')[0]).toBe('NamedError: Wrong.');
+  });
+
+  it('have no instance among the values that are no object', () => {
+    const values: unknown[] = [undefined, null, 'Not Found', 404];
+    expect(values.filter(value => value instanceof HttpError || value instanceof ParamConfigurationError)).toEqual([]);
+  });
+
+  it('can give their errors another name, in the constructor or in a field', () => {
+    expect(new AssignedError().name).toBe('PaymentError');
+    expect(new DeclaredError(402).name).toBe('PaymentError');
   });
 
   it('keep working when they still call Object.setPrototypeOf', () => {
@@ -246,13 +313,13 @@ describe('the parameter errors', () => {
     const errors = [
       failure('email', { isEmail: 'email must be an email' }),
       failure('address', {}, [failure('street', { isString: 'street must be a string' })]),
-      failure('0', {}, [failure('name', { minLength: 'too short', isString: 'not a string' })]),
+      failure('12', {}, [failure('name', { minLength: 'too short', isString: 'not a string' })]),
     ];
 
     const error = new ParamValidationError(param('body'), errors);
 
     expect(error.message).toBe(
-      'Request body is invalid: email (isEmail), address.street (isString), [0].name (minLength, isString)',
+      'Request body is invalid: email (isEmail), address.street (isString), [12].name (minLength, isString)',
     );
     expect(error.errors).toBe(errors);
     expect(error.httpCode).toBe(400);
@@ -263,14 +330,15 @@ describe('the parameter errors', () => {
     const errors = [
       failure('', { samePasswords: 'the passwords must match' }),
       failure('bad\nname', { whitelistValidation: 'property bad\nname should not exist' }),
+      failure('2nd', { whitelistValidation: 'property 2nd should not exist' }),
       failure(long, { whitelistValidation: 'property should not exist' }),
     ];
 
     const error = new ParamValidationError(param('query', 'filter'), errors);
 
     expect(error.message).toBe(
-      `Query parameter "filter" is invalid: samePasswords, ["bad\\nname"] (whitelistValidation), ${'x'.repeat(64)}... ` +
-        '(whitelistValidation)',
+      `Query parameter "filter" is invalid: samePasswords, ["bad\\nname"] (whitelistValidation), ["2nd"] ` +
+        `(whitelistValidation), ${'x'.repeat(64)}... (whitelistValidation)`,
     );
     expect(error.message).not.toContain('\n');
   });
@@ -294,6 +362,7 @@ describe('the parameter errors', () => {
 
     expect(error.message).toMatch(/field9 \(isString\) and 3 more$/);
     expect(error.message).not.toContain('field10');
+    expect(new ParamValidationError(param('body'), errors.slice(0, 10)).message).toMatch(/field9 \(isString\)$/);
   });
 
   it('ParamValidationError sends its errors, and the name of a named parameter, as JSON', () => {

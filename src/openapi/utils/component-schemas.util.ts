@@ -86,8 +86,8 @@ export function componentSchemas(
 }
 
 /**
- * The schemas of the two directions, sorted by name: a response schema that differs from the request schema of its
- * class under its other name.
+ * The schemas of the two directions: a response schema that differs from the request schema of its class under its
+ * other name.
  */
 function joinSchemas(
   inputSchemas: Record<string, SchemaObject>,
@@ -103,9 +103,9 @@ function joinSchemas(
           'another schema already has: rename one of the classes.',
       );
     }
-    if (!schemas.has(renamed)) schemas.set(renamed, schema);
+    schemas.set(renamed, schema);
   }
-  return Object.fromEntries([...schemas].sort(([a], [b]) => (a < b ? -1 : 1)));
+  return Object.fromEntries(schemas);
 }
 
 /**

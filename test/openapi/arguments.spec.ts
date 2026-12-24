@@ -90,10 +90,12 @@ describe('arguments of the openapi entry', () => {
           'gives; it got number.',
       ),
     );
-    // The types refuse null options, and the test gives them on purpose, as JavaScript can.
-    expect(() => ResponseSchema(String, null as never)).toThrow(
-      new TypeError('The options of @ResponseSchema() must be an object.'),
-    );
+    // The types refuse such options, and the test gives them on purpose, as JavaScript can.
+    for (const options of [null, 201, 'text/csv']) {
+      expect(() => ResponseSchema(String, options as never)).toThrow(
+        new TypeError('The options of @ResponseSchema() must be an object.'),
+      );
+    }
     expect(() => ResponseSchema(String, { statusCode: 600 })).toThrow(
       new TypeError(
         "The statusCode '600' of @ResponseSchema() is not a status of OpenAPI: give a code from 100 to 599, a range " +

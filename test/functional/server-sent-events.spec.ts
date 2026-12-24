@@ -162,6 +162,7 @@ describe.each(drivers)('the server-sent events of an action on %s', (driver, cre
     text: () => 'data: 1\n\n',
     bytes: () => Buffer.from('data: 1\n\n'),
     null: () => null,
+    undefined: () => undefined,
   };
 
   @JsonController('/results')
@@ -292,6 +293,7 @@ describe.each(drivers)('the server-sent events of an action on %s', (driver, cre
       expect([response.status, await response.text()]).toEqual([200, 'data: 1\n\n']);
     }
     expect((await fetch(`${server.url}/results/null`)).status).toBe(204);
+    expect((await fetch(`${server.url}/results/undefined`)).status).toBe(404);
   });
 
   it('answer a first value that is no event as an error of a JSON action', async () => {

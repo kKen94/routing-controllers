@@ -24,11 +24,25 @@ describe('MetadataArgsStorage', () => {
       }
     }
 
+    @JsonController()
+    class ArchiveController {
+      @Get('/archive')
+      @HttpCode(203)
+      list(): string {
+        return 'archive';
+      }
+    }
+
     const handlers = getMetadataArgsStorage().filterResponseHandlersWithTargetAndMethod(ItemController, 'list');
 
     expect(handlers.map(({ type, value }) => [type, value])).toEqual([
       ['content-type', 'application/vnd.items+json'],
       ['success-code', 201],
     ]);
+    expect(
+      getMetadataArgsStorage()
+        .filterResponseHandlersWithTargetAndMethod(ArchiveController, 'list')
+        .map(({ value }) => value),
+    ).toEqual([203]);
   });
 });

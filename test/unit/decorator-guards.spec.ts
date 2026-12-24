@@ -213,6 +213,19 @@ describe('decorator guards', () => {
       );
     });
 
+    it('rejects a controller decorator on a static member and on a parameter of the constructor', () => {
+      for (const [key, third, place] of [
+        ['method', methodDescriptor, 'the static method Target.method'],
+        ['property', undefined, 'the static property Target.property'],
+        [undefined, 0, 'parameter 0 of the constructor of Target'],
+      ] as const) {
+        expect(() => apply(JsonController(), Target, key, third)).toThrow(
+          new TypeError(`@JsonController() decorates classes, not ${place}.`),
+        );
+      }
+      expect(getMetadataArgsStorage().controllers).toHaveLength(0);
+    });
+
     it('rejects a second prefix on a class, whose first one it keeps', () => {
       const [Anonymous] = [class {}];
       for (const [cls, name] of [

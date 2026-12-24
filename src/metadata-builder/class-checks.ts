@@ -80,7 +80,7 @@ class ClassChecker {
     const rules = storage.getTargetValidationMetadatas(cls);
     const objectRules = storage.getTargetObjectValidationMetadatas(cls);
     const needsRules = validation !== undefined && validation.forbidUnknownValues !== false;
-    if (needsRules && rules.length + objectRules.length === 0) this.problems.push(noRules(nameOf(cls), role));
+    if (needsRules && rules.length === 0 && objectRules.length === 0) this.problems.push(noRules(nameOf(cls), role));
     for (const [property, ofProperty] of storage.groupByPropertyName(rules)) {
       const nested = [...new Set(ofProperty.flatMap(rule => nestedClassesOf(rule)))];
       const classes = nested.flatMap(named => named ?? this.classesOf(cls, property));
