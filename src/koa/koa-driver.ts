@@ -254,8 +254,9 @@ export class KoaDriver extends BaseDriver {
     // wrote on the Node.js response. Nothing is left to set, and a NotFoundError for an undefined result would replace
     // its answer.
     if (
-      (result !== undefined && result !== null && (result === options.response || result === context)) ||
-      (result === undefined && context.body !== undefined && context.body !== null) ||
+      result === options.response ||
+      result === context ||
+      (result === undefined && context.body !== undefined) ||
       context.headerSent ||
       context.respond === false
     ) {

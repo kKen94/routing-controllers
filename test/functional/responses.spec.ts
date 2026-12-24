@@ -13,6 +13,7 @@ import { Location } from '../../src/decorators/location.decorator';
 import { QueryParam } from '../../src/decorators/query-param.decorator';
 import { Redirect } from '../../src/decorators/redirect.decorator';
 import { Res } from '../../src/decorators/res.decorator';
+import { UseAfter } from '../../src/decorators/use-after.decorator';
 import { BadRequestError } from '../../src/http-error/bad-request-error';
 import { HttpError } from '../../src/http-error/http-error';
 import type { AnyClass } from '../../src/index';
@@ -202,6 +203,17 @@ class ErrorController {
     return 'a,b';
   }
 
+  // On Koa, the headers of the action are set by the time its after middlewares run.
+  @Get('/headers-after')
+  @Header('Cache-Control', 'public, max-age=86400')
+  @Location('/reports/1')
+  @UseAfter(() => {
+    throw new Error('the log failed');
+  })
+  failingAfter(): string {
+    return 'a,b';
+  }
+
   @Get('/no-reason')
   noReason(): Promise<string> {
     // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- a failure without a reason is the case under test
@@ -261,6 +273,13 @@ function answeringController(driver: string): AnyClass {
         return undefined;
       }
 
+      // The response goes out on a later turn, as that of a proxy does.
+      @Get('/returned')
+      returned(@Res() response: ExpressResponse): ExpressResponse {
+        setImmediate(() => response.json({ manual: true }));
+        return response;
+      }
+
       @Get('/other')
       otherResult(@Res() response: ExpressResponse): string {
         response.status(201).send('sent by the action');
@@ -281,6 +300,25 @@ function answeringController(driver: string): AnyClass {
     undefinedResult(@Ctx() context: Context): undefined {
       context.body = { manual: true };
       return undefined;
+    }
+
+    @Get('/returned')
+    returned(@Ctx() context: Context): Context {
+      context.body = { manual: true };
+      return context;
+    }
+
+    // Koa answers a null body with a 204.
+    @Get('/null')
+    nullBody(@Ctx() context: Context): undefined {
+      context.body = null;
+      return undefined;
+    }
+
+    @Get('/replaced')
+    replacedBody(@Ctx() context: Context): unknown {
+      context.body = { manual: true };
+      return { returned: true };
     }
 
     @Get('/other')
@@ -402,6 +440,25 @@ describe.each(drivers)('responses on %s', (driver, create) => {
       expect(await response.json()).toEqual({ manual: true });
     });
 
+    it('keeps the answer of an action that returns the response of Express, or the context of Koa', async () => {
+      const response = await fetch(`${server.url}/answered/returned`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ manual: true });
+    });
+
+    if (driver === 'koa') {
+      it('answers a 204 for an action that sets a null body and returns nothing', async () => {
+        const response = await fetch(`${server.url}/answered/null`);
+        expect(response.status).toBe(204);
+      });
+
+      it('sends the result of an action rather than the body that it set before', async () => {
+        const response = await fetch(`${server.url}/answered/replaced`);
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({ returned: true });
+      });
+    }
+
     it('keeps the answer of an action that sent it and then failed', async () => {
       const response = await fetch(`${server.url}/answered/failed`);
       expect(response.status).toBe(201);
@@ -466,6 +523,15 @@ describe.each(drivers)('responses on %s', (driver, create) => {
       expect(response.headers.get('cache-control')).toBe('no-store');
       expect(response.headers.get('location')).toBeNull();
     });
+
+    if (driver === 'koa') {
+      it('leave them out when an after middleware fails too, before the response goes out', async () => {
+        const response = await fetch(`${server.url}/errors/headers-after`);
+        expect(response.status).toBe(500);
+        expect(response.headers.get('cache-control')).toBe('no-store');
+        expect(response.headers.get('location')).toBeNull();
+      });
+    }
 
     it('do not change the headers of a success', async () => {
       const response = await fetch(`${server.url}/errors/headers-ok`, { redirect: 'manual' });

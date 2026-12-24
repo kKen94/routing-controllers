@@ -144,6 +144,7 @@ wrote one.
 - An `ObjectId`, a decimal or a date of a library in a result goes out as its `toJSON()` writes it, and a `bigint` as
   its digits.
 - A result without a prototype, such as a row of `node:sqlite`, goes through class-transformer.
+- Koa: an action that sets `ctx.body = null` and returns nothing answers a 204. It was a 404.
 - An `errorFormatter` receives a body that can always be written as JSON, however deep its values are nested.
 - A malformed parameter in the `Content-Type` of an `errorFormatter`, such as `text/csv; é=1`, is left out. Express
   answered with an HTML page of its own.
