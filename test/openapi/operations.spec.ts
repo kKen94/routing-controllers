@@ -143,12 +143,17 @@ describe('operations', () => {
         @IsInt()
         slug: number;
 
+        // Every segment of a path has a value, whatever the class says.
+        @IsOptional()
+        @IsInt()
+        page?: number;
+
         @IsString()
         notInPath: string;
       }
       @JsonController('/posts')
       class PostsController {
-        @Get('/:id/:slug/:other')
+        @Get('/:id/:slug/:page/:other')
         get(@Params() params: PathParams, @Param('slug') slug: string) {
           return [params, slug];
         }
@@ -159,6 +164,7 @@ describe('operations', () => {
       expect(operations['PostsController.get']?.parameters).toEqual([
         { name: 'id', in: 'path', required: true, schema: { type: 'integer' } },
         { name: 'slug', in: 'path', required: true, schema: { type: 'string' } },
+        { name: 'page', in: 'path', required: true, schema: { type: ['integer', 'null'] } },
         { name: 'other', in: 'path', required: true, schema: { type: 'string' } },
       ]);
     });

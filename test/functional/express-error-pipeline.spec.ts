@@ -177,6 +177,46 @@ describe('the default error handler of Express', () => {
     expect(await response.text()).toBe('Internal Server Error');
   });
 
+  it('gives an error to the error middleware functions of the action, which have four parameters', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Express recognizes an error handler by its four parameters.
+    const answering = (error: unknown, _request: Request, response: Response, _next: NextFunction): void => {
+      response.status(418).json({ answeredBy: 'the action', status: (error as HttpError).httpCode });
+    };
+
+    @JsonController('/functions')
+    class FunctionsController {
+      @Get('/before')
+      @UseBefore(() => {
+        throw new BadRequestError('Rejected before the action');
+      }, answering)
+      before(): string {
+        return 'never';
+      }
+
+      @Get('/after')
+      @UseAfter(answering)
+      after(): string {
+        throw new NotFoundError('Nothing here');
+      }
+
+      @Get('/ok')
+      @UseBefore(answering)
+      ok(): string {
+        return 'ok';
+      }
+    }
+
+    server = await listenCounting(createExpressServer({ controllers: [FunctionsController] }));
+    for (const [path, status] of [
+      ['before', 400],
+      ['after', 404],
+    ] as const) {
+      const response = await fetch(`${server.url}/functions/${path}`);
+      expect([response.status, await response.json()]).toEqual([418, { answeredBy: 'the action', status }]);
+    }
+    expect(await (await fetch(`${server.url}/functions/ok`)).json()).toBe('ok');
+  });
+
   it('passes on the rejection of an error middleware of the action', async () => {
     class RejectingErrorHandler implements ExpressErrorMiddlewareInterface {
       error(): Promise<void> {

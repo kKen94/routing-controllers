@@ -260,6 +260,13 @@ describe('a client error that an Express middleware function passes to next', ()
     server(): string {
       return 'never';
     }
+
+    // A middleware after the action checks no request, even when the action left the answer to it.
+    @Get('/after')
+    @UseAfter(expiredJwt)
+    after(@Res() response: Response): Response {
+      return response;
+    }
   }
 
   const server = serve(() => createExpressServer({ controllers: [PassedController] }));
@@ -272,6 +279,12 @@ describe('a client error that an Express middleware function passes to next', ()
 
   it('leaves another error to the generic 500', async () => {
     const response = await fetch(`${server.url}/passed/server`);
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual(SERVER_ERROR);
+  });
+
+  it('leaves the error of a middleware after the action to the generic 500', async () => {
+    const response = await fetch(`${server.url}/passed/after`);
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual(SERVER_ERROR);
   });
@@ -292,12 +305,6 @@ describe('a client error that an Express middleware class passes to next', () =>
     }
   }
 
-  class LateClientError implements ExpressMiddlewareInterface {
-    use(_request: Request, _response: Response, next: NextFunction): void {
-      next(clientError('UnauthorizedError', 401, 'jwt expired'));
-    }
-  }
-
   @JsonController('/passed-by-class')
   class PassedByClassController {
     @Get('/client')
@@ -312,10 +319,8 @@ describe('a client error that an Express middleware class passes to next', () =>
       return 'never';
     }
 
-    // A middleware after the action checks no request: its error keeps the generic 500, even when the action left the
-    // answer to it.
     @Get('/after')
-    @UseAfter(LateClientError)
+    @UseAfter(ExpiredJwt)
     after(@Res() response: Response): Response {
       return response;
     }
