@@ -319,7 +319,7 @@ export class ExpressDriver extends BaseDriver {
 
     // The action answered through @Res(): it returned the response, or sent it and returned anything else. There is
     // nothing left to send, and a NotFoundError for an undefined result would write on a response already sent.
-    if ((result !== undefined && result === response) || response.headersSent) {
+    if (result === response || response.headersSent) {
       next();
       return;
     }

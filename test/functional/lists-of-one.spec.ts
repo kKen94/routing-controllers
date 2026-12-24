@@ -14,6 +14,7 @@ import {
 import express from 'express';
 import {
   Body,
+  BodyParam,
   CookieParams,
   Get,
   HeaderParams,
@@ -188,6 +189,11 @@ class OthersController {
   body(@Body(FORMS) values: OtherValues): unknown {
     return values;
   }
+
+  @Post('/nested')
+  nested(@BodyParam('nested', FORMS) nested: NestedTags): unknown {
+    return { nested };
+  }
 }
 
 @Middleware({ type: 'before' })
@@ -314,5 +320,10 @@ describe.each(uploadDrivers)('a single value where the class expects a list on %
 
     expect(await form('nested[tags][]=a')).toEqual({ status: 200, body: { nested: { tags: ['a'] } } });
     expect((await form('nested[tags]=a')).body.detail).toBe('Request body is invalid: nested.tags (isArray)');
+    // An object that a @BodyParam() reads is inside the form too.
+    const body = new URLSearchParams('nested[tags]=a');
+    expect((await send('/others/nested', { method: 'POST', body })).body.detail).toBe(
+      'Body parameter "nested" is invalid: tags (isArray)',
+    );
   });
 });

@@ -110,9 +110,11 @@ describe('arguments of the openapi entry', () => {
     expect(() => ResponseSchema(String, { statusCode: {} as never })).toThrow(
       /^The statusCode of type object of @ResponseSchema\(\) is not a status of OpenAPI/,
     );
-    expect(() => ResponseSchema(String, { contentType: '' })).toThrow(
-      new TypeError('The contentType of @ResponseSchema() must be a media type, such as application/json.'),
-    );
+    for (const contentType of ['', 1 as never]) {
+      expect(() => ResponseSchema(String, { contentType })).toThrow(
+        new TypeError('The contentType of @ResponseSchema() must be a media type, such as application/json.'),
+      );
+    }
     expect(() => ResponseSchema(String, { description: 1 as never })).toThrow(
       new TypeError('The description of @ResponseSchema() must be a string.'),
     );

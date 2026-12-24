@@ -108,9 +108,10 @@ export function checkPriority(decorator: string, priority: number | undefined): 
  * @param role - What the decorator takes, such as 'middleware'.
  */
 export function checkAttached(decorator: string, role: string, values: readonly unknown[]): void {
-  const other = values.find(value => typeof value !== 'function');
-  if (values.every(value => typeof value === 'function')) return;
-  throw new TypeError(`${decorator} takes ${role} classes and functions, not ${kindOf(other)}.`);
+  // The value may be undefined, so that its place in the list tells whether there is one.
+  const other = values.findIndex(value => typeof value !== 'function');
+  if (other === -1) return;
+  throw new TypeError(`${decorator} takes ${role} classes and functions, not ${kindOf(values[other])}.`);
 }
 
 /**

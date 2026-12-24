@@ -493,7 +493,7 @@ describe('notFoundHandler on Express', () => {
   it('shapes the 404 with the errorFormatter it receives', async () => {
     const errorFormatter: ErrorFormatter = (error, action, response) => ({
       ...response,
-      body: { ...(response.body as object), path: (action.request as Request).path, known: error instanceof Error },
+      body: { ...(response.body as object), path: (action.request as Request).path, message: (error as Error).message },
     });
     const app = useExpressServer(express(), { controllers: [ExpressActions], errorFormatter });
     app.use(notFoundHandler({ errorFormatter }));
@@ -502,14 +502,14 @@ describe('notFoundHandler on Express', () => {
       expect((await answer(fetch(`${server.url}/elsewhere`))).body).toEqual({
         ...problem(404, 'NotFoundError'),
         path: '/elsewhere',
-        known: true,
+        message: 'Not Found',
       });
     } finally {
       await server.close();
     }
   });
 
-  it('leaves a response under way to the step that started it', async () => {
+  it('leaves a response under way to the steps that write it', async () => {
     const app = express();
     app.use((_request: Request, response: Response, next: NextFunction) => {
       response.status(200).write('started');
@@ -517,10 +517,13 @@ describe('notFoundHandler on Express', () => {
       setImmediate(() => response.end(', then ended'));
     });
     app.use(notFoundHandler());
+    app.use((_request: Request, response: Response) => {
+      response.write(', went on');
+    });
     const server = await listen(app);
     try {
       const response = await fetch(`${server.url}/anything`);
-      expect([response.status, await response.text()]).toEqual([200, 'started, then ended']);
+      expect([response.status, await response.text()]).toEqual([200, 'started, went on, then ended']);
     } finally {
       await server.close();
     }

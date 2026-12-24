@@ -6,6 +6,7 @@ import { Controller } from '../../src/decorators/controller.decorator';
 import { Ctx } from '../../src/decorators/ctx.decorator';
 import { Get } from '../../src/decorators/get.decorator';
 import { JsonController } from '../../src/decorators/json-controller.decorator';
+import { Res } from '../../src/decorators/res.decorator';
 import { UseAfter } from '../../src/decorators/use-after.decorator';
 import { BadRequestError } from '../../src/http-error/bad-request-error';
 import { InternalServerError } from '../../src/http-error/internal-server-error';
@@ -185,6 +186,40 @@ describe('late errors on Express', () => {
     expect(late).toEqual([]);
   });
 
+  it('reports nothing for an action that answers by itself, whose response is left as it is', async () => {
+    @JsonController('/own')
+    class AnsweringController {
+      // It returns the response, which it sends on a later turn, as a proxy does.
+      @Get('/returned')
+      returned(@Res() response: ExpressResponse): ExpressResponse {
+        setImmediate(() => response.end('by the action'));
+        return response;
+      }
+
+      @Get('/sent')
+      sent(@Res() response: ExpressResponse): void {
+        response.end('by the action');
+      }
+
+      @Get('/sent/value')
+      sentValue(@Res() response: ExpressResponse): string {
+        response.end('by the action');
+        return 'ignored';
+      }
+    }
+    const late: unknown[] = [];
+    server = await listen(
+      createExpressServer({ controllers: [AnsweringController], onLateError: error => late.push(error) }),
+    );
+    for (const path of ['returned', 'sent', 'sent/value']) {
+      const response = await fetch(`${server.url}/own/${path}`);
+      expect([response.status, await response.text()]).toEqual([200, 'by the action']);
+      expect(response.headers.get('content-type')).toBeNull();
+    }
+    await new Promise(resolve => setImmediate(resolve));
+    expect(late).toEqual([]);
+  });
+
   it('sends nothing more of a stream that goes on after its error', async () => {
     @Controller('/going-on')
     class GoingOnController {
@@ -347,9 +382,24 @@ describe('late errors on Koa', () => {
     // The action answers on the Node.js response itself, on a later turn, as a proxy does.
     @Get('/later')
     later(@Ctx() context: Context): Context {
+      this.answerLater(context);
+      return context;
+    }
+
+    @Get('/later/nothing')
+    laterNothing(@Ctx() context: Context): void {
+      this.answerLater(context);
+    }
+
+    @Get('/later/failed')
+    laterFailed(@Ctx() context: Context): void {
+      this.answerLater(context);
+      throw new BadRequestError('The action failed.');
+    }
+
+    private answerLater(context: Context): void {
       context.respond = false;
       setImmediate(() => context.res.writeHead(200, { 'Content-Type': 'text/plain' }).end('answered later'));
-      return context;
     }
   }
 
@@ -366,6 +416,17 @@ describe('late errors on Koa', () => {
 
     expect(late).toEqual([new BadRequestError('The after middleware failed.')]);
     expect(errorFormatter).not.toHaveBeenCalled();
+  });
+
+  it('gives the failure of an action that answers later by itself to onLateError', async () => {
+    const late: unknown[] = [];
+    server = await listen(createKoaServer({ controllers: [LateController], onLateError: error => late.push(error) }));
+
+    const response = await fetch(`${server.url}/late/later/failed`);
+    expect([response.status, await response.text()]).toEqual([200, 'answered later']);
+    await lateErrorsReach(late, 1);
+
+    expect(late).toEqual([new BadRequestError('The action failed.')]);
   });
 
   it('reports nothing for the responses that the action or a step after the routes write later themselves', async () => {
@@ -388,6 +449,7 @@ describe('late errors on Koa', () => {
 
     for (const [path, status, text] of [
       ['/late/later', 200, 'answered later'],
+      ['/late/later/nothing', 200, 'answered later'],
       ['/raw/later', 200, 'answered later'],
       ['/raw/missing', 404, 'missing here'],
     ] as const) {

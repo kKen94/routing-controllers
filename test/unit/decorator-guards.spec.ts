@@ -194,6 +194,10 @@ describe('decorator guards', () => {
           new TypeError(`${name} takes ${role} classes and functions, not ${given}.`),
         );
       }
+      // The wrong value is named, wherever it is in the list.
+      expect(() => UseBefore(() => undefined, attached)(AttachedController)).toThrow(
+        new TypeError(`@UseBefore() takes middleware classes and functions, not ${given}.`),
+      );
       expect(getMetadataArgsStorage().uses).toHaveLength(0);
       expect(getMetadataArgsStorage().useInterceptors).toHaveLength(0);
     });
@@ -270,6 +274,18 @@ describe('decorator guards', () => {
         ),
       ).toThrow(
         new TypeError('@UseBefore() decorates controllers and their methods, not the property Target.property.'),
+      );
+    });
+
+    it('rejects a class-or-method decorator on a static property, and on a parameter of the constructor', () => {
+      // Both get the class itself, as a decorator of the class does.
+      expect(() => apply(Authorized(), Target, 'property', undefined)).toThrow(
+        new TypeError(
+          '@Authorized() decorates controllers and their methods, not the static property Target.property.',
+        ),
+      );
+      expect(() => apply(Authorized(), Target, undefined, 0)).toThrow(
+        /^@Authorized\(\) decorates controllers and their methods, not /,
       );
     });
 

@@ -212,6 +212,22 @@ describe('the startup check of the classes', () => {
     ]);
   });
 
+  it('asks for the classes of the values of a property in a class that is itself a subtype', () => {
+    @Discriminator({ property: 'kind', subTypes: () => [{ name: 'holding', value: Holding }] })
+    abstract class Base {}
+    class Holding extends Base {
+      @ValidateNested()
+      @Type(() => Object, { discriminator: { property: 'type', subTypes: [] } })
+      held!: object;
+    }
+
+    expect(problemsOf(Base)).toEqual([
+      expect.stringMatching(
+        /Holding.held: the discriminator "type" has no subtypes: add the classes of its values to its subTypes\.$/,
+      ),
+    ]);
+  });
+
   it('asks for the classes of the values when the class with the discriminator names none', () => {
     @Discriminator({ property: 'kind', subTypes: () => [] })
     abstract class Empty {}
