@@ -2,6 +2,9 @@
 // SHA, with its version in a comment, such as `actions/checkout@<40 hexadecimal digits> # v7.0.1`: a tag or a branch
 // can be moved to other code, a commit cannot, and the comment tells which release the commit is. A Docker image is
 // pinned by its digest, and an action of this repository (`./…`) needs no pin.
+//
+// Checks too that CI runs every part of `npm run verify`, which CD runs on the tag of a release: a tag cannot be moved,
+// so a part that only CD runs would find its first failure when the version is already lost.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,4 +53,19 @@ if (problems.length > 0) {
   console.error(`Pin every action to a full commit SHA with its version in a comment:\n${problems.join('\n')}`);
   process.exit(1);
 }
-console.log(`The ${count} uses of actions in ${files.length} files are pinned to commits with their versions.`);
+
+/** @type {{ scripts: { verify: string } }} */
+const { scripts } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+const steps = readFileSync(join(folder, 'continuous-integration-workflow.yml'), 'utf8')
+  .split('\n')
+  .map(line => /^\s+- run: (?:npm run|node --run) (\S+)$/.exec(line)?.[1]);
+const parts = scripts.verify.split(' && ').map(part => part.replace(/^npm run /, ''));
+const missing = parts.filter(part => !steps.includes(part));
+if (missing.length > 0) {
+  console.error(`CI does not run these parts of npm run verify, which CD runs: ${missing.join(', ')}`);
+  process.exit(1);
+}
+console.log(
+  `The ${count} uses of actions in ${files.length} files are pinned to commits with their versions, and CI runs the ` +
+    `${parts.length} parts of npm run verify.`,
+);

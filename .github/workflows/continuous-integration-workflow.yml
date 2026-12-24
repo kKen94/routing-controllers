@@ -33,6 +33,7 @@ jobs:
       - run: npm run knip
       - run: npm run check:actions
       - run: npm run check:changelog
+      - run: npm run check:documents
       - run: npm run typecheck
       - run: npm run docs
   audit:
@@ -118,6 +119,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build
       - run: npm run check:package
+      # What CD makes for a release besides the package, tried here first: a failure there costs the version.
+      - run: node scripts/create-sbom.mjs "$RUNNER_TEMP/sbom.json"
   peer-floors:
     # The lowest versions that the peer ranges of package.json admit, which scripts/peer-floors.mjs reads: the package is
     # type-checked and tested with them, and they are audited, so that each floor stays at a release without a known
