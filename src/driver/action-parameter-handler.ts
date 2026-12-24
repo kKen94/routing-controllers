@@ -18,6 +18,7 @@ import { convertString, parseJson } from '../utils/convert-string.util.js';
 import { bareMediaType } from '../utils/media-type.util.js';
 import { namesOfParam } from '../utils/plain-names.util.js';
 import { isPlainObject } from '../utils/plain-object.util.js';
+import { isStoredValue } from '../utils/stored-values.util.js';
 import { isStringMap } from '../utils/string-maps.util.js';
 import { errorOfTransformation } from '../utils/transformation-error.util.js';
 import { validateInstance } from '../utils/validate-instance.util.js';
@@ -59,6 +60,13 @@ const FORM_MEDIA_TYPES: ReadonlySet<string> = new Set(['application/x-www-form-u
  */
 function labelOf(param: ParamMetadata): string {
   return param.name ?? param.decorator;
+}
+
+/**
+ * Parses a string that the client sent as JSON. Any other value is kept, and so is a string that the server stored.
+ */
+function parseText(value: unknown, param: ParamMetadata): unknown {
+  return isStoredValue(param.type) ? value : parseJson(value, labelOf(param));
 }
 
 /**
@@ -153,27 +161,32 @@ export class ActionParameterHandler<T extends BaseDriver> {
         return this.normalizeArrayValue(value, param);
 
       case 'json':
-        return parseJson(value, labelOf(param));
+        // A body is given as it came: the empty one that stands for a missing body is no item of a list.
+        return param.isArray && param.type !== 'body' ? this.itemsOf(value, param) : parseText(value, param);
 
       case 'class':
         return this.buildInstance(this.prepareObjectValue(value, param, action), param, action);
 
-      case 'class-array': {
-        // A repeated query parameter gives a list of strings, each parsed as a single value is.
-        const parsed =
-          param.type === 'query' && Array.isArray(value)
-            ? value.map((item: unknown) => parseJson(item, labelOf(param)))
-            : parseJson(value, labelOf(param));
-        // A single item, such as one query value, is a list of one.
-        const items = Array.isArray(parsed) ? (parsed as unknown[]) : [parsed];
-        return this.buildInstances(items, param, action);
-      }
+      case 'class-array':
+        return this.buildInstances(this.itemsOf(value, param), param, action);
 
       // handle() gives the value of a parameter with a schema to the validator of the schema.
       case 'none':
       case 'schema':
         return value;
     }
+  }
+
+  /**
+   * The items of a list of objects: a string is parsed as JSON, and so is each string of a repeated query parameter. A
+   * single item, such as one query value, is a list of one.
+   */
+  protected itemsOf(value: unknown, param: ParamMetadata): unknown[] {
+    const parsed: unknown =
+      param.type === 'query' && Array.isArray(value)
+        ? value.map((item: unknown) => parseText(item, param))
+        : parseText(value, param);
+    return Array.isArray(parsed) ? parsed : [parsed];
   }
 
   /**
@@ -208,15 +221,14 @@ export class ActionParameterHandler<T extends BaseDriver> {
    * value, such as a string of the query or a number of a JSON body, as a list of one.
    */
   protected normalizeScalarValue(value: unknown, param: ParamMetadata): unknown {
-    const isList = param.isArray || param.designType === Array;
     if (Array.isArray(value)) {
-      if (CLIENT_VALUE_TYPES.has(param.type) && !isList) {
+      if (CLIENT_VALUE_TYPES.has(param.type) && !param.isArray) {
         throw new ParamNormalizationError(labelOf(param), param.targetName);
       }
       return value.map((item: unknown) => this.normalizeOneScalar(item, param));
     }
     const normalizedValue = this.normalizeOneScalar(value, param);
-    return isList && typeof value !== 'object' ? [normalizedValue] : normalizedValue;
+    return param.isArray && typeof value !== 'object' ? [normalizedValue] : normalizedValue;
   }
 
   /**
@@ -251,7 +263,7 @@ export class ActionParameterHandler<T extends BaseDriver> {
    * become lists where the class expects one, both in a copy: the request keeps its own objects.
    */
   protected prepareObjectValue(value: unknown, param: ParamMetadata, action: Action): unknown {
-    const parsed = parseJson(value, labelOf(param));
+    const parsed = parseText(value, param);
     if (param.classType === undefined || typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
       return parsed;
     }

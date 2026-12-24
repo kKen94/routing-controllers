@@ -8,7 +8,7 @@ import { paramDecorator } from '../utils/metadata-decorators.util.js';
  * it, such as the user that an authentication middleware found: as the session, it is not validated unless the
  * `validate` or the `schema` option asks for it.
  */
-export function State(objectName?: string, options?: ParamOptions): ParamDecorator {
+export function State(objectName?: string, options?: Omit<ParamOptions, 'parse'>): ParamDecorator {
   return paramDecorator(objectName === undefined ? '@State()' : `@State('${objectName}')`, {
     type: 'state',
     name: objectName,
@@ -17,6 +17,7 @@ export function State(objectName?: string, options?: ParamOptions): ParamDecorat
     // A schema validates the value instead of class-validator.
     validate: options?.schema === undefined ? (options?.validate ?? false) : options.validate,
     explicitType: options?.type,
+    isArray: options?.isArray,
     schema: options?.schema,
   });
 }

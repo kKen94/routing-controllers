@@ -15,8 +15,8 @@ export interface ParamOptions {
 
   /**
    * If set to true then parameter will be parsed to json.
-   * Parsing is automatically done if parameter type is a class type. The values of the session and of the state, which
-   * the server stored, are never parsed.
+   * Parsing is automatically done if parameter type is a class type. The decorators of the session and of the state do
+   * not take this option: a string that the server stored is never parsed.
    */
   parse?: boolean;
 
@@ -41,7 +41,8 @@ export interface ParamOptions {
 
   /**
    * Force value to be cast as an array: a single value is wrapped, and each item is converted to `type`. A parameter
-   * declared as an array whose `type` is a class is an array of that class even without this option.
+   * declared as an array needs no option: `type` is then the type of its items. The decorators of a whole object, such
+   * as `@QueryParams()` and `@Session()`, do not take it.
    */
   isArray?: boolean;
 

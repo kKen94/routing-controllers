@@ -135,6 +135,82 @@ describe('@State() on Koa', () => {
   });
 });
 
+// The state and the session hold the same values, some as a store that writes its sessions as JSON gives them back.
+describe.each([
+  ['the state of Koa', State, createKoaServer],
+  ...drivers.map(([driver, create]) => [`the session on ${driver}`, SessionParam, create] as const),
+] as const)('the strings and the lists of %s', (_place, Stored, create) => {
+  const values = {
+    name: 'Ada',
+    json: '{"landing_page":"/a"}',
+    since: '2026-12-24T00:00:00.000Z',
+    day: new Date('2026-12-24T00:00:00.000Z'),
+    visit: { landing_page: '/a' },
+    visits: [{ landing_page: '/a' }, { landing_page: '/b' }],
+  };
+
+  class ValuesMiddleware {
+    use(
+      requestOrContext: { session?: unknown; state?: object },
+      responseOrNext: unknown,
+      next?: () => unknown,
+    ): unknown {
+      requestOrContext.session = values;
+      if (requestOrContext.state !== undefined) Object.assign(requestOrContext.state, values);
+      return next === undefined ? (responseOrNext as () => unknown)() : next();
+    }
+  }
+
+  let received: unknown[] = [];
+
+  @JsonController('/stored')
+  @UseBefore(ValuesMiddleware)
+  class StoredController {
+    // The types of the first two are recorded as Object, which parses the strings of a client as JSON.
+    @Get('/strings')
+    strings(
+      @Stored('name') name: string | undefined,
+      @Stored('json') json: unknown,
+      @Stored('json', { type: Visit }) text: unknown,
+      @Stored('since') since: Date,
+    ): unknown {
+      received = [name, json, text, since];
+      return {};
+    }
+
+    @Get('/lists')
+    lists(
+      @Stored('visits', { type: Visit, isArray: true }) visits: unknown,
+      @Stored('visit', { type: Visit, isArray: true }) visit: unknown,
+      @Stored('since', { type: Date, isArray: true }) since: unknown,
+      @Stored('name', { type: Object, isArray: true }) name: unknown,
+      @Stored('day', { type: Date, isArray: true }) day: unknown,
+    ): unknown {
+      received = [visits, visit, since, name, day];
+      return {};
+    }
+  }
+
+  const server = serve(() => create({ controllers: [StoredController] }));
+
+  it('are never read as JSON, and are converted only to the type of the parameter', async () => {
+    const response = await fetch(`${server.url}/stored/strings`);
+
+    expect(response.status).toBe(200);
+    expect(received).toEqual(['Ada', values.json, values.json, values.day]);
+  });
+
+  it('are lists of instances, or of one value, with the isArray option', async () => {
+    const visit = (landingPage: string): Visit => Object.assign(new Visit(), { landingPage });
+    const response = await fetch(`${server.url}/stored/lists`);
+
+    expect(response.status).toBe(200);
+    // An object that is already of the server, such as a date, is given as it is.
+    expect(received).toEqual([[visit('/a'), visit('/b')], [visit('/a')], [values.day], ['Ada'], values.day]);
+    expect(received.slice(0, 2).flat()).toEqual([expect.any(Visit), expect.any(Visit), expect.any(Visit)]);
+  });
+});
+
 describe.each(drivers)('a validated session on %s', (_driver, create) => {
   const session = Object.assign(new AppSession(), { visits: 2, user: cachedUser() });
   const invalid = Object.assign(new AppSession(), { visits: 'many', user: cachedUser('not a number') });

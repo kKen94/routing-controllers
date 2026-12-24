@@ -6,7 +6,7 @@ import { paramDecorator } from '../utils/metadata-decorators.util.js';
  * Injects all request's http headers to the controller action parameter.
  * Must be applied on a controller action parameter.
  */
-export function HeaderParams(options?: ParamOptions): ParamDecorator {
+export function HeaderParams(options?: Omit<ParamOptions, 'isArray'>): ParamDecorator {
   return paramDecorator('@HeaderParams()', {
     type: 'headers',
     parse: options?.parse,

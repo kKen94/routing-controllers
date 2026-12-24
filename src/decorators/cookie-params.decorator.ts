@@ -6,7 +6,7 @@ import { paramDecorator } from '../utils/metadata-decorators.util.js';
  * Injects all request's cookies to the controller action parameter.
  * Must be applied on a controller action parameter.
  */
-export function CookieParams(options?: ParamOptions): ParamDecorator {
+export function CookieParams(options?: Omit<ParamOptions, 'isArray'>): ParamDecorator {
   return paramDecorator('@CookieParams()', {
     type: 'cookies',
     parse: options?.parse,

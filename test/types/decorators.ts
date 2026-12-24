@@ -263,6 +263,31 @@ export class Misplaced {
   customOnMethod(): void {}
 }
 
+// Options without an effect: a whole object is no list, and a string that the server stored is never parsed.
+export class UselessOptions {
+  @Get('/useless')
+  useless(
+    // @ts-expect-error: the query is one object.
+    @QueryParams({ isArray: true }) query: unknown,
+    // @ts-expect-error: the parameters of the route are one object.
+    @Params({ isArray: true }) params: unknown,
+    // @ts-expect-error: the headers are one object.
+    @HeaderParams({ isArray: true }) headers: unknown,
+    // @ts-expect-error: the cookies are one object.
+    @CookieParams({ isArray: true }) cookies: unknown,
+    // @ts-expect-error: the session is one object.
+    @Session({ isArray: true }) session: unknown,
+    // @ts-expect-error: the session is never parsed.
+    @Session({ parse: true }) wholeSession: unknown,
+    // @ts-expect-error: a value of the session is never parsed.
+    @SessionParam('cart', { parse: true }) cart: unknown,
+    // @ts-expect-error: a value of the state is never parsed.
+    @State('user', { parse: true }) user: unknown,
+  ): unknown[] {
+    return [query, params, headers, cookies, session, wholeSession, cart, user];
+  }
+}
+
 // Wrong arguments.
 export class WrongArguments {
   // @ts-expect-error: roles are strings; the RoleChecker classes of 0.x are gone.

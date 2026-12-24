@@ -67,7 +67,8 @@ The options of the controllers and of the route decorators are `transformRequest
 | `schema`          | A [Standard Schema](validation.md#standard-schema) validator, in place of a class.    |
 | `options`         | Of the body decorators and the uploads: the options of the body parser, or of multer. |
 
-`@UploadedFile()` and `@UploadedFiles()` take `required` and `options`, and `@RawBody()` too.
+`@UploadedFile()` and `@UploadedFiles()` take `required` and `options`, and `@RawBody()` too. The decorators of a whole
+object, such as `@QueryParams()` and `@Session()`, take no `isArray`, and those of the session and the state no `parse`.
 
 ## OpenAPI
 

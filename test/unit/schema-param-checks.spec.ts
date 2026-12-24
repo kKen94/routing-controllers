@@ -109,11 +109,12 @@ describe('the startup check of the schema option', () => {
       @Get('/')
       list(
         @QueryParam('filter', { schema: anything() }) filter: { tag: string } | undefined,
+        @QueryParam('tags', { schema: anything() }) tags: string[],
         @HeaderParams({ schema: anything() }) headers: Record<string, string>,
         @Session({ schema: anything() }) session: unknown,
         @SessionParam('user', { schema: anything() }) user: unknown,
       ): unknown {
-        return { filter, headers, session, user };
+        return { filter, tags, headers, session, user };
       }
     }
 

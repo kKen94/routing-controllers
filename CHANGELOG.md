@@ -128,6 +128,11 @@ wrote one.
 - A route in the syntax of routing-controllers 0.11, such as `/:id?`, stops the server with an error that names the
   action and the new syntax. It was that of the router, with the path alone.
 - A class of `@QueryParams()` whose properties all have `@Type()` needs no types recorded by the compiler.
+- `@SessionParam()` and `@State()` give a string as the server stored it. Declared as `string | undefined`, it was read
+  as JSON: `@State()` answered a 400, and `@SessionParam()` stopped the server.
+- `isArray` works in `@SessionParam()` and `@State()`, which ignored it, and with `type: Object`, where each value is
+  JSON. The types offer it no longer for a whole object, as in `@QueryParams()`, nor `parse` for the session and the
+  state: they had no effect.
 - Express: an action of a `@JsonController()` with `@ContentType('text/csv')` reads its JSON body.
 - Koa: an action takes the body that a platform such as Cloud Functions parsed before it.
 - Koa: a body without a `Content-Length` over HTTP/2 counts as a body.
@@ -148,7 +153,8 @@ wrote one.
 - The document follows the naming policies, the groups and the versions of the server, and shows `constraintValues` in
   `ValidationError`.
 - The script of the guide that prepares OpenAPI 3.0 converts the tuples of `@IsTuple()`.
-- A header that two parameters read in different letter cases is described once.
+- A list of a `type`, such as `@QueryParam('ids', { type: Number }) ids: number[]`, is described as a list, not as one
+  number, and a header that two parameters read in different letter cases is described once.
 
 #### Streams
 

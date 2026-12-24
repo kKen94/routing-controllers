@@ -88,6 +88,16 @@ class OptionalBodyController {
     return { body };
   }
 
+  @All('/list')
+  list(@Body() body: unknown[]): unknown {
+    return { body };
+  }
+
+  @All('/objects')
+  objects(@Body({ type: Object }) body: object[]): unknown {
+    return { body };
+  }
+
   @All('/user')
   user(@Body() user: NewUser): unknown {
     return { isUser: user instanceof NewUser };
@@ -196,6 +206,9 @@ describe.each(drivers)('a required body on %s', (_driver, create) => {
   it('is an empty object for the validation and the action when it is missing and optional', async () => {
     for (const init of [{ method: 'POST' }, { method: 'GET' }]) {
       expect(await answer('/optional/untyped', init)).toEqual({ status: 200, body: { body: {} } });
+      // Not a list of one, whose item nobody sent.
+      expect(await answer('/optional/list', init)).toEqual({ status: 200, body: { body: {} } });
+      expect(await answer('/optional/objects', init)).toEqual({ status: 200, body: { body: {} } });
       expect(await answer('/optional/filter', init)).toEqual({ status: 200, body: { isFilter: true } });
       expect(await answer('/optional/custom', init)).toEqual({ status: 200, body: { body: {} } });
       expect(await answer('/optional/param', init)).toEqual({ status: 200, body: { name: 'none' } });

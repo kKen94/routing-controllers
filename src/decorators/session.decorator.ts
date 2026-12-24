@@ -6,7 +6,7 @@ import { paramDecorator } from '../utils/metadata-decorators.util.js';
  * Injects a Session object to the controller action parameter.
  * Must be applied on a controller action parameter.
  */
-export function Session(options?: ParamOptions): ParamDecorator {
+export function Session(options?: Omit<ParamOptions, 'isArray' | 'parse'>): ParamDecorator {
   return paramDecorator('@Session()', {
     type: 'session',
     required: options?.required ?? true,

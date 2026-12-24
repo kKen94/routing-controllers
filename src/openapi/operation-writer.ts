@@ -172,8 +172,9 @@ export class OperationWriter {
         return this.typeSchema(param.classType, 'input');
       case 'class-array':
         return { type: 'array', items: this.typeSchema(param.classType, 'input') };
-      // A parameter with a schema is described above.
       case 'json':
+        return param.isArray ? { type: 'array' } : {};
+      // A parameter with a schema is described above.
       case 'none':
       case 'schema':
         return {};

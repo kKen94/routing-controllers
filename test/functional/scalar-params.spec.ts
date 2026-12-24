@@ -99,6 +99,16 @@ class ScalarController {
     return { names };
   }
 
+  @Get('/filters')
+  filters(@QueryParam('filters', { type: Object }) filters: object[]): unknown {
+    return { filters };
+  }
+
+  @Get('/some-filters')
+  someFilters(@QueryParam('filters', { type: Object, isArray: true }) filters: unknown): unknown {
+    return { filters };
+  }
+
   @Post('/body-tags')
   bodyTags(@BodyParam('tags') tags: unknown[]): unknown {
     return { tags };
@@ -197,6 +207,21 @@ describe.each(drivers)('parameters of one value on %s', (_driver, create) => {
       body: { names: ['a', 'b'] },
     });
     expect(await answer(fetch(`${server.url}/scalars/names?names=a`))).toEqual({ status: 200, body: { names: ['a'] } });
+  });
+
+  it('parse each JSON of a list of objects, declared as an array or with isArray', async () => {
+    const [first, second] = [{ field: 'a' }, { field: 'b' }];
+    const query = (...values: unknown[]): string =>
+      values.map(value => `filters=${encodeURIComponent(JSON.stringify(value))}`).join('&');
+    for (const path of ['filters', 'some-filters']) {
+      const filters = (text: string): Promise<{ status: number; body: unknown }> =>
+        answer(fetch(`${server.url}/scalars/${path}?${text}`));
+
+      expect(await filters(query(first))).toEqual({ status: 200, body: { filters: [first] } });
+      expect(await filters(query(first, second))).toEqual({ status: 200, body: { filters: [first, second] } });
+      expect(await filters(query([first, second]))).toEqual({ status: 200, body: { filters: [first, second] } });
+      expect((await filters('filters=a&filters=b')).status).toBe(400);
+    }
   });
 
   it('keep the items of an untyped list from a JSON body, which the type option checks', async () => {

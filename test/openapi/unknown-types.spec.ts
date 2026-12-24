@@ -22,6 +22,7 @@ import { routingControllersToSpec, type OpenApiDocument } from '../../src/openap
 import { defined } from '../utilities/defined';
 import { documentOf, operationsById } from '../utilities/openapi';
 import { hideReflectMetadata, recordParamTypes, withoutReflectMetadata } from '../utilities/reflect-metadata';
+import { standardSchema } from '../utilities/schemas';
 
 // A parameter whose type is unknown would be described with an empty schema, and its class left out of the document:
 // the generator stops instead, with the error that stops the server.
@@ -172,12 +173,14 @@ describe('the document of parameters whose type is unknown', () => {
         @Post('/')
         create(
           @Body({ type: NoteDto }) body: NoteDto,
+          // The schema says what the value is.
+          @QueryParam('tag', { schema: standardSchema(value => ({ value })) }) tag: unknown,
           @CurrentUser() user: unknown,
           @Session() session: unknown,
           @State() state: unknown,
           @Custom() custom: unknown,
         ): unknown {
-          return [body, user, session, state, custom];
+          return [body, tag, user, session, state, custom];
         }
 
         // The document leaves these out, so their parameters too.
@@ -198,6 +201,34 @@ describe('the document of parameters whose type is unknown', () => {
 
     expect(Object.keys(operationsById(document))).toEqual(['GivenController.create']);
     expect(document.components?.schemas).toHaveProperty('NoteDto');
+  });
+
+  it('describes a parameter declared as an array as a list of its type, with and without the isArray option', async () => {
+    @JsonController('/lists')
+    class ListController {
+      @Get('/')
+      list(
+        @QueryParam('ids', { type: Number }) ids: number[],
+        @QueryParam('sizes', { type: Number, isArray: true }) sizes: unknown,
+        @QueryParam('filters', { type: Object }) filters: object[],
+        @QueryParam('tags') tags: string[],
+        // A number is no JSON to parse, whatever the option says.
+        @QueryParam('page', { type: Number, parse: true }) page: number,
+      ): unknown {
+        return [ids, sizes, filters, tags, page];
+      }
+    }
+
+    const operation = operationsById(await documentOf({ controllers: [ListController] }))['ListController.list'];
+
+    expect(operation?.parameters).toEqual([
+      { name: 'ids', in: 'query', required: false, schema: { type: 'array', items: { type: 'number' } } },
+      { name: 'sizes', in: 'query', required: false, schema: { type: 'array', items: { type: 'number' } } },
+      // The value of type Object is a JSON text.
+      { name: 'filters', in: 'query', required: false, content: { 'application/json': { schema: { type: 'array' } } } },
+      { name: 'tags', in: 'query', required: false, schema: { type: 'array' } },
+      { name: 'page', in: 'query', required: false, schema: { type: 'number' } },
+    ]);
   });
 
   it('describes a type recorded as Object with an open schema, as that of an interface', async () => {

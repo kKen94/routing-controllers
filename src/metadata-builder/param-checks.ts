@@ -30,16 +30,9 @@ const TYPED_PARAMS: ReadonlySet<ParamType> = new Set<ParamType>([
 ]);
 
 /**
- * The parameter types whose value may be a plain string, which the Object type would parse as JSON.
+ * The parameter types whose value may be a plain string of the client, which the Object type would parse as JSON.
  */
-const STRING_SOURCES: ReadonlySet<ParamType> = new Set<ParamType>([
-  'param',
-  'query',
-  'header',
-  'cookie',
-  'body-param',
-  'session-param',
-]);
+const STRING_SOURCES: ReadonlySet<ParamType> = new Set<ParamType>(['param', 'query', 'header', 'cookie', 'body-param']);
 
 /**
  * The recorded types of a parameter that can take the Buffer of `@RawBody()`: those of the bytes, and those that say

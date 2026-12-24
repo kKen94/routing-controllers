@@ -68,7 +68,7 @@ declared type, or a string that converts to it as above; a `Date` also takes a n
 integer up to `Number.MAX_SAFE_INTEGER`, past which a number of JSON loses digits. Any other value gets the same 400:
 `{ "name": 123 }` for a `string`, `1` for a `boolean`, or `true` for a `number`, so that a string parameter never
 receives a number, which code such as `Buffer.from()` or a password hash would reject with a 500. The items of a typed
-list, such as `@BodyParam('ids', { type: Number, isArray: true })`, are checked the same way, `null` included.
+list, such as `@BodyParam('ids', { type: Number }) ids: number[]`, are checked the same way, `null` included.
 
 A `bigint`, such as the id of a `bigint` column of a database, travels as the text of its digits, since JSON has none.
 In a class, `@Type(() => BigInt)` reads it from a body, and `@IsBigInt()` refuses what is none; a [result](responses.md)
@@ -166,15 +166,15 @@ createMany(@Body({ type: NewPost }) items: NewPost[]) {
 }
 
 @Get('/by-tags')
-byTags(@QueryParam('tag', { type: String, isArray: true }) tags: string[]) {
+byTags(@QueryParam('tag', { type: String }) tags: string[]) {
   return posts.withTags(tags);
 }
 ```
 
-A parameter declared as an array whose `type` is a class is an array of that class: each item is built and validated.
-With a type such as `String`, `Number` or `BigInt`, `isArray: true` says that the parameter is a list of it: a single
-value, such as `?ids=1` or `{ "ids": 1 }` in a JSON body, becomes a list of one, and each item is converted, so
-`?ids=1&ids=2` gives `[1, 2]` to `@QueryParam('ids', { type: Number, isArray: true }) ids: number[]`.
+For a parameter declared as an array, `type` is the type of its items: those of a class are built and validated one by
+one, and `?ids=1&ids=2` gives `[1, 2]` to `@QueryParam('ids', { type: Number }) ids: number[]`. A single value, such as
+`?ids=1` or `{ "ids": 1 }` in a JSON body, becomes a list of one. `isArray: true` says that the parameter is a list
+where TypeScript records no type that does.
 
 The startup check tells you when a type is needed. TypeScript records `Object` for an interface, `any`, `unknown`, and a
 union with `undefined` or `null` under `strict`: write `page?: number` rather than `page: number | undefined`. A class
@@ -463,9 +463,10 @@ Without a session middleware, `@SessionParam()` answers a 500 whose error names 
 
 The session and the state hold what your server put there, such as the user that an authentication middleware found:
 they are not validated unless the parameter asks for it with `validate`, as in `@State('user', { validate: true })`. A
-value that is already an instance of the class of the parameter, such as a user that a cache shares between requests, is
-then validated as it is: it is never built anew, and never whitelisted, so that the validation cannot delete its
-properties. The errors of their 400s leave out the values, which belong to the server. A validated `@Session()` class
-needs `validate: { forbidNonWhitelisted: false }` under a server that forbids what the classes do not declare: the
-session has fields of its own, such as `cookie`, which the whitelist then strips from the instance that the action
-receives ([What validation never skips](validation.md#what-validation-never-skips)).
+string is never read as JSON: it is given as it is, or converted to the type of the parameter, such as the text of a
+`Date` that a session store gives back. A value that is already an instance of the class of the parameter, such as a
+user that a cache shares between requests, is then validated as it is: it is never built anew, and never whitelisted, so
+that the validation cannot delete its properties. The errors of their 400s leave out the values, which belong to the
+server. A validated `@Session()` class needs `validate: { forbidNonWhitelisted: false }` under a server that forbids
+what the classes do not declare: the session has fields of its own, such as `cookie`, which the whitelist then strips
+from the instance that the action receives ([What validation never skips](validation.md#what-validation-never-skips)).

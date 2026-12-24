@@ -315,7 +315,7 @@ describe('the startup check of the parameters', () => {
       ]);
     });
 
-    it('stops the server for a string source typed as Object, unless it is parsed as JSON', () => {
+    it('stops the server for a string of the client typed as Object, unless it is parsed as JSON', () => {
       interface Filter {
         keyword: string;
       }
@@ -336,7 +336,8 @@ describe('the startup check of the parameters', () => {
 
       const problems = problemsOf([ObjectController]);
 
-      expect(problems.map(problem => problem.decorator)).toEqual(["@QueryParam('filter')", "@SessionParam('user')"]);
+      // The session holds what the server stored, which is never parsed.
+      expect(problems.map(problem => problem.decorator)).toEqual(["@QueryParam('filter')"]);
       expect(problems[0]?.message).toBe(
         'its type was recorded as Object, which parses the value as JSON: that is what TypeScript records for a ' +
           'union with undefined or null under strict, an interface, any or unknown. Write `name?: T` instead of ' +

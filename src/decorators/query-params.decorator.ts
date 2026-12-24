@@ -6,7 +6,7 @@ import { paramDecorator } from '../utils/metadata-decorators.util.js';
  * Injects all request's query parameters to the controller action parameter.
  * Must be applied on a controller action parameter.
  */
-export function QueryParams(options?: ParamOptions): ParamDecorator {
+export function QueryParams(options?: Omit<ParamOptions, 'isArray'>): ParamDecorator {
   return paramDecorator('@QueryParams()', {
     type: 'queries',
     parse: options?.parse,

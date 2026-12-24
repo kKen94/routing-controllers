@@ -142,7 +142,8 @@ export class ParamMetadata {
   transform?: (action: Action, body?: unknown) => unknown;
 
   /**
-   * If true, string values are cast to arrays
+   * Whether the parameter is a list, which wraps a single value: by the `isArray` option, or by its declared type, whose
+   * items are then of the `type` option. The type that a parameter with a schema declares says nothing.
    */
   isArray: boolean;
 
@@ -230,7 +231,6 @@ export class ParamMetadata {
     this.transform = args.transform;
     this.classTransform = args.classTransform;
     this.validate = args.validate;
-    this.isArray = args.isArray ?? false;
     this.schema = args.schema;
     this.polyfillAtDecoration = args.polyfillAtDecoration ?? true;
 
@@ -240,6 +240,7 @@ export class ParamMetadata {
     this.designType = designTypes?.[args.index];
     this.explicitType = args.explicitType;
     this.targetType = args.explicitType ?? (typeof this.designType === 'function' ? this.designType : undefined);
+    this.isArray = args.isArray === true || (args.schema === undefined && this.designType === Array);
     this.targetName = this.targetType?.name.toLowerCase() ?? '';
     this.isTargetObject = this.targetType !== undefined;
 
@@ -270,8 +271,7 @@ export class ParamMetadata {
     if (type === Object) return 'json';
     // Runtime classes such as Buffer or Map are given as the request has them.
     if (!isApplicationClass(type)) return 'none';
-    // A class given with `type` for a parameter declared as an array is the class of its items.
-    return this.isArray || (this.explicitType !== undefined && this.designType === Array) ? 'class-array' : 'class';
+    return this.isArray ? 'class-array' : 'class';
   }
 
   private planValidation(options: RoutingControllersOptions): ValidatorOptions {
