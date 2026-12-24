@@ -77,8 +77,8 @@ class ClassChecker {
       this.refuse(place, error);
     }
     const storage = getMetadataStorage();
-    const rules = storage.getTargetValidationMetadatas(cls, false, false);
-    const objectRules = storage.getTargetObjectValidationMetadatas(cls, false, false);
+    const rules = storage.getTargetValidationMetadatas(cls);
+    const objectRules = storage.getTargetObjectValidationMetadatas(cls);
     const needsRules = validation !== undefined && validation.forbidUnknownValues !== false;
     if (needsRules && rules.length + objectRules.length === 0) this.problems.push(noRules(nameOf(cls), role));
     for (const [property, ofProperty] of storage.groupByPropertyName(rules)) {

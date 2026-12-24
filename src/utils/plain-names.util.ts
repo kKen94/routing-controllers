@@ -129,7 +129,7 @@ function plainNamesOf(cls: AnyClass, direction: Direction, options: ClassTransfo
   const find = (property: string): PlainPlace | undefined =>
     defaultMetadataStorage.findPlainPlace(cls, property, type, options);
   const storage = getMetadataStorage();
-  const rules = storage.groupByPropertyName(storage.getTargetValidationMetadatas(cls, false, false));
+  const rules = storage.groupByPropertyName(storage.getTargetValidationMetadatas(cls));
   const exposed = defaultMetadataStorage.getExposedMetadatas(cls).map(({ propertyName }) => propertyName);
   const places = new Map([...exposed, ...rules.keys()].map(property => [property, find(property)]));
 

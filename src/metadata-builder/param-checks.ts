@@ -372,7 +372,7 @@ function findUnknownType(param: ParamMetadata): string | undefined {
  */
 function findPropertyTypeProblems(root: AnyClass): string[] {
   const propertiesByClass = new Map<AnyClass, Set<string>>();
-  for (const rule of getMetadataStorage().getTargetValidationMetadatas(root, false, false)) {
+  for (const rule of getMetadataStorage().getTargetValidationMetadatas(root)) {
     const properties = propertiesByClass.get(rule.target) ?? new Set<string>();
     properties.add(rule.propertyName);
     propertiesByClass.set(rule.target, properties);
